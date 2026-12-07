@@ -1,0 +1,120 @@
+/* Encuadre de las fichas emergentes.
+   ---------------------------------------------------------------------------
+   Una ficha que se sale de la pantalla no sirve de nada. Al abrir cualquiera
+   —una parada, un metro, un bus, un tren— el mapa se coloca solo para que la
+   ficha entera quepa en la franja de mapa que se ve (la hoja de abajo tapa
+   una parte), con su punto justo debajo.
+
+   Y si ese punto se mueve, el mapa lo acompaña: la ficha se queda quieta en
+   la pantalla y es el mapa el que pasa por detrás. En cuanto el usuario
+   arrastra el mapa con el dedo, deja de seguirlo: manda él. */
+(function () {
+    'use strict';
+
+    const elMapa = () => window.map || (typeof map !== 'undefined' ? map : null);
+
+    const ARRIBA = 56;   // lo que ocupa el buscador por encima del mapa
+    const MARGEN = 12;   // aire mínimo contra los bordes
+    const PEGADO = 0.6;  // menos de medio píxel no se mueve nadie
+
+    let siguiendo = null;   // la ficha que el mapa acompaña
+    let latido = 0;
+    let repinta = 0;        // mientras seguimos, las paradas se repintan a ritmo lento
+
+    // La franja de mapa que de verdad se ve, sin lo que tapa la hoja.
+    function franja(m) {
+        const alto = m.getSize().y;
+        const libre = window.Sheet && typeof window.Sheet.mapaVisible === 'function'
+            ? window.Sheet.mapaVisible() : alto;
+        return Math.max(140, Math.min(alto, libre));
+    }
+
+    // Dónde queremos ver, en pantalla, el punto al que apunta la ficha: lo más
+    // abajo que podamos sin que a la ficha le falte sitio por arriba.
+    function sitio(m, popup) {
+        const el = popup.getElement();
+        const caja = el ? el.getBoundingClientRect() : null;
+        const altoFicha = caja && caja.height ? caja.height : 96;
+        const visible = franja(m);
+        const minima = ARRIBA + MARGEN + altoFicha + 14;
+        const maxima = Math.max(ARRIBA + 60, visible - MARGEN - 20);
+        return { x: m.getSize().x / 2, y: Math.max(ARRIBA + 60, Math.min(maxima, minima)) };
+    }
+
+    function coloca(popup, animado) {
+        const m = elMapa();
+        if (!m || !popup || !popup.getLatLng) return;
+        const ll = popup.getLatLng();
+        if (!ll) return;
+        const d = sitio(m, popup);
+        const p = m.latLngToContainerPoint(ll);
+        const dx = p.x - d.x, dy = p.y - d.y;
+        if (Math.abs(dx) < PEGADO && Math.abs(dy) < PEGADO) return;
+        const suave = animado && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        m.panBy([dx, dy], suave ? { animate: true, duration: .3 } : { animate: false, noMoveStart: true });
+    }
+
+    // Que la ficha no sea nunca más ancha que el mapa.
+    function estrecha(m, popup) {
+        const el = popup.getElement();
+        if (!el) return;
+        const dentro = el.querySelector('.leaflet-popup-content');
+        if (dentro) dentro.style.maxWidth = Math.max(150, m.getSize().x - 2 * MARGEN - 16) + 'px';
+    }
+
+    function late() {
+        latido = 0;
+        if (!siguiendo) return;
+        if (!siguiendo.isOpen || !siguiendo.isOpen()) { siguiendo = null; return; }
+        coloca(siguiendo, false);
+        latido = requestAnimationFrame(late);
+    }
+
+    function sigue(popup) {
+        siguiendo = popup;
+        if (!latido) latido = requestAnimationFrame(late);
+        // Mientras el mapa viaja detrás del vehículo, las paradas y los demás
+        // vehículos se quedarían congelados: se les da un repaso cada tanto.
+        if (!repinta) repinta = setInterval(() => {
+            if (window.Paradas && typeof window.Paradas.pinta === 'function') window.Paradas.pinta();
+        }, 2500);
+    }
+
+    function suelta() {
+        const habia = siguiendo;
+        siguiendo = null;
+        if (latido) { cancelAnimationFrame(latido); latido = 0; }
+        if (repinta) { clearInterval(repinta); repinta = 0; }
+        // Al soltarlo, una última pasada: ya manda otra vez lo que se ve.
+        if (habia) {
+            if (window.Paradas && window.Paradas.refresca) window.Paradas.refresca();
+            const m = elMapa();
+            if (m) m.fire('moveend');
+        }
+    }
+
+    function enciende() {
+        const m = elMapa();
+        if (!m) return;
+        m.on('popupopen', e => {
+            const popup = e.popup;
+            estrecha(m, popup);
+            // Dos pasadas: la primera con el alto que ya tiene, la segunda
+            // cuando el navegador ha terminado de medirla de verdad.
+            coloca(popup, true);
+            requestAnimationFrame(() => { estrecha(m, popup); coloca(popup, true); });
+            setTimeout(() => { if (popup.isOpen && popup.isOpen()) sigue(popup); }, 340);
+        });
+        m.on('popupclose', e => { if (siguiendo === e.popup) suelta(); });
+        // El dedo manda: si arrastra el mapa, dejamos de perseguir nada.
+        m.on('dragstart', suelta);
+        // Al cambiar la hoja de altura, la franja visible es otra.
+        window.addEventListener('resize', () => { if (siguiendo) coloca(siguiendo, false); });
+    }
+
+    window.Encuadre = { coloca, sigue, suelta, get siguiendo() { return siguiendo; } };
+
+    const espera = setInterval(() => {
+        if (elMapa() && window.L) { clearInterval(espera); enciende(); }
+    }, 400);
+})();

@@ -1221,7 +1221,32 @@
 /* Con una parada abierta, los trenes de otras líneas se apagan */
 .veh-off { opacity: .28; filter: saturate(.3); }
 .veh-off .veh-pulse { display: none; }
-.veh-pop { font-size: .88rem; line-height: 1.55; }
+/* Ficha de un vehículo: compacta, tres renglones como mucho. Arriba la línea
+   y a dónde va; debajo, la siguiente parada con el tiempo alineado a la
+   derecha, que es el dato que se busca. */
+.leaflet-popup.veh-popup .leaflet-popup-content { margin: 7px 9px; min-width: 0; width: auto !important; }
+/* Ninguna ficha, sea de lo que sea, más ancha que la pantalla */
+.leaflet-popup-content-wrapper { max-width: calc(100vw - 24px); }
+.leaflet-popup-content { overflow-wrap: anywhere; }
+.leaflet-popup.veh-popup .leaflet-popup-content-wrapper { border-radius: 11px; padding: 0; }
+.veh-pop { font-size: .82rem; line-height: 1.25; display: grid; gap: 3px; min-width: 150px; }
+.veh-pop .vp-h { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.veh-pop .vp-l {
+    flex: none; background: var(--c, var(--primary)); color: var(--ct, #fff);
+    font-weight: 900; font-size: .78rem; letter-spacing: .2px;
+    border-radius: 6px; padding: 1px 6px;
+}
+.veh-pop .vp-d {
+    font-weight: 750; font-size: .82rem; min-width: 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.veh-pop .vp-s { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.veh-pop .vp-n { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.veh-pop .vp-t { flex: none; font-weight: 800; font-variant-numeric: tabular-nums; }
+.veh-pop .vp-stop .vp-t { color: var(--amber); text-transform: uppercase; font-size: .72rem; letter-spacing: .4px; }
+.veh-pop .vp-x { color: var(--text-faint); font-size: .76rem; }
+.veh-pop .vp-pie { color: var(--text-faint); font-size: .72rem; }
+.veh-pop .vp-mal { color: var(--primary); }
 
 @media (prefers-reduced-motion: reduce) { .veh-pulse { animation: none; } }
 

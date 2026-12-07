@@ -107,6 +107,22 @@
     }
 
     // El punto del recorrido que corresponde a ese avance
+    // Entre una lectura y la siguiente el vehículo no se queda clavado. La API
+    // puede repetir el mismo tiempo varias veces seguidas (porque el «próximo
+    // tren» que contesta ya es otro), y entonces el avance calculado no sube y
+    // el icono se queda plantado diez minutos en mitad de la vía. Así que si la
+    // lectura nueva no lo adelanta, lo adelanta el reloj, al paso que marca el
+    // horario. Eso sí: puede acercarse a la siguiente parada, pero nunca
+    // llegar a ella. Que ha llegado solo lo dice la API, no el reloj.
+    function conElReloj(r, u0, ms) {
+        if (!(ms > 0)) return u0;
+        const j = Math.floor(u0);
+        if (j >= r.stops.length - 1) return u0;
+        const tramo = Math.max(0.4, r.times[j] || 1);
+        const tope = Math.max(u0, (j + 1) - Math.min(0.5, (25 / 60) / tramo));
+        return Math.min(tope, u0 + (ms / 60000) / tramo);
+    }
+
     function puntoDe(PARADA, r, u) {
         const j = Math.max(0, Math.min(r.stops.length - 2, Math.floor(u)));
         const f = Math.max(0, Math.min(1, u - j));
@@ -183,19 +199,31 @@
         });
     }
 
+    // Texto legible encima del color de la línea (hay líneas amarillas)
+    function tinta(c) {
+        const m = /^#?([0-9a-f]{6})$/i.exec(String(c || ''));
+        if (!m) return '#fff';
+        const n = parseInt(m[1], 16);
+        const l = (0.299 * (n >> 16 & 255) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) / 255;
+        return l > 0.62 ? '#12161c' : '#fff';
+    }
+
+    // La ficha: línea, a dónde va, y cuándo llega a la siguiente. Nada más.
+    // Por debajo del minuto, segundos: decir "entrando" cuando el icono está
+    // a media parada de distancia queda raro.
     function ficha(v) {
-        const l = [];
-        l.push(`<b style="color:${colorDe(v)}">${esc(v.linea)}</b>`
-            + (v.destino ? ' → ' + esc(v.destino) : ''));
-        // Por debajo del minuto, segundos: decir "entrando" cuando el icono
-        // está a media parada de distancia queda raro.
         const reloj = min => min < 1 ? Math.max(0, Math.round(min * 60)) + ' s' : Math.round(min) + ' min';
-        if (v.parado) l.push(`🛑 <b>Parado en ${esc(v.enParada || v.siguiente)}</b>`);
-        else l.push(`➡️ <b>${esc(v.siguiente)}</b> · ${reloj(v.faltanSig)}`);
-        if (v.hastaHacia != null) l.push(`<span style="opacity:.75">· ${esc(v.hacia)} · ${reloj(v.hastaHacia)}</span>`);
-        l.push('<span style="opacity:.6;font-size:.8em">Posición calculada con los tiempos de paso '
-            + (v.modo === 'metro' ? 'de iMetro' : 'de iBus') + ': no es un GPS</span>');
-        return `<div class="veh-pop">${l.join('<br>')}</div>`;
+        const limpia = n => String(n || '').replace(/^(Barcelona|BCN)\s*[-–]\s*/i, '').trim();
+        const c = colorDe(v);
+        const fila = (nom, val, cls) => `<div class="vp-s${cls || ''}">`
+            + `<span class="vp-n">${esc(nom)}</span><span class="vp-t">${val}</span></div>`;
+        let h = `<div class="vp-h"><span class="vp-l">${esc(v.linea)}</span>`
+            + (v.destino ? `<span class="vp-d">${esc(limpia(v.destino))}</span>` : '') + '</div>';
+        h += v.parado
+            ? fila('🛑 ' + limpia(v.enParada || v.siguiente), 'parado', ' vp-stop')
+            : fila(limpia(v.siguiente), reloj(v.faltanSig));
+        if (v.hastaHacia != null) h += fila(limpia(v.hacia), reloj(v.hastaHacia), ' vp-x');
+        return `<div class="veh-pop" style="--c:${c};--ct:${tinta(c)}">${h}</div>`;
     }
 
     // --- pintar y deslizar ---------------------------------------------------
@@ -206,18 +234,27 @@
         const ya = vivos.get(v.clave);
         if (!ya) {
             const mk = L.marker(v.pos, { icon: icono(v), zIndexOffset: 400, riseOnHover: true })
-                .bindPopup(ficha(v));
+                .bindPopup(ficha(v), { className: 'veh-popup', closeButton: false, autoPan: false, maxWidth: 250, offset: [0, -4] });
             mk.addTo(capa);
-            vivos.set(v.clave, { marker: mk, de: v.pos, a: v.pos, t0: Date.now(), datos: v, u: v.u });
+            vivos.set(v.clave, { marker: mk, de: v.pos, a: v.pos, t0: Date.now(), datos: v, u: v.u, uSello: Date.now() });
             return;
         }
         const antes = ya.marker.getLatLng();
         const quieto = Math.abs(antes.lat - v.pos[0]) < 1e-6 && Math.abs(antes.lng - v.pos[1]) < 1e-6;
+        const eraParado = !!(ya.datos && ya.datos.parado);
         ya.datos = v;
         ya.u = v.u;
+        ya.uSello = Date.now();
         ya.marker.setPopupContent(ficha(v));
-        ya.marker.setIcon(icono(v));
+        if (eraParado !== !!v.parado) ya.marker.setIcon(icono(v));
         if (quieto) return;
+        // Parado quiere decir parado: se planta en la parada de un salto y se
+        // queda ahí. Deslizarlo sería contradecir lo que dice su propia ficha.
+        if (v.parado) {
+            ya.marker.setLatLng(v.pos);
+            ya.de = v.pos; ya.a = v.pos; ya.t0 = 0;
+            return;
+        }
         ya.de = [antes.lat, antes.lng];
         ya.a = v.pos;
         ya.t0 = Date.now();
@@ -242,6 +279,8 @@
         vivos.forEach((x, clave) => {
             if (vistos.has(clave)) { x.visto = ahora; return; }
             if (!x.visto) x.visto = ahora;
+            // Un vehículo con la ficha abierta no se quita de debajo del dedo.
+            if (x.marker.isPopupOpen && x.marker.isPopupOpen()) { x.visto = ahora; return; }
             if (ahora - x.visto > CADUCA) {
                 if (capa) capa.removeLayer(x.marker);
                 vivos.delete(clave);
@@ -443,7 +482,9 @@
                 const ya = vivos.get(v.clave);
                 const mismaRuta = ya && ya.datos && ya.datos.linea === v.linea
                     && ya.datos.destino === v.destino;
-                if (mismaRuta && ya.u != null && u < ya.u) u = ya.u;
+                if (mismaRuta && ya.u != null) {
+                    u = Math.max(u, conElReloj(r, ya.u, Date.now() - (ya.uSello || Date.now())));
+                }
                 v.u = u;
 
                 const pos = puntoDe(tabla.par, r, u);
@@ -465,13 +506,19 @@
                 // enseña aparte: también interesa saber cuándo llega allí.
                 v.hacia = (tabla.par.get(v.cod) || ['?'])[0];
                 v.hastaHacia = r.stops[j + 1] === v.cod ? null : v.faltan;
-                // Parado en la parada: el dato dice que entra ya, o el avance
-                // está justo encima de una parada del recorrido.
-                const pegadoAParada = Math.abs(u - Math.round(u)) < 0.06;
-                v.parado = v.seg <= 25 || (v.seg <= 45 && pegadoAParada);
+                // Parado en la parada: le quedan segundos para la SIGUIENTE, no
+                // para la que se preguntó. Veinte segundos es el tiempo que
+                // tarda la gente en subir y bajar: por debajo de eso el
+                // vehículo está en la parada, no yendo hacia ella.
+                v.parado = v.faltanSig * 60 <= 20;
                 if (v.parado) {
-                    const iPar = Math.min(r.stops.length - 1, Math.round(u) + (v.seg <= 25 ? 1 : 0));
-                    v.enParada = (tabla.par.get(r.stops[iPar]) || [v.hacia])[0];
+                    const par = tabla.par.get(r.stops[Math.min(r.stops.length - 1, j + 1)]);
+                    v.enParada = (par || [v.siguiente])[0];
+                    // Y se pone EXACTAMENTE encima de ella. Si dice que está
+                    // parado en una parada, tiene que estar en la parada: antes
+                    // seguía en el punto interpolado y el icono se deslizaba
+                    // mientras la ficha decía que estaba quieto.
+                    if (par) v.pos = [par[1], par[2]];
                 }
                 vistos.add(v.clave);
                 coloca(v);
@@ -505,7 +552,12 @@
         reloj = setInterval(refresca, REFRESCO);
         requestAnimationFrame(desliza);
         let espera = null;
-        m.on('moveend zoomend', () => { clearTimeout(espera); espera = setTimeout(refresca, 700); });
+        m.on('moveend zoomend', () => {
+            // Si el mapa se mueve porque va siguiendo a un vehículo, no es que
+            // el usuario esté explorando otra zona: no hay nada que recargar.
+            if (window.Encuadre && window.Encuadre.siguiendo) return;
+            clearTimeout(espera); espera = setTimeout(refresca, 700);
+        });
         window.addEventListener('capaschange', () => { aplicaCapas(); refresca(); });
         document.addEventListener('visibilitychange', () => {
             if (document.hidden) { clearInterval(reloj); reloj = null; }

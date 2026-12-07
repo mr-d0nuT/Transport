@@ -118,28 +118,39 @@
         return s ? s.name : '';
     };
 
+    // Texto legible encima del color de la línea (hay líneas amarillas)
+    function tinta(c) {
+        const m = /^#?([0-9a-f]{6})$/i.exec(String(c || ''));
+        if (!m) return '#fff';
+        const n = parseInt(m[1], 16);
+        const l = (0.299 * (n >> 16 & 255) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) / 255;
+        return l > 0.62 ? '#12161c' : '#fff';
+    }
+
+    // La ficha: línea, a dónde va, siguiente parada y el estado en una línea.
+    const limpia = n => String(n || '').replace(/^(Barcelona|BCN)\s*[-–]\s*/i, '').trim();
+
     function ficha(v) {
-        const l = [];
-        l.push(`<b style="color:${colorDe(v.linea, v.red)}">${esc(v.linea)}</b>`
-            + (v.destino ? ' → ' + esc(v.destino) : ''));
-        if (v.parado) l.push(`🛑 <b>Parado en ${esc(v.parado)}</b>`);
-        if (v.red === 'renfe') {
-            l.push(v.retraso > 0
-                ? `⏱️ <b>${v.retraso} min de retraso</b>`
-                : '⏱️ en hora');
-            if (v.siguiente) {
-                const h = v.eta ? new Date(v.eta) : null;
-                const hh = h && !isNaN(h) ? h.toTimeString().slice(0, 5) : '';
-                l.push(`➡️ ${esc(v.siguiente)}${hh ? ' · ' + hh : ''}${v.via ? ' · vía ' + esc(v.via) : ''}`);
-            }
-            if (v.accesible) l.push('♿ tren accesible');
-        } else {
-            l.push(v.enHora ? '⏱️ en hora' : '⏱️ con retraso');
-            if (v.siguiente) l.push('➡️ ' + esc(v.siguiente));
-            if (v.ocupacion != null) l.push(`👥 ${v.ocupacion}% de ocupación`);
+        const c = colorDe(v.linea, v.red);
+        const fila = (nom, val, cls) => `<div class="vp-s${cls || ''}">`
+            + `<span class="vp-n">${esc(nom)}</span><span class="vp-t">${val}</span></div>`;
+        let h = `<div class="vp-h"><span class="vp-l">${esc(v.linea)}</span>`
+            + (v.destino ? `<span class="vp-d">${esc(limpia(v.destino))}</span>` : '') + '</div>';
+        if (v.parado) h += fila('🛑 ' + limpia(v.parado), 'parado', ' vp-stop');
+        else if (v.siguiente) {
+            const t = v.eta ? new Date(v.eta) : null;
+            h += fila(limpia(v.siguiente), t && !isNaN(t) ? t.toTimeString().slice(0, 5) : '');
         }
-        l.push(`<span style="opacity:.6;font-size:.8em">${v.red === 'fgc' ? 'FGC' : 'Renfe · visor oficial'} · tren ${esc(v.id)}</span>`);
-        return `<div class="veh-pop">${l.join('<br>')}</div>`;
+        const pie = [];
+        if (v.red === 'renfe') pie.push(v.retraso > 0 ? `<b class="vp-mal">+${v.retraso} min</b>` : 'en hora');
+        else pie.push(v.enHora ? 'en hora' : 'con retraso');
+        if (v.via) pie.push('vía ' + esc(v.via));
+        if (v.ocupacion != null) pie.push(`👥 ${v.ocupacion}%`);
+        if (v.accesible) pie.push('♿');
+        const id = String(v.id || '').replace(/^[a-z]+:/, '');
+        pie.push((v.red === 'fgc' ? 'FGC' : 'Renfe') + (id.length <= 8 ? ' ' + esc(id) : ''));
+        h += `<div class="vp-pie">${pie.join(' · ')}</div>`;
+        return `<div class="veh-pop" style="--c:${c};--ct:${tinta(c)}">${h}</div>`;
     }
 
     // --- lectura de los dos orígenes ---------------------------------------
@@ -229,7 +240,10 @@
             const p = vivo.marker.getLatLng();
             vivo.de = [p.lat, p.lng];
             vivo.a = [v.lat, v.lon];
-            vivo.t0 = ahora;
+            // Un tren parado en la estación no se desliza: salta a su sitio y
+            // se queda, que si no la ficha dice «parado» y el icono anda.
+            vivo.t0 = v.parado ? ahora - DESLIZA : ahora;
+            if (v.parado) vivo.marker.setLatLng(vivo.a);
             const cambiaIcono = vivo.datos.linea !== v.linea
                 || (vivo.datos.retraso >= 5) !== (v.retraso >= 5)
                 || !!vivo.datos.parado !== !!v.parado;
@@ -239,7 +253,7 @@
             return;
         }
         const marker = L.marker([v.lat, v.lon], { icon: icono(v), zIndexOffset: 400, interactive: true })
-            .bindPopup(ficha(v), { closeButton: true, autoPan: false });
+            .bindPopup(ficha(v), { className: 'veh-popup', closeButton: false, autoPan: false, maxWidth: 250, offset: [0, -4] });
         marker.addTo(capa);
         vivos.set(v.id, { marker, de: [v.lat, v.lon], a: [v.lat, v.lon], t0: ahora, visto: Date.now(), datos: v });
     }
@@ -261,6 +275,7 @@
     function barreLosIdos() {
         const limite = Date.now() - CADUCA;
         vivos.forEach((v, id) => {
+            if (v.marker.isPopupOpen && v.marker.isPopupOpen()) { v.visto = Date.now(); return; }
             if (v.visto < limite) { capa.removeLayer(v.marker); vivos.delete(id); }
         });
     }
@@ -342,6 +357,7 @@
         // Al arrastrar el mapa se pide lo nuevo, pero una sola vez al parar.
         let espera2 = null;
         m.on('moveend zoomend', () => {
+            if (window.Encuadre && window.Encuadre.siguiendo) { marcaZoom(); return; }
             clearTimeout(espera2);
             espera2 = setTimeout(() => { marcaZoom(); tira(); }, 350);
         });

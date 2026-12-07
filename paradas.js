@@ -269,6 +269,14 @@
         mk.on('click', () => {
             if (typeof fetchArrivals === 'function') {
                 if (window.Sheet) window.Sheet.reveal();
+                // Y la parada se coloca en el centro de lo que queda de mapa a
+                // la vista: tocar una parada y que se esconda detrás de la hoja
+                // es lo que no puede pasar.
+                // Dos veces: ahora y cuando la hoja ha terminado de subir, que
+                // es cuando se sabe de verdad cuánto mapa queda a la vista.
+                const centra = () => { if (window.Sheet && window.Sheet.focus) window.Sheet.focus(s.lat, s.lon); };
+                centra();
+                setTimeout(centra, 460);
                 fetchArrivals(s);
             }
         });
@@ -375,7 +383,13 @@
         nombresFijos(z);
     }
 
-    function luego() { clearTimeout(pendiente); pendiente = setTimeout(pinta, 220); }
+    function luego() {
+        // Mientras el mapa acompaña a un vehículo se mueve muchas veces por
+        // segundo: repintar en cada una sería tirar la batería. Del repintado
+        // en ese rato se encarga Encuadre, a su ritmo.
+        if (window.Encuadre && window.Encuadre.siguiendo) return;
+        clearTimeout(pendiente); pendiente = setTimeout(pinta, 220);
+    }
 
     function enciende() {
         const m = elMapa();
