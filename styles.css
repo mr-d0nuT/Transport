@@ -1252,3 +1252,14 @@
 }
 .capa-btn { position: relative; }
 .capa-btn:hover { background: var(--border); }
+
+/* El aro de foco global dibujaba un rectángulo naranja alrededor de la línea
+   del mapa que tocabas: un box-shadow sobre un <path> de SVG se pinta en la
+   caja que lo envuelve, no sobre el trazo. En el mapa no hace falta (el dedo
+   ya sabe qué ha tocado) y los botones y campos conservan el suyo. */
+.leaflet-container path:focus,
+.leaflet-container path:focus-visible,
+.leaflet-container svg:focus,
+.leaflet-container svg:focus-visible {
+    outline: none; box-shadow: none;
+}

@@ -170,6 +170,7 @@
         const modo = MODO[red] || 'tren';
         filo._modo = via._modo = modo;
         filo._carril = via._carril = carril;
+        filo._nombre = via._nombre = String(nombre || '').toUpperCase();
         filo._op = flojo ? .14 : .25; via._op = flojo ? .62 : .95;
         filo.addTo(capa); via.addTo(capa);
         return via;
@@ -293,7 +294,8 @@
         capa.eachLayer(l => {
             if (!l.setStyle) return;
             const esFilo = l.options.color === '#000';
-            const g = grosor * (l._modo === 'bus' ? .62 : 1);
+            let g = grosor * (l._modo === 'bus' ? .62 : 1);
+            if (destacadas.size && destacadas.has(l._nombre)) g += 2.6;
             l.setStyle({ weight: esFilo ? g + 2 : g, offset: desvio(l._carril || 0) });
         });
         aplicaCapas();   // cambiar el grosor no debe reencender una capa apagada
@@ -301,7 +303,15 @@
         if (capa.getPane) { /* el pane por defecto ya va debajo de los markers */ }
     }
 
-    window.Red = { pinta, aplicaCapas, get capa() { return capa; } };
+    // Al abrir una parada, sus líneas se engordan sobre el plano en vez de
+    // volver a dibujarlas: ya están ahí, con su trazado bueno.
+    let destacadas = new Set();
+    function destaca(lineas) {
+        destacadas = new Set((lineas || []).map(l => String(l).toUpperCase()));
+        aplicaZoom();
+    }
+
+    window.Red = { pinta, aplicaCapas, destaca, get capa() { return capa; } };
 
     const espera = setInterval(() => {
         if (elMapa() && window.L) {

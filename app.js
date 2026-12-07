@@ -6798,9 +6798,21 @@ window.PENA_CLIMA = function(it) {
                 const dep = departures.find(d => d.line === line);
                 const col = dep && dep.color ? (dep.color.startsWith('#') ? dep.color : '#' + dep.color) : '#1a73e8';
                 const pts = stops.map(s => [s.lat, s.lon]);
-                
-                L.polyline(pts, { color: '#ffffff', weight: 6, opacity: 0.8, interactive: false }).addTo(routeLayer);
-                L.polyline(pts, { color: col, weight: 3, opacity: 1, interactive: false }).addTo(routeLayer);
+
+                // Unir las paradas con una recta solo vale si vienen en el orden
+                // del recorrido. En bus sí (TMB las da por ORDRE), pero en tren,
+                // metro, FGC y tram no: las de FGC salen agregadas de los viajes
+                // de hoy y el orden es aproximado, así que al unirlas salía un
+                // abanico de rectas larguísimas cruzando media comarca. Esas
+                // redes ya las dibuja network.js con su trazado de verdad, así
+                // que aquí solo se marcan las paradas y se engorda su línea.
+                const tieneTrazado = ['fgc', 'train', 'metro', 'tram'].includes(stop.type);
+                if (!tieneTrazado) {
+                    L.polyline(pts, { color: '#ffffff', weight: 6, opacity: 0.8, interactive: false }).addTo(routeLayer);
+                    L.polyline(pts, { color: col, weight: 3, opacity: 1, interactive: false }).addTo(routeLayer);
+                } else if (window.Red && window.Red.destaca) {
+                    window.Red.destaca(lines);
+                }
                 
                 stops.forEach(s => {
                     L.circleMarker([s.lat, s.lon], {
