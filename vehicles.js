@@ -1,0 +1,285 @@
+/* ============================================================================
+   EN MARCHA — dónde está ahora cada tren, y cómo se mueve
+   ----------------------------------------------------------------------------
+   Dos fuentes, las dos oficiales y las dos reales. Aquí no se inventa ninguna
+   posición: si un operador no la publica, su vehículo no sale en el mapa.
+
+     FGC   dadesobertes.fgc.cat, «posicionament-dels-trens». GPS, línea, destino,
+           próximas paradas y ocupación coche a coche. CORS abierto y sin clave:
+           la app lo lee directamente, funcione o no el relé.
+
+     RENFE visor oficial de Renfe/Adif (tiempo-real.renfe.com). GPS, retraso en
+           minutos, próxima estación con hora de llegada, vía y accesibilidad,
+           para Rodalies, Cercanías y Media/Larga Distancia. No manda CORS, así
+           que pasa por el relé; sin relé, el mapa enseña solo los de FGC.
+
+   El origen se refresca cada 20 s. Entre una lectura y la siguiente el icono
+   no salta: se interpola de la posición vieja a la nueva, así que se ve avanzar.
+   ========================================================================== */
+(function () {
+    'use strict';
+
+    const REFRESCO = 20000;      // cada cuánto se pregunta (lo que tarda el origen)
+    const DESLIZA = 19000;       // cuánto dura el viaje del icono entre dos lecturas
+    const ZOOM_MIN = 9;          // por debajo de esto la pantalla es media Catalunya
+    const CADUCA = 150000;       // sin noticias de un tren en 2,5 min, fuera
+
+    // Colores de FGC (los oficiales de cada servicio). Los de Renfe ya los tiene
+    // la app en RENFE_COLORS.
+    const FGC_COLORS = {
+        S1: '#0077C8', S2: '#73B043', S3: '#F8B133', S4: '#E40613', S5: '#6E2585',
+        S6: '#00A19A', S7: '#A6093D', S8: '#E6007E', S9: '#95C11F',
+        L6: '#8F4199', L7: '#B5651D', L8: '#E94E9C', L12: '#B0D2E8',
+        R5: '#003B7E', R6: '#9B4F96', R50: '#003B7E', R60: '#9B4F96',
+        RL1: '#F39200', RL2: '#009640', RT1: '#39D4CC', RT2: '#F965DE'
+    };
+
+    const colorDe = (linea, red) => {
+        const l = String(linea || '').toUpperCase();
+        if (red === 'fgc') return FGC_COLORS[l] || '#F07D00';
+        if (typeof RENFE_COLORS !== 'undefined' && RENFE_COLORS[l]) return '#' + RENFE_COLORS[l];
+        return '#EC0000';
+    };
+
+    const rele = () => (typeof RELAY !== 'undefined' ? RELAY : null);
+    const fgcApi = () => (typeof FGC_API !== 'undefined' ? FGC_API : 'https://dadesobertes.fgc.cat/api/explore/v2.1/catalog/datasets');
+    const elMapa = () => window.map || (typeof map !== 'undefined' ? map : null);
+
+    const vivos = new Map();     // id → { marker, de, a, t0, datos }
+    let capa = null, reloj = null, cuadro = null, pidiendo = false;
+    let encendido = false;
+
+    // --- icono -------------------------------------------------------------
+    // Una gota con el número de la línea dentro, del color de la línea. El
+    // puntito que late dice que ese dato acaba de llegar, no que sea un adorno.
+    function icono(v) {
+        const c = colorDe(v.linea, v.red);
+        const tarde = v.retraso >= 5;
+        return L.divIcon({
+            className: 'veh-icon',
+            html: `<div class="veh" style="--c:${c}">
+                     <span class="veh-l">${esc(v.linea)}</span>
+                     ${tarde ? `<span class="veh-r">+${v.retraso}</span>` : ''}
+                     <i class="veh-pulse"></i>
+                   </div>`,
+            iconSize: [0, 0], iconAnchor: [0, 0]
+        });
+    }
+
+    const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
+        ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    const nombreRenfe = c => {
+        if (typeof renfeStation !== 'function') return '';
+        const s = renfeStation(c);
+        return s ? s.name : '';
+    };
+    const nombreFgc = c => {
+        if (typeof fgcStation !== 'function') return '';
+        const s = fgcStation(c);
+        return s ? s.name : '';
+    };
+
+    function ficha(v) {
+        const l = [];
+        l.push(`<b style="color:${colorDe(v.linea, v.red)}">${esc(v.linea)}</b>`
+            + (v.destino ? ' → ' + esc(v.destino) : ''));
+        if (v.red === 'renfe') {
+            l.push(v.retraso > 0
+                ? `⏱️ <b>${v.retraso} min de retraso</b>`
+                : '⏱️ en hora');
+            if (v.siguiente) {
+                const h = v.eta ? new Date(v.eta) : null;
+                const hh = h && !isNaN(h) ? h.toTimeString().slice(0, 5) : '';
+                l.push(`➡️ ${esc(v.siguiente)}${hh ? ' · ' + hh : ''}${v.via ? ' · vía ' + esc(v.via) : ''}`);
+            }
+            if (v.accesible) l.push('♿ tren accesible');
+        } else {
+            l.push(v.enHora ? '⏱️ en hora' : '⏱️ con retraso');
+            if (v.siguiente) l.push('➡️ ' + esc(v.siguiente));
+            if (v.ocupacion != null) l.push(`👥 ${v.ocupacion}% de ocupación`);
+            if (v.parado) l.push('🛑 parado en ' + esc(v.parado));
+        }
+        l.push(`<span style="opacity:.6;font-size:.8em">${v.red === 'fgc' ? 'FGC' : 'Renfe · visor oficial'} · tren ${esc(v.id)}</span>`);
+        return `<div class="veh-pop">${l.join('<br>')}</div>`;
+    }
+
+    // --- lectura de los dos orígenes ---------------------------------------
+    async function deFgc() {
+        const u = `${fgcApi()}/posicionament-dels-trens/records?limit=100`;
+        const r = await fetch(u, { cache: 'no-store' });
+        if (!r.ok) throw new Error('FGC ' + r.status);
+        const d = await r.json();
+        return (d.results || []).map(x => {
+            const g = x.geo_point_2d || {};
+            if (typeof g.lat !== 'number' || typeof g.lon !== 'number') return null;
+            let prox = '';
+            try {
+                const m = String(x.properes_parades || '').match(/"parada":\s*"([^"]+)"/);
+                if (m) prox = nombreFgc(m[1]) || m[1];
+            } catch { /* el campo viene como texto con JSON dentro */ }
+            const ocs = ['ocupacio_mi_percent', 'ocupacio_ri_percent', 'ocupacio_m1_percent', 'ocupacio_m2_percent']
+                .map(k => parseFloat(x[k])).filter(n => !isNaN(n));
+            return {
+                id: 'fgc:' + (x.id || x.ut || Math.random()),
+                red: 'fgc', linea: x.lin || '?', lat: g.lat, lon: g.lon,
+                destino: nombreFgc(x.desti) || x.desti || '',
+                siguiente: prox,
+                parado: x.estacionat_a ? (nombreFgc(x.estacionat_a) || x.estacionat_a) : '',
+                enHora: String(x.en_hora) !== 'False',
+                retraso: 0,
+                ocupacion: ocs.length ? Math.round(ocs.reduce((a, b) => a + b, 0) / ocs.length) : null
+            };
+        }).filter(Boolean);
+    }
+
+    async function deRenfe(bbox) {
+        const R = rele();
+        if (!R) return [];                       // sin relé, Renfe no se puede leer
+        const q = bbox ? '?bbox=' + bbox.join(',') : '';
+        const r = await fetch(`${R}/renfe/flota${q}`, { cache: 'no-store' });
+        if (!r.ok) throw new Error('relé ' + r.status);
+        const d = await r.json();
+        return (d.trenes || []).map(t => ({
+            id: 'renfe:' + t.id,
+            red: 'renfe', linea: t.l || '?', lat: t.lat, lon: t.lon,
+            destino: nombreRenfe(t.dst) || '',
+            siguiente: nombreRenfe(t.sig) || '',
+            eta: t.eta || '', via: t.via || '', accesible: !!t.acc,
+            retraso: t.r || 0, enHora: (t.r || 0) < 3, ocupacion: null
+        }));
+    }
+
+    // --- pintado y deslizamiento -------------------------------------------
+    function coloca(v) {
+        const vivo = vivos.get(v.id);
+        const ahora = performance.now();
+        if (vivo) {
+            vivo.visto = Date.now();
+            // Mover el mapa vuelve a llamar aquí con los mismos datos: si la
+            // posición no ha cambiado no se reinicia el deslizamiento, que si
+            // no el icono se queda a medio camino para siempre.
+            if (vivo.a[0] === v.lat && vivo.a[1] === v.lon) { vivo.datos = v; return; }
+            // De donde está ahora mismo (no de donde dijo el origen la vez
+            // pasada) hacia la nueva: si no, un refresco perdido da un salto.
+            const p = vivo.marker.getLatLng();
+            vivo.de = [p.lat, p.lng];
+            vivo.a = [v.lat, v.lon];
+            vivo.t0 = ahora;
+            const cambiaIcono = vivo.datos.linea !== v.linea || (vivo.datos.retraso >= 5) !== (v.retraso >= 5);
+            vivo.datos = v;
+            if (cambiaIcono) vivo.marker.setIcon(icono(v));
+            if (vivo.marker.isPopupOpen()) vivo.marker.setPopupContent(ficha(v));
+            return;
+        }
+        const marker = L.marker([v.lat, v.lon], { icon: icono(v), zIndexOffset: 400, interactive: true })
+            .bindPopup(ficha(v), { closeButton: true, autoPan: false });
+        marker.addTo(capa);
+        vivos.set(v.id, { marker, de: [v.lat, v.lon], a: [v.lat, v.lon], t0: ahora, visto: Date.now(), datos: v });
+    }
+
+    function desliza() {
+        const ahora = performance.now();
+        vivos.forEach(v => {
+            const k = Math.min(1, (ahora - v.t0) / DESLIZA);
+            // Suavizado en la salida: arranca a su ritmo y se posa, que es como
+            // se mueve un tren y no como se mueve una animación lineal.
+            const e = 1 - Math.pow(1 - k, 2);
+            const lat = v.de[0] + (v.a[0] - v.de[0]) * e;
+            const lon = v.de[1] + (v.a[1] - v.de[1]) * e;
+            v.marker.setLatLng([lat, lon]);
+        });
+        cuadro = requestAnimationFrame(desliza);
+    }
+
+    function barreLosIdos() {
+        const limite = Date.now() - CADUCA;
+        vivos.forEach((v, id) => {
+            if (v.visto < limite) { capa.removeLayer(v.marker); vivos.delete(id); }
+        });
+    }
+
+    // Si hay una parada abierta, sus líneas mandan: el resto de trenes se
+    // apaga para que se vea el que te interesa sin perder el contexto.
+    function destaca() {
+        const sel = (typeof currentStop !== 'undefined' && currentStop) ? currentStop : null;
+        const suyas = new Set();
+        if (sel) {
+            String(sel.lines || '').split(/[^A-Za-z0-9]+/).filter(Boolean).forEach(x => suyas.add(x.toUpperCase()));
+            ((sel.dirs) || []).forEach(d => d && d[0] && suyas.add(String(d[0]).toUpperCase()));
+        }
+        vivos.forEach(v => {
+            const el = v.marker.getElement();
+            if (!el) return;
+            el.classList.toggle('veh-off', suyas.size > 0 && !suyas.has(String(v.datos.linea).toUpperCase()));
+        });
+    }
+
+    // --- ciclo --------------------------------------------------------------
+    async function tira() {
+        const m = elMapa();
+        if (pidiendo || !m || document.hidden) return;
+        if (m.getZoom() < ZOOM_MIN) { capa.clearLayers(); vivos.clear(); return; }
+        pidiendo = true;
+        try {
+            const b = m.getBounds().pad(0.35);
+            const bbox = [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()].map(n => n.toFixed(4));
+            const [fgc, renfe] = await Promise.all([
+                deFgc().catch(e => { console.warn('[en marcha] FGC', e.message); return []; }),
+                deRenfe(bbox).catch(e => { console.warn('[en marcha] Renfe', e.message); return []; })
+            ]);
+            const dentro = b;
+            [...fgc, ...renfe]
+                .filter(v => dentro.contains([v.lat, v.lon]))
+                .forEach(coloca);
+            barreLosIdos();
+            destaca();
+        } finally { pidiendo = false; }
+    }
+
+    // Alejado se ven demasiadas chapas: a partir de aquí solo el número de la
+    // línea, sin el retraso, y más pequeñas.
+    function marcaZoom() {
+        const m = elMapa();
+        if (!m) return;
+        document.body.classList.toggle('veh-lejos', m.getZoom() < 12);
+    }
+
+    function enciende() {
+        if (encendido) return;
+        const m = elMapa();
+        if (!m) return;
+        encendido = true;
+        capa = L.layerGroup().addTo(m);
+        tira();
+        reloj = setInterval(tira, REFRESCO);
+        cuadro = requestAnimationFrame(desliza);
+        // Al arrastrar el mapa se pide lo nuevo, pero una sola vez al parar.
+        let espera2 = null;
+        m.on('moveend zoomend', () => {
+            clearTimeout(espera2);
+            espera2 = setTimeout(() => { marcaZoom(); tira(); }, 350);
+        });
+        marcaZoom();
+        // Con la pestaña de fondo no se pide nada: ni batería ni cuota.
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) tira(); });
+    }
+
+    window.Vehiculos = {
+        enciende,
+        refresca: tira,
+        destaca,
+        get cuantos() { return vivos.size; },
+        apaga() {
+            encendido = false;
+            clearInterval(reloj); cancelAnimationFrame(cuadro);
+            if (capa) capa.clearLayers();
+            vivos.clear();
+        }
+    };
+
+    // El mapa lo crea app.js al arrancar; se espera a que exista.
+    const espera = setInterval(() => {
+        if (elMapa() && window.L) { clearInterval(espera); enciende(); }
+    }, 400);
+})();

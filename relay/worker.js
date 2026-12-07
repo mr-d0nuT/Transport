@@ -13,6 +13,7 @@
 //   GET  /amb/stops/{código}/realtimes  → próximos buses de una parada de AMB
 //   GET  /amb/disruptions?lang=es       → título y texto de cada aviso, por id
 //   GET  /amb/stops/{código}            → qué hay en esa parada (marquesina, poste…)
+//   GET  /renfe/flota?bbox=S,W,N,E      → dónde está ahora cada tren de Renfe
 //   GET  /?url={https://…}              → pasarela GET a un host de la lista
 //   POST /?url={https://…}              → pasarela POST (horarios de Renfe)
 //
@@ -34,10 +35,11 @@ const HOSTS = new Set([
     'www.ambmobilitat.cat',
     'opendata.tram.cat',
     'horarios.renfe.com',
-    'gtfsrt.renfe.com'
+    'gtfsrt.renfe.com',
+    'tiempo-real.renfe.com'
 ]);
 
-const TTL = { realtimes: 15, paso: 20, avisos: 900, parada: 86400 }; // segundos
+const TTL = { realtimes: 15, paso: 20, avisos: 900, parada: 86400, flota: 20 }; // segundos
 
 function cabecerasCors(origen) {
     const ok = origen && ORIGENES.some(r => r.test(origen));
@@ -128,6 +130,44 @@ async function ambParada(codigo, env) {
     }), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
 }
 
+// Dónde está ahora cada tren de Renfe. El visor oficial de Renfe/Adif publica
+// la flota entera con GPS, retraso, próxima estación y vía, pero sin CORS: un
+// navegador no puede leerlo. Aquí se lee una vez cada 20 s para todo el mundo
+// (es lo que tarda en refrescarse en origen) y se recorta a lo que pinta el
+// mapa. Con bbox se devuelven solo los trenes que caben en la pantalla.
+const FLOTA_URL = 'https://tiempo-real.renfe.com/renfe-visor/flota.json';
+let flotaMem = { exp: 0, trenes: [], hora: '' };
+
+async function flotaRenfe() {
+    if (flotaMem.exp > Date.now()) return flotaMem;
+    const r = await fetch(FLOTA_URL, { headers: { 'User-Agent': 'transport-bcn-relay/1.0' } });
+    if (!r.ok) throw new Error('visor de Renfe: ' + r.status);
+    const d = await r.json();
+    const trenes = (d.trenes || [])
+        .filter(t => typeof t.latitud === 'number' && typeof t.longitud === 'number')
+        .map(t => ({
+            id: String(t.codTren || t.tripId || ''),
+            l: String(t.codLinea || ''),              // R1, R4, C1…
+            lat: +(+t.latitud).toFixed(5),
+            lon: +(+t.longitud).toFixed(5),
+            r: parseInt(t.retrasoMin, 10) || 0,       // retraso en minutos
+            sig: String(t.codEstSig || ''),           // código de la próxima estación
+            eta: t.horaLlegadaSigEst || '',           // y a qué hora llega
+            dst: String(t.codEstDest || ''),
+            via: String(t.nextVia || t.via || ''),
+            acc: !!t.accesible
+        }));
+    flotaMem = { exp: Date.now() + TTL.flota * 1000, trenes, hora: d.fechaActualizacion || '' };
+    return flotaMem;
+}
+
+function recortaBbox(trenes, bbox) {
+    const p = String(bbox || '').split(',').map(Number);
+    if (p.length !== 4 || p.some(isNaN)) return trenes;
+    const [s, o, n, e] = p;
+    return trenes.filter(t => t.lat >= s && t.lat <= n && t.lon >= o && t.lon <= e);
+}
+
 export default {
     async fetch(request, env, ctx) {
         const cors = cabecerasCors(request.headers.get('Origin') || '');
@@ -152,6 +192,10 @@ export default {
                 // el castellano se acerca más que dejarlo en catalán
                 const idioma = url.searchParams.get('lang') === 'ca' ? 'ca' : 'es';
                 res = await cacheado('avisos:' + idioma, TTL.avisos, () => ambDisruptions(idioma, env));
+            } else if (url.pathname === '/renfe/flota') {
+                const f = await flotaRenfe();
+                const trenes = recortaBbox(f.trenes, url.searchParams.get('bbox'));
+                res = json({ hora: f.hora, trenes }, 200, cors);
             } else if (url.searchParams.has('url')) {
                 let destino;
                 try { destino = new URL(url.searchParams.get('url')); } catch { return json({ error: 'url no válida' }, 400, cors); }
