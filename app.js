@@ -7673,7 +7673,6 @@ window.PENA_CLIMA = function(it) {
             if (h.innerText !== msg) h.innerText = msg; // se llama por fotograma
         }
 
-        async 
         /* --- TILT-TO-AR --- */
         if (window.DeviceOrientationEvent) {
             window.addEventListener('deviceorientation', function(event) {
