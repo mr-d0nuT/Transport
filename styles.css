@@ -1194,7 +1194,16 @@
     box-shadow: 0 2px 7px rgba(0,0,0,.45);
     transition: opacity .25s ease, filter .25s ease;
 }
+.veh-ico { width: 13px; height: 13px; flex: none; fill: #fff; opacity: .96; }
 .veh-l { text-shadow: 0 1px 1px rgba(0,0,0,.35); }
+/* La denominación: a dónde va ese vehículo. Separada del número por una raya
+   fina, para que se lean como dos cosas distintas. */
+.veh-d {
+    font-weight: 600; font-size: 10px; opacity: .92; max-width: 132px;
+    overflow: hidden; text-overflow: ellipsis;
+    padding-left: 4px; margin-left: 1px;
+    border-left: 1px solid rgba(255,255,255,.4);
+}
 .veh-r {
     background: rgba(0,0,0,.32); border-radius: 7px;
     padding: 0 4px; font-size: 10px; font-weight: 900;
@@ -1216,8 +1225,11 @@
 
 @media (prefers-reduced-motion: reduce) { .veh-pulse { animation: none; } }
 
-/* Alejados, los trenes se encogen y se quedan solo con el número de línea */
-.veh-lejos .veh { padding: 1px 5px; font-size: 10px; border-width: 1px; }
+/* Alejados, los vehículos se encogen y se quedan con el dibujo y el número:
+   a ese zoom los destinos se pisan unos a otros y no se lee ninguno. */
+.veh-lejos .veh { padding: 1px 5px 1px 4px; font-size: 10px; border-width: 1px; }
+.veh-lejos .veh-ico { width: 11px; height: 11px; }
+.veh-lejos .veh-d { display: none; }
 .veh-lejos .veh-r { display: none; }
 .veh-lejos .veh-pulse { display: none; }
 
@@ -1273,8 +1285,11 @@
    de tu búsqueda.
    ========================================================================== */
 .pd-wrap { background: none !important; border: none !important; }
+/* La parada va CLAVADA en el suelo: el icono queda encima y un palito baja
+   hasta el punto exacto. Así no se confunde con un vehículo, que flota
+   centrado en su posición, y se ve a qué acera pertenece. */
 .pd {
-    position: absolute; transform: translate(-50%, -50%);
+    position: absolute; transform: translate(-50%, calc(-100% - 9px));
     width: 15px; height: 15px; display: grid; place-items: center;
     background: var(--c); color: #fff; cursor: pointer;
     border: 1.6px solid rgba(255,255,255,.92);
@@ -1291,14 +1306,29 @@
 .pd-svg { width: 10px; height: 10px; fill: #fff; }
 .pd-xl .pd-svg { width: 14px; height: 14px; }
 .pd:hover { filter: brightness(1.25); }
+/* El palito y su base en el punto exacto */
+.pd::after {
+    content: ''; position: absolute; left: 50%; top: 100%;
+    width: 2px; height: 9px; transform: translateX(-50%);
+    background: var(--c); border-radius: 0 0 1px 1px;
+    box-shadow: 0 0 0 1px rgba(255,255,255,.55);
+}
+.pd::before {
+    content: ''; position: absolute; left: 50%; top: calc(100% + 8px);
+    width: 5px; height: 5px; transform: translateX(-50%);
+    border-radius: 50%; background: var(--c);
+    box-shadow: 0 0 0 1.4px rgba(255,255,255,.85), 0 1px 3px rgba(0,0,0,.5);
+}
+.pd-xl::after { height: 10px; }
+.pd-xl::before { top: calc(100% + 9px); }
 
 /* La barrita de colores de las líneas que paran ahí */
 .pd-barra {
-    position: absolute; left: 50%; bottom: -4px; transform: translateX(-50%);
-    display: flex; width: 15px; height: 3px; border-radius: 2px; overflow: hidden;
-    box-shadow: 0 0 0 1px rgba(255,255,255,.75);
+    position: absolute; left: 0; right: 0; bottom: 0;
+    display: flex; height: 3px; overflow: hidden;
+    border-top: .5px solid rgba(255,255,255,.55);
 }
-.pd-xl .pd-barra { width: 21px; height: 4px; bottom: -5px; }
+.pd-xl .pd-barra { height: 4px; }
 .pd-barra b { flex: 1; }
 
 /* El nombre: al pasar por encima, y fijo a partir del zoom de calle */

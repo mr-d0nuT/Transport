@@ -50,15 +50,52 @@
     let encendido = false;
 
     // --- icono -------------------------------------------------------------
-    // Una gota con el número de la línea dentro, del color de la línea. El
-    // puntito que late dice que ese dato acaba de llegar, no que sea un adorno.
+    // Una cápsula del color de la línea con tres cosas: el dibujo del vehículo
+    // que es, el número de la línea y a dónde va. De lejos se queda solo con el
+    // dibujo y el número, que si no el mapa es una pared de texto. El puntito
+    // que late dice que ese dato acaba de llegar, no es un adorno.
+    const DIBUJO = {
+        tren: '<path d="M5 2h10a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V5a3 3 0 0 1 3-3z"/>'
+            + '<rect x="4.2" y="4.2" width="11.6" height="4.6" rx="1.2" fill="#fff" opacity=".9"/>'
+            + '<circle cx="6.3" cy="12" r="1.25" fill="#fff"/><circle cx="13.7" cy="12" r="1.25" fill="#fff"/>'
+            + '<path d="M4 15.4l-1.6 2.6h3.1l1-2.6zM16 15.4l1.6 2.6h-3.1l-1-2.6z"/>',
+        bus: '<path d="M4 2h12a2.5 2.5 0 0 1 2.5 2.5V13a2 2 0 0 1-2 2H3.5a2 2 0 0 1-2-2V4.5A2.5 2.5 0 0 1 4 2z"/>'
+            + '<rect x="3.4" y="4.2" width="13.2" height="4.4" rx="1.1" fill="#fff" opacity=".9"/>'
+            + '<circle cx="5.6" cy="16" r="1.9"/><circle cx="14.4" cy="16" r="1.9"/>'
+            + '<circle cx="5.6" cy="16" r=".7" fill="#fff"/><circle cx="14.4" cy="16" r=".7" fill="#fff"/>',
+        tram: '<path d="M5.5 2.5h9a2.6 2.6 0 0 1 2.6 2.6v8.3a2.3 2.3 0 0 1-2.3 2.3H5.2a2.3 2.3 0 0 1-2.3-2.3V5.1A2.6 2.6 0 0 1 5.5 2.5z"/>'
+            + '<rect x="4.6" y="4.6" width="10.8" height="4.2" rx="1.1" fill="#fff" opacity=".9"/>'
+            + '<circle cx="6.6" cy="12.4" r="1.2" fill="#fff"/><circle cx="13.4" cy="12.4" r="1.2" fill="#fff"/>'
+            + '<path d="M9.3 0h1.4v2.6H9.3zM4.6 16.2h10.8v1.3H4.6z"/>',
+        metro: '<path d="M4 3h12a2.6 2.6 0 0 1 2.6 2.6v6.8A2.6 2.6 0 0 1 16 15H4a2.6 2.6 0 0 1-2.6-2.6V5.6A2.6 2.6 0 0 1 4 3z"/>'
+            + '<rect x="3.2" y="5" width="13.6" height="4.2" rx="1.1" fill="#fff" opacity=".9"/>'
+            + '<circle cx="5.4" cy="12.2" r="1.2" fill="#fff"/><circle cx="14.6" cy="12.2" r="1.2" fill="#fff"/>'
+            + '<path d="M3.6 15.4l-1.4 2.4h2.9l.9-2.4zM16.4 15.4l1.4 2.4h-2.9l-.9-2.4z"/>'
+    };
+    // Qué dibujo le toca a cada origen. Hoy solo hay trenes en vivo; el día que
+    // AMB o TMB publiquen posiciones, el bus y el tram ya tienen el suyo.
+    const TIPO_RED = { fgc: 'tren', renfe: 'tren', amb: 'bus', tmb: 'bus', tram: 'tram', metro: 'metro' };
+
+    // El destino largo no cabe: "Barcelona - Estació de França" ocupa media
+    // pantalla. Se corta por donde no duele.
+    function denominacion(v) {
+        let d = String(v.destino || '').trim();
+        if (!d) return '';
+        d = d.replace(/^(Barcelona|BCN)\s*[-–]\s*/i, '');
+        return d.length > 22 ? d.slice(0, 21).trimEnd() + '…' : d;
+    }
+
     function icono(v) {
         const c = colorDe(v.linea, v.red);
         const tarde = v.retraso >= 5;
+        const tipo = TIPO_RED[v.red] || 'tren';
+        const dest = denominacion(v);
         return L.divIcon({
             className: 'veh-icon',
             html: `<div class="veh" style="--c:${c}">
+                     <svg class="veh-ico" viewBox="0 0 20 20" aria-hidden="true">${DIBUJO[tipo]}</svg>
                      <span class="veh-l">${esc(v.linea)}</span>
+                     ${dest ? `<span class="veh-d">${esc(dest)}</span>` : ''}
                      ${tarde ? `<span class="veh-r">+${v.retraso}</span>` : ''}
                      <i class="veh-pulse"></i>
                    </div>`,

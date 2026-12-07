@@ -229,6 +229,10 @@
     const ZOOM_NOMBRE = 17;  // y aquí ya cabe el nombre al lado
     const ZOOM_BOCA = 17;    // y aquí la estación se abre en sus bocas
 
+    // El icono ya no está centrado en el punto: cuelga de un palito de 9 px,
+    // así que la etiqueta tiene que subir el alto del icono más el palito.
+    const alto = (mk, grande) => -(9 + (grande && !mk._boca ? 21 : 15) + 4);
+
     function punto(s, grande) {
         const mk = L.marker([s.lat, s.lon], {
             icon: icono(s, grande),
@@ -243,7 +247,7 @@
         // Sin zoom el nombre estorba, así que solo sale al pasar por encima;
         // con zoom se queda fijo (ver nombresFijos).
         mk.bindTooltip(mk._nombre, {
-            direction: 'top', offset: [0, s.boca ? -8 : -10],
+            direction: 'top', offset: [0, alto(mk, grande)],
             className: s.boca ? 'pd-tip pd-tip-boca' : 'pd-tip', opacity: .98
         });
         mk.on('click', () => {
@@ -268,7 +272,7 @@
             if (!!tt.options.permanent === quiero) return;
             mk.unbindTooltip();
             mk.bindTooltip(mk._nombre, {
-                direction: 'top', offset: [0, mk._boca ? -8 : -10],
+                direction: 'top', offset: [0, alto(mk, mk._grande)],
                 className: mk._boca ? 'pd-tip pd-tip-boca' : 'pd-tip',
                 opacity: .98, permanent: quiero
             });
@@ -318,7 +322,21 @@
         quiero.forEach((s, k) => {
             const ya = puestas.get(k);
             if (!ya) { const mk = punto(s, grande); mk.addTo(capa); puestas.set(k, mk); return; }
-            if (!!ya._grande !== grande) { ya.setIcon(icono(s, grande)); ya._grande = grande; }
+            if (!!ya._grande !== grande) {
+                ya.setIcon(icono(s, grande));
+                ya._grande = grande;
+                // al crecer el icono, el nombre tiene que subir con él
+                const tt = ya.getTooltip();
+                if (tt) {
+                    const fijo = !!tt.options.permanent;
+                    ya.unbindTooltip();
+                    ya.bindTooltip(ya._nombre, {
+                        direction: 'top', offset: [0, alto(ya, grande)],
+                        className: ya._boca ? 'pd-tip pd-tip-boca' : 'pd-tip',
+                        opacity: .98, permanent: fijo
+                    });
+                }
+            }
         });
         puestas.forEach(mk => { if (mk._grande === undefined) mk._grande = grande; });
         nombresFijos(z);
