@@ -1126,3 +1126,53 @@
     .sheet-drag-handle { display: none; }
     .map-fab { right: 32px; }
 }
+
+/* ============================================================================
+   EL MAPA ES LA PANTALLA
+   La hoja inferior arranca recogida y el mapa ocupa todo. --sheet-visible lo
+   escribe bottom_sheet.js con los píxeles de hoja a la vista, así que los
+   botones flotantes y los controles de Leaflet se apartan solos según sube.
+   ========================================================================== */
+:root { --sheet-visible: 120px; --sheet-scrim: 0; --saib: env(safe-area-inset-bottom, 0px); }
+
+.bottom-sheet {
+    height: 92vh;
+    /* El arrastre lo lleva el JS: que el navegador no se lo quede antes. */
+    touch-action: none;
+    will-change: transform;
+    padding-bottom: env(safe-area-inset-bottom);
+    box-shadow: 0 -14px 48px rgba(0,0,0,.34);
+}
+.bottom-sheet .sheet-content { touch-action: pan-y; }
+
+/* Asa más visible y con zona de toque de verdad (44px de alto) */
+.sheet-drag-handle {
+    width: 44px; height: 5px; margin: 0 auto;
+    background: var(--text-soft); opacity: .45; border-radius: 3px;
+    position: relative; flex: 0 0 auto;
+    transition: opacity .2s ease, width .2s ease;
+}
+.sheet-drag-handle::before {
+    content: ''; position: absolute; left: 50%; top: 50%;
+    width: 120px; height: 44px; transform: translate(-50%, -50%);
+}
+.bottom-sheet { padding-top: 14px; }
+.sheet-drag-handle:hover, .sheet-drag-handle:active { opacity: .8; width: 56px; }
+
+/* Velo sobre el mapa: solo al subir de media altura, para que la ficha se lea
+   sin que el mapa desaparezca del todo. */
+#mapScrim {
+    position: fixed; inset: 0; z-index: 2; pointer-events: none;
+    background: #000; opacity: var(--sheet-scrim);
+    transition: opacity .2s linear;
+}
+
+/* Los mandos del mapa se quedan siempre dentro del trozo que se ve */
+.leaflet-control-container .leaflet-bottom { bottom: calc(var(--sheet-visible) + 8px); transition: bottom .42s cubic-bezier(.22,1,.26,1); }
+.map-hint-pill { transition: opacity .25s ease; }
+
+@media (min-width: 700px) {
+    .bottom-sheet { height: auto !important; touch-action: auto; padding-top: 0; }
+    #mapScrim { display: none; }
+    .leaflet-control-container .leaflet-bottom { bottom: 0; }
+}

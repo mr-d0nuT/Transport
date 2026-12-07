@@ -279,6 +279,12 @@ function fetchShardWorker(name) {
             // loadBackgroundTransit();
             
             darkScheme.addEventListener('change', applyMapTheme);
+            window.map = map;   // la hoja inferior lo necesita para centrar lo seleccionado
+
+            // Tocar el mapa (en hueco, no en una parada) recoge la hoja: el mapa
+            // vuelve a ocupar la pantalla entera, que es como se mira un mapa.
+            map.on('click', () => { if (window.Sheet) window.Sheet.collapse(); });
+            map.on('dragstart', () => { if (window.Sheet) window.Sheet.collapse(); });
 
             // Mantener pulsado (o clic derecho) en el mapa = explorar esa zona o ir a ella
             map.on('contextmenu', e => {
@@ -670,6 +676,8 @@ function fetchShardWorker(name) {
         function muestraParada(si) {
             document.getElementById('stopCard').style.display = si ? 'block' : 'none';
             document.getElementById('stopSection').classList.toggle('on', si);
+            // Hay algo que leer: la hoja sube a media altura ella sola.
+            if (si && window.Sheet) window.Sheet.reveal();
         }
 
         function renderStopCard(stop) {
@@ -6104,6 +6112,7 @@ window.PENA_CLIMA = function(it) {
         function renderJourneys(parcial = false) {
             ensureAndenes();   // lo vamos a necesitar en cuanto se abra un detalle
             document.getElementById('journeySection').style.display = 'block';
+            if (window.Sheet) window.Sheet.reveal();
 
             document.getElementById('journeyTitle').innerText = '🧭 ' + t('A {x}', { x: journeyDest.name });
             const sub = journeyManana
@@ -6368,6 +6377,7 @@ window.PENA_CLIMA = function(it) {
             const minimo = Math.min(...pendingWalkItins.map(longestWalkMin));
             const metros = Math.round(minimo * 80); // ~80 m/min de media
             document.getElementById('journeySection').style.display = 'block';
+            if (window.Sheet) window.Sheet.reveal();
             document.getElementById('journeyTitle').innerText = '🧭 ' + t('A {x}', { x: journeyDest.name });
             document.getElementById('journeySub').innerText = t('Desde tu ubicación · {t}', { t: new Date().toLocaleTimeString(lang === 'en' ? 'en-GB' : 'es-ES', { hour: '2-digit', minute: '2-digit' }) });
             document.getElementById('journeyResults').innerHTML = `
@@ -7338,6 +7348,7 @@ window.PENA_CLIMA = function(it) {
             document.getElementById('tripAltPanel').style.display = 'none';
             document.getElementById('tripRecenter').style.display = 'none';
             if (!quiet && journeyDest) document.getElementById('journeySection').style.display = 'block';
+            if (window.Sheet) window.Sheet.reveal();
         }
 
         /* ---- Botón "Alternativa": rutas más rápidas desde la próxima parada ---- */
