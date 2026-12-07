@@ -29,6 +29,7 @@
     const ZOOM_MIN = 13;      // más lejos no se distingue una parada de otra
     const SONDAS_METRO = 5;   // cuántas estaciones se preguntan por vuelta
     const SONDAS_BUS = 5;
+    const SONDAS_AMB = 5;    // de noche son los únicos que circulan
     const CADUCA = 120000;    // sin noticias de un vehículo, se borra
     const SALTO = 200;        // m: más lejos que esto del trazado, no se pega
 
@@ -41,31 +42,44 @@
 
     // --- el horario compilado, que es lo que permite retroceder en el tiempo --
     // Ya lo tiene la app para las llegadas sin cobertura: no se baja nada nuevo.
-    let REC = null;      // "L1|Fondo" → { stops:[códigos], times:[minutos] }
-    let PARADA = null;   // código → [nombre, lat, lon]
+    // Dos redes con dos numeraciones de parada que no se pueden mezclar: la de
+    // TMB (metro y bus de Barcelona) y la de AMB (metropolitanos y, sobre todo,
+    // el NitBus, que a las dos de la mañana es lo único que circula).
+    const TABLA = {
+        tmb: { rec: null, par: null },
+        amb: { rec: null, par: null }
+    };
+
+    function indexa(lin, par) {
+        const rec = new Map();
+        (lin.r || []).forEach(([linea, destino, stops, times]) => {
+            if (!stops || stops.length < 2) return;
+            rec.set(linea + '|' + destino, { stops, times: times || [] });
+        });
+        return { rec, par: new Map(par.map(x => [x[0], [x[1], x[2], x[3]]])) };
+    }
 
     async function cargaHorario() {
-        if (REC && PARADA) return true;
-        if (typeof ensureTmbLines !== 'function' || typeof ensureTmbStops !== 'function') return false;
-        const [lin, par] = await Promise.all([
-            ensureTmbLines().catch(() => null),
-            ensureTmbStops().catch(() => null)
-        ]);
-        if (!lin || !lin.r || !par) return false;
-        REC = new Map();
-        lin.r.forEach(([linea, destino, stops, times]) => {
-            if (!stops || stops.length < 2) return;
-            REC.set(linea + '|' + destino, { stops, times: times || [] });
-        });
-        PARADA = new Map(par.map(x => [x[0], [x[1], x[2], x[3]]]));
-        return true;
+        if (!TABLA.tmb.rec && typeof ensureTmbLines === 'function' && typeof ensureTmbStops === 'function') {
+            const [lin, par] = await Promise.all([
+                ensureTmbLines().catch(() => null), ensureTmbStops().catch(() => null)]);
+            if (lin && lin.r && par) TABLA.tmb = indexa(lin, par);
+        }
+        if (!TABLA.amb.rec && typeof ensureAmbLines === 'function' && typeof ensureAmbStops === 'function') {
+            const [lin, par] = await Promise.all([
+                ensureAmbLines().catch(() => null), ensureAmbStops().catch(() => null)]);
+            if (lin && lin.r && par) TABLA.amb = indexa(lin, par);
+        }
+        return !!(TABLA.tmb.rec || TABLA.amb.rec);
     }
 
     // El recorrido de esa línea hacia ese destino. Los nombres de destino de
     // iMetro e iTransit son los mismos que los del GTFS, pero por si acaso, si
     // no hay coincidencia exacta se coge el recorrido de la línea que contenga
     // la parada y que no termine en ella.
-    function recorrido(linea, destino, codigo) {
+    function recorrido(red, linea, destino, codigo) {
+        const REC = TABLA[red] && TABLA[red].rec;
+        if (!REC) return null;
         let r = REC.get(linea + '|' + destino);
         if (r && r.stops.indexOf(codigo) > 0) return r;
         for (const [clave, cand] of REC) {
@@ -76,25 +90,30 @@
     }
 
     // --- retroceder en el tiempo por el recorrido ---------------------------
-    // Devuelve [lat, lon] del punto donde está el vehículo al que le faltan
-    // `faltan` minutos para llegar a la parada `k` del recorrido.
-    function retrocede(r, k, faltan) {
+    // Devuelve el AVANCE del vehículo por el recorrido: un número `u` donde la
+    // parte entera es la parada por la que ya ha pasado y la decimal lo que
+    // lleva del tramo siguiente. 7,5 es «a mitad de camino entre la 7 y la 8».
+    // Trabajar con un solo número es lo que permite luego comprobar que no
+    // retrocede.
+    function avance(r, k, faltan) {
         let j = k;
         while (j > 0) {
             const tramo = Math.max(0.4, r.times[j - 1] || 1);   // el GTFS redondea a minutos
-            if (faltan <= tramo) {
-                const a = PARADA.get(r.stops[j - 1]), b = PARADA.get(r.stops[j]);
-                if (!a || !b) return null;
-                const f = Math.max(0, Math.min(1, 1 - faltan / tramo));
-                return [a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
-            }
+            if (faltan <= tramo) return (j - 1) + Math.max(0, Math.min(1, 1 - faltan / tramo));
             faltan -= tramo;
             j--;
         }
-        // Le falta más tiempo del que dura el recorrido entero por delante: o
-        // acaba de salir de la cabecera o el dato es raro. En la cabecera.
-        const a = PARADA.get(r.stops[0]);
-        return a ? [a[1], a[2]] : null;
+        return 0;   // le falta más que todo lo que tiene por delante: en cabecera
+    }
+
+    // El punto del recorrido que corresponde a ese avance
+    function puntoDe(PARADA, r, u) {
+        const j = Math.max(0, Math.min(r.stops.length - 2, Math.floor(u)));
+        const f = Math.max(0, Math.min(1, u - j));
+        const a = PARADA.get(r.stops[j]), b = PARADA.get(r.stops[j + 1]);
+        if (!a) return null;
+        if (!b) return [a[1], a[2]];
+        return [a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
     }
 
     // --- pegar el punto al trazado -----------------------------------------
@@ -137,6 +156,8 @@
     function colorDe(v) {
         if (v.modo === 'metro' && typeof METRO_COLORS !== 'undefined' && METRO_COLORS[v.linea])
             return METRO_COLORS[v.linea];
+        // el NitBus va de azul noche; el resto del metropolitano, ámbar
+        if (v.red === 'amb') return /^N/i.test(v.linea) ? '#1D3C78' : '#FFAA00';
         if (v.modo === 'bus' && typeof busColor === 'function') return busColor(v.linea);
         return v.modo === 'metro' ? '#CE1126' : '#DA291C';
     }
@@ -151,10 +172,11 @@
         const dibujo = (DIBUJO()[v.modo] || '');
         return L.divIcon({
             className: 'veh-icon',
-            html: `<div class="veh veh-est" style="--c:${c}">
+            html: `<div class="veh veh-est${v.parado ? ' veh-parado' : ''}" style="--c:${c}">
                      <svg class="veh-ico" viewBox="0 0 20 20" aria-hidden="true">${dibujo}</svg>
                      <span class="veh-l">${esc(v.linea)}</span>
                      ${v.destino ? `<span class="veh-d">${esc(corta(v.destino))}</span>` : ''}
+                     ${v.parado ? '<i class="veh-stop" title="parado en la parada"></i>' : ''}
                      <i class="veh-aprox" title="posición calculada">≈</i>
                    </div>`,
             iconSize: [0, 0], iconAnchor: [0, 0]
@@ -167,9 +189,10 @@
             + (v.destino ? ' → ' + esc(v.destino) : ''));
         // Por debajo del minuto, segundos: decir "entrando" cuando el icono
         // está a media parada de distancia queda raro.
-        l.push(`➡️ ${esc(v.hacia)} · ${v.faltan < 1
-            ? Math.max(0, Math.round(v.faltan * 60)) + ' s'
-            : Math.round(v.faltan) + ' min'}`);
+        const reloj = min => min < 1 ? Math.max(0, Math.round(min * 60)) + ' s' : Math.round(min) + ' min';
+        if (v.parado) l.push(`🛑 <b>Parado en ${esc(v.enParada || v.siguiente)}</b>`);
+        else l.push(`➡️ <b>${esc(v.siguiente)}</b> · ${reloj(v.faltanSig)}`);
+        if (v.hastaHacia != null) l.push(`<span style="opacity:.75">· ${esc(v.hacia)} · ${reloj(v.hastaHacia)}</span>`);
         l.push('<span style="opacity:.6;font-size:.8em">Posición calculada con los tiempos de paso '
             + (v.modo === 'metro' ? 'de iMetro' : 'de iBus') + ': no es un GPS</span>');
         return `<div class="veh-pop">${l.join('<br>')}</div>`;
@@ -185,13 +208,15 @@
             const mk = L.marker(v.pos, { icon: icono(v), zIndexOffset: 400, riseOnHover: true })
                 .bindPopup(ficha(v));
             mk.addTo(capa);
-            vivos.set(v.clave, { marker: mk, de: v.pos, a: v.pos, t0: Date.now(), datos: v });
+            vivos.set(v.clave, { marker: mk, de: v.pos, a: v.pos, t0: Date.now(), datos: v, u: v.u });
             return;
         }
         const antes = ya.marker.getLatLng();
         const quieto = Math.abs(antes.lat - v.pos[0]) < 1e-6 && Math.abs(antes.lng - v.pos[1]) < 1e-6;
         ya.datos = v;
+        ya.u = v.u;
         ya.marker.setPopupContent(ficha(v));
+        ya.marker.setIcon(icono(v));
         if (quieto) return;
         ya.de = [antes.lat, antes.lng];
         ya.a = v.pos;
@@ -229,6 +254,15 @@
     // parada ya dice lo que pasa en todas las líneas que paran en ella.
     function reparte(lista, cuantas, b) {
         if (lista.length <= cuantas) return lista;
+        // Antes de repartir, quedarse con las paradas que más dicen. En Pl.
+        // Universitat paran dieciocho líneas y en la esquina de al lado, una:
+        // preguntando a la primera salen dieciocho vehículos y a la segunda,
+        // ninguno. De madrugada esto es la diferencia entre ver el NitBus y no
+        // ver nada, porque las líneas de noche pasan por los nudos.
+        if (lista.some(x => x.peso)) {
+            lista = lista.slice().sort((p, q) => (q.peso || 0) - (p.peso || 0))
+                .slice(0, Math.max(cuantas * 8, 24));
+        }
         const centro = b.getCenter();
         const elegidas = [];
         const lejos = (c) => elegidas.reduce((min, e) =>
@@ -260,7 +294,11 @@
         todas.forEach(s => {
             if (!b.contains([s.lat, s.lon]) || puestas.has(s.name)) return;
             puestas.add(s.name);
-            dentro.push({ id: String(s._realId != null ? s._realId : s.id).split(',')[0], lat: s.lat, lon: s.lon });
+            dentro.push({
+                id: String(s._realId != null ? s._realId : s.id).split(',')[0],
+                lat: s.lat, lon: s.lon,
+                peso: String(s.lines || '').split('·').length
+            });
         });
         if (!dentro.length) return;
 
@@ -281,7 +319,7 @@
                 const ya = porTren.get(clave);
                 if (ya && ya.seg <= seg) return;
                 porTren.set(clave, {
-                    clave, modo: 'metro', linea: tr.nom_linia || '',
+                    clave, red: 'tmb', modo: 'metro', linea: tr.nom_linia || '',
                     destino: tr.desti_trajecte || '', cod, seg
                 });
             });
@@ -292,12 +330,16 @@
     // --- bus -----------------------------------------------------------------
     async function deBus(b, salida) {
         if (!window.Capas || !window.Capas.on('bus')) return;
-        if (typeof getTmbBusStops !== 'function' || typeof TMB_AUTH === 'undefined') return;
-        const todas = await getTmbBusStops().catch(() => []);
+        if (typeof TMB_AUTH === 'undefined') return;
+        // La lista con las líneas de cada parada es la del horario compilado,
+        // que es la que permite elegir las paradas que más dicen.
+        const todas = TABLA.tmb.par && typeof ensureTmbStops === 'function'
+            ? await ensureTmbStops().catch(() => []) : [];
         const dentro = [];
-        for (const [code, , lat, lon] of todas) {
-            if (b.contains([lat, lon])) dentro.push({ id: String(code), lat, lon });
-            if (dentro.length > 400) break;
+        for (const x of todas) {
+            if (String(x[0]).startsWith('m')) continue;          // eso es metro
+            if (b.contains([x[2], x[3]])) dentro.push({ id: String(x[0]), lat: x[2], lon: x[3], peso: (x[5] || []).length });
+            if (dentro.length > 600) break;
         }
         if (!dentro.length) return;
 
@@ -323,11 +365,46 @@
                     const ya = vistoAntes(salida, clave);
                     if (ya && ya.seg <= seg) return;
                     const v = {
-                        clave, modo: 'bus', linea: l.nom_linia || '',
+                        clave, red: 'tmb', modo: 'bus', linea: l.nom_linia || '',
                         destino: l.desti_trajecte || '', cod, seg
                     };
                     if (ya) Object.assign(ya, v); else salida.push(v);
                 });
+            });
+        });
+    }
+
+    // --- AMB: los metropolitanos y, de madrugada, el NitBus ------------------
+    // A partir de las once y media TMB apaga iBus y en el mapa no quedaba ni un
+    // autobús. Pero lo que circula de noche es el NitBus, que es de AMB, y AMB
+    // sí da los minutos que faltan por parada. Su horario compilado (amb-bus/)
+    // trae las mismas tablas que el de TMB, así que el cálculo es idéntico.
+    async function deAmb(b, salida) {
+        if (!window.Capas || !window.Capas.on('bus')) return;
+        if (typeof ensureAmbStops !== 'function' || typeof ambLiveStop !== 'function') return;
+        const todas = await ensureAmbStops().catch(() => []);
+        const dentro = [];
+        for (const x of todas) {
+            if (b.contains([x[2], x[3]])) dentro.push({ id: String(x[0]), lat: x[2], lon: x[3], peso: (x[5] || []).length });
+            if (dentro.length > 600) break;
+        }
+        if (!dentro.length) return;
+
+        const sondas = reparte(dentro, SONDAS_AMB, b);
+        const res = await Promise.all(sondas.map(x => ambLiveStop(x.id).catch(() => null)));
+        const ahora = Date.now();
+        res.forEach((lista, i) => {
+            (lista || []).forEach(x => {
+                const seg = (x.at - ahora) / 1000;
+                if (!x.at || seg < -60 || seg > 1800) return;
+                const clave = 'A' + x.line + '|' + (x.dest || '') + '|' + Math.round(x.at / 60000);
+                const ya = vistoAntes(salida, clave);
+                if (ya && ya.seg <= seg) return;
+                const v = {
+                    clave, red: 'amb', modo: 'bus', linea: x.line || '',
+                    destino: x.dest || '', cod: String(sondas[i].id), seg
+                };
+                if (ya) Object.assign(ya, v); else salida.push(v);
             });
         });
     }
@@ -344,18 +421,58 @@
         try {
             const b = m.getBounds().pad(0.25);
             const crudos = [];
-            await Promise.all([deMetro(b, crudos), deBus(b, crudos)]);
+            await Promise.all([deMetro(b, crudos), deBus(b, crudos), deAmb(b, crudos)]);
 
             const vistos = new Set();
             crudos.forEach(v => {
-                const r = recorrido(v.linea, v.destino, v.cod);
+                const tabla = TABLA[v.red];
+                if (!tabla || !tabla.rec) return;
+                const r = recorrido(v.red, v.linea, v.destino, v.cod);
                 if (!r) return;
                 const k = r.stops.indexOf(v.cod);
-                const pos = retrocede(r, k, v.seg / 60);
+                let u = avance(r, k, v.seg / 60);
+
+                // NADA DE IR HACIA ATRÁS. La referencia cambia de parada entre
+                // vuelta y vuelta (el tren «pasa» de la estación A a la B) y los
+                // minutos del GTFS están redondeados, así que el cálculo nuevo
+                // puede salir unos metros por detrás del anterior y el icono
+                // daba un salto para atrás. Un tren solo retrocede de verdad
+                // cuando llega a la punta y se da la vuelta, y eso se nota
+                // porque cambia el destino: mientras sea el mismo recorrido, el
+                // avance no baja.
+                const ya = vivos.get(v.clave);
+                const mismaRuta = ya && ya.datos && ya.datos.linea === v.linea
+                    && ya.datos.destino === v.destino;
+                if (mismaRuta && ya.u != null && u < ya.u) u = ya.u;
+                v.u = u;
+
+                const pos = puntoDe(tabla.par, r, u);
                 if (!pos) return;
                 v.pos = pegaAlTrazado(pos, v.linea);
                 v.faltan = v.seg / 60;
-                v.hacia = (PARADA.get(v.cod) || ['?'])[0];
+                // LA SIGUIENTE PARADA ES LA SIGUIENTE, no la que se preguntó.
+                // A la API se le pregunta por una parada cualquiera del tramo
+                // que estás mirando, y esa puede estar cuatro estaciones más
+                // allá: decir «llega a X en 7 min» cuando antes pasa por otras
+                // tres es mentir. La siguiente sale del avance: si el tren va
+                // por el 7,4, su próxima parada es la 8, y le falta el 60 % de
+                // lo que dura ese tramo.
+                const j = Math.max(0, Math.min(r.stops.length - 2, Math.floor(u)));
+                const resto = 1 - Math.max(0, Math.min(1, u - j));
+                v.siguiente = (tabla.par.get(r.stops[j + 1]) || ['?'])[0];
+                v.faltanSig = resto * Math.max(0.4, r.times[j] || 1);
+                // Y la parada por la que se preguntó, si no es la siguiente, se
+                // enseña aparte: también interesa saber cuándo llega allí.
+                v.hacia = (tabla.par.get(v.cod) || ['?'])[0];
+                v.hastaHacia = r.stops[j + 1] === v.cod ? null : v.faltan;
+                // Parado en la parada: el dato dice que entra ya, o el avance
+                // está justo encima de una parada del recorrido.
+                const pegadoAParada = Math.abs(u - Math.round(u)) < 0.06;
+                v.parado = v.seg <= 25 || (v.seg <= 45 && pegadoAParada);
+                if (v.parado) {
+                    const iPar = Math.min(r.stops.length - 1, Math.round(u) + (v.seg <= 25 ? 1 : 0));
+                    v.enParada = (tabla.par.get(r.stops[iPar]) || [v.hacia])[0];
+                }
                 vistos.add(v.clave);
                 coloca(v);
             });

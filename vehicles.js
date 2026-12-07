@@ -92,8 +92,9 @@
         const dest = denominacion(v);
         return L.divIcon({
             className: 'veh-icon',
-            html: `<div class="veh" style="--c:${c}">
+            html: `<div class="veh${v.parado ? ' veh-parado' : ''}" style="--c:${c}">
                      <svg class="veh-ico" viewBox="0 0 20 20" aria-hidden="true">${DIBUJO[tipo]}</svg>
+                     ${v.parado ? '<i class="veh-stop" title="parado en la estación"></i>' : ''}
                      <span class="veh-l">${esc(v.linea)}</span>
                      ${dest ? `<span class="veh-d">${esc(dest)}</span>` : ''}
                      ${tarde ? `<span class="veh-r">+${v.retraso}</span>` : ''}
@@ -121,6 +122,7 @@
         const l = [];
         l.push(`<b style="color:${colorDe(v.linea, v.red)}">${esc(v.linea)}</b>`
             + (v.destino ? ' → ' + esc(v.destino) : ''));
+        if (v.parado) l.push(`🛑 <b>Parado en ${esc(v.parado)}</b>`);
         if (v.red === 'renfe') {
             l.push(v.retraso > 0
                 ? `⏱️ <b>${v.retraso} min de retraso</b>`
@@ -135,7 +137,6 @@
             l.push(v.enHora ? '⏱️ en hora' : '⏱️ con retraso');
             if (v.siguiente) l.push('➡️ ' + esc(v.siguiente));
             if (v.ocupacion != null) l.push(`👥 ${v.ocupacion}% de ocupación`);
-            if (v.parado) l.push('🛑 parado en ' + esc(v.parado));
         }
         l.push(`<span style="opacity:.6;font-size:.8em">${v.red === 'fgc' ? 'FGC' : 'Renfe · visor oficial'} · tren ${esc(v.id)}</span>`);
         return `<div class="veh-pop">${l.join('<br>')}</div>`;
@@ -183,8 +184,27 @@
             destino: nombreRenfe(t.dst) || '',
             siguiente: nombreRenfe(t.sig) || '',
             eta: t.eta || '', via: t.via || '', accesible: !!t.acc,
-            retraso: t.r || 0, enHora: (t.r || 0) < 3, ocupacion: null
+            retraso: t.r || 0, enHora: (t.r || 0) < 3, ocupacion: null,
+            // `act` lo manda el relé cuando el visor dice en qué estación está;
+            // si el relé aún es el viejo, se deduce de la posición
+            parado: (t.act && nombreRenfe(t.act)) || enEstacion(t.lat, t.lon)
         }));
+    }
+
+    // Parado en una estación: el visor de Renfe no manda cuál es la estación
+    // actual, solo la siguiente, así que se mira si el tren está encima de una.
+    // 130 m es el largo de un andén: si está dentro, está en la estación.
+    function enEstacion(lat, lon) {
+        if (typeof RENFE_STATIONS === 'undefined') return '';
+        const dLat = 130 / 111320, dLon = 130 / (111320 * Math.cos(lat * Math.PI / 180));
+        let mejor = '', mejorD = Infinity;
+        for (const e of RENFE_STATIONS) {
+            const a = Math.abs(e[2] - lat), b = Math.abs(e[3] - lon);
+            if (a > dLat || b > dLon) continue;
+            const d = a * a + b * b;
+            if (d < mejorD) { mejorD = d; mejor = e[1]; }
+        }
+        return mejor;
     }
 
     // --- pintado y deslizamiento -------------------------------------------
@@ -196,14 +216,23 @@
             // Mover el mapa vuelve a llamar aquí con los mismos datos: si la
             // posición no ha cambiado no se reinicia el deslizamiento, que si
             // no el icono se queda a medio camino para siempre.
-            if (vivo.a[0] === v.lat && vivo.a[1] === v.lon) { vivo.datos = v; return; }
+            if (vivo.a[0] === v.lat && vivo.a[1] === v.lon) {
+                // quieto en el sitio: pero si acaba de entrar o de salir de una
+                // estación, el icono tiene que decirlo
+                if (!!vivo.datos.parado !== !!v.parado) vivo.marker.setIcon(icono(v));
+                if (vivo.marker.isPopupOpen()) vivo.marker.setPopupContent(ficha(v));
+                vivo.datos = v;
+                return;
+            }
             // De donde está ahora mismo (no de donde dijo el origen la vez
             // pasada) hacia la nueva: si no, un refresco perdido da un salto.
             const p = vivo.marker.getLatLng();
             vivo.de = [p.lat, p.lng];
             vivo.a = [v.lat, v.lon];
             vivo.t0 = ahora;
-            const cambiaIcono = vivo.datos.linea !== v.linea || (vivo.datos.retraso >= 5) !== (v.retraso >= 5);
+            const cambiaIcono = vivo.datos.linea !== v.linea
+                || (vivo.datos.retraso >= 5) !== (v.retraso >= 5)
+                || !!vivo.datos.parado !== !!v.parado;
             vivo.datos = v;
             if (cambiaIcono) vivo.marker.setIcon(icono(v));
             if (vivo.marker.isPopupOpen()) vivo.marker.setPopupContent(ficha(v));
@@ -295,7 +324,10 @@
     function marcaZoom() {
         const m = elMapa();
         if (!m) return;
-        document.body.classList.toggle('veh-lejos', m.getZoom() < 12);
+        // Por debajo del zoom de calle el destino sobra: con medio centenar de
+        // vehículos en pantalla las cápsulas se tapan unas a otras y no se lee
+        // ninguna. Queda el dibujo y el número, que es lo que se busca de lejos.
+        document.body.classList.toggle('veh-lejos', m.getZoom() < 15);
     }
 
     function enciende() {

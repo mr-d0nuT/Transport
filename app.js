@@ -5993,12 +5993,25 @@ window.PENA_CLIMA = function(it) {
             if (!oNear.size || !dNear.size) return [];
 
             const now = new Date(whenMs || Date.now());
-            let nowMin = now.getHours() * 60 + now.getMinutes();
-            let svcDay = new Date(now);
-            if (now.getHours() < 4) { svcDay = new Date(now.getTime() - 864e5); nowMin += 1440; }
-            const dateKey = svcDay.getFullYear() + String(svcDay.getMonth() + 1).padStart(2, '0') + String(svcDay.getDate()).padStart(2, '0');
-            const active = new Set(d.dates[dateKey] || []);
-            const dayStart = new Date(svcDay); dayStart.setHours(0, 0, 0, 0);
+            const nowMin = now.getHours() * 60 + now.getMinutes();
+            const dayStart = new Date(now); dayStart.setHours(0, 0, 0, 0);
+            const claveDia = dt => dt.getFullYear() + String(dt.getMonth() + 1).padStart(2, '0')
+                + String(dt.getDate()).padStart(2, '0');
+            // TRES días de servicio, y los tres hacen falta:
+            //   · ayer, porque el GTFS escribe la madrugada como horas 24-31 del
+            //     día anterior, así que a las 02:00 el bus que pasa es de ayer;
+            //   · hoy, lo evidente;
+            //   · MAÑANA, que es donde están los nocturnos cuando ya es de noche.
+            //     Un N51 que sale a la 01:16 es el día de servicio de mañana con
+            //     salida en el minuto 76, y mirando solo el día de hoy nunca
+            //     aparecía: a las 23:30 la app decía que no había nada hasta las
+            //     06:35, justo la franja en la que el bus nocturno es lo único.
+            // `base` son los minutos que hay que sumarle a la salida para ponerla
+            // en la misma regla que `nowMin`, que cuenta desde las 00:00 de hoy.
+            const DIAS = [-1, 0, 1].map(n => ({
+                base: n * 1440,
+                activos: new Set(d.dates[claveDia(new Date(dayStart.getTime() + n * 864e5))] || [])
+            })).filter(x => x.activos.size);
 
             const its = [], seen = new Set();
             d.pats.forEach((p, pi) => {
@@ -6022,11 +6035,22 @@ window.PENA_CLIMA = function(it) {
                         return { name: x[1], lat: x[2], lon: x[3] };
                     });
                     let puestas = 0;
-                    for (let e = 0; e < sal.length && puestas < 3; e += 2) {
+                    const salidas = [];
+                    for (let e = 0; e < sal.length; e += 2) {
                         const svc = sal[e], t0 = sal[e + 1];
-                        if (!active.has(svc)) continue;
-                        const oDep = t0 + cum[kO];
-                        if (oDep < nowMin || oDep > nowMin + 480) continue;
+                        for (const dia of DIAS) {
+                            if (!dia.activos.has(svc)) continue;
+                            const oDep = t0 + cum[kO] + dia.base;
+                            if (oDep < nowMin || oDep > nowMin + 480) continue;
+                            salidas.push([oDep, t0 + dia.base]);
+                        }
+                    }
+                    // antes las salidas venían ya ordenadas dentro del día; con
+                    // tres días hay que ordenarlas para que las tres primeras
+                    // sean de verdad las tres próximas
+                    salidas.sort((a, b) => a[0] - b[0]);
+                    for (const [oDep, t0] of salidas) {
+                        if (puestas >= 3) break;
                         const sig = pi + '@' + oDep;
                         if (seen.has(sig)) continue;
                         seen.add(sig);

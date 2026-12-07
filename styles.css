@@ -1376,3 +1376,15 @@
 }
 .veh-lejos .veh-est { border-width: 1.2px; }
 .veh-lejos .veh-aprox { display: none; }
+
+/* Parado en la parada: la barrita blanca a la izquierda del número, como la
+   señal de pausa. Se ve de un vistazo cuál está en marcha y cuál no. */
+.veh-stop {
+    width: 7px; height: 9px; flex: none; border-radius: 1.5px;
+    background: repeating-linear-gradient(90deg, #fff 0 2.5px, transparent 2.5px 4.5px);
+    opacity: .95;
+}
+.veh-parado { animation: vehParado 2.2s ease-in-out infinite; }
+@keyframes vehParado { 0%, 100% { filter: none; } 50% { filter: brightness(1.22); } }
+.veh-lejos .veh-stop { display: none; }
+@media (prefers-reduced-motion: reduce) { .veh-parado { animation: none; } }

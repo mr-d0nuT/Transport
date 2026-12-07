@@ -151,6 +151,7 @@ async function flotaRenfe() {
             lat: +(+t.latitud).toFixed(5),
             lon: +(+t.longitud).toFixed(5),
             r: parseInt(t.retrasoMin, 10) || 0,       // retraso en minutos
+            act: String(t.codEstAct || ''),           // estación en la que ESTÁ parado, si lo está
             sig: String(t.codEstSig || ''),           // código de la próxima estación
             eta: t.horaLlegadaSigEst || '',           // y a qué hora llega
             dst: String(t.codEstDest || ''),
