@@ -1,3 +1,5 @@
-__pycache__/
-.wrangler/
+*.pyc
+.DS_Store
 .claude/
+.wrangler/
+__pycache__/
