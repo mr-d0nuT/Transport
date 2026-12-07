@@ -280,6 +280,7 @@ function fetchShardWorker(name) {
             
             darkScheme.addEventListener('change', applyMapTheme);
             window.map = map;   // la hoja inferior lo necesita para centrar lo seleccionado
+            window.markersLayer = markersLayer;   // y capas.js, para filtrar paradas por modo
 
             // Tocar el mapa (en hueco, no en una parada) recoge la hoja: el mapa
             // vuelve a ocupar la pantalla entera, que es como se mira un mapa.
@@ -6440,6 +6441,8 @@ window.PENA_CLIMA = function(it) {
                     const marker = L.marker([stop.lat, stop.lon], { icon: stopPinIcon('bus', true) }).addTo(markersLayer);
                     marker.bindPopup(`<b>${esc(stop.name)}</b>`);
                     stopMarkers[stopKey(stop)] = marker;
+                    window.stopMarkers = stopMarkers;
+                    if (window.Capas) window.Capas.aplicaParadas();
                 }
             } catch { /* sin lista de paradas seguimos con el número a secas */ }
             fetchArrivals(stop);
@@ -6717,6 +6720,9 @@ window.PENA_CLIMA = function(it) {
                 });
                 stopMarkers[stopKey(stop)] = marker;
             });
+            // Los botones de tren/bus/metro/tram mandan sobre lo que se ve
+            window.stopMarkers = stopMarkers;
+            if (window.Capas) window.Capas.aplicaParadas();
             // las paradas anuladas hoy, apagadas en el mapa: las de TMB y las del
             // bus metropolitano, que también publica cuáles se quedan sin servicio
             Promise.all([tmbAvisos().catch(() => null), ambAlerts().catch(() => null)])

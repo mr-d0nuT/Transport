@@ -1229,3 +1229,26 @@
     box-shadow: var(--shadow);
 }
 .leaflet-tooltip.red-tip::before { display: none; }
+
+/* Los cuatro botones de modo, debajo del zoom */
+.capas-ctl {
+    display: flex; flex-direction: column; overflow: hidden;
+    margin-top: 10px !important; border-radius: 10px;
+    box-shadow: var(--shadow) !important; border: none !important;
+}
+.capa-btn {
+    width: 34px; height: 34px; padding: 0; cursor: pointer;
+    background: var(--card); color: var(--text-soft);
+    border: none; border-bottom: 1px solid var(--border);
+    font-size: 15px; line-height: 1; display: grid; place-items: center;
+    filter: grayscale(1); opacity: .5;
+    transition: filter .18s ease, opacity .18s ease, background .18s ease;
+}
+.capa-btn:last-child { border-bottom: none; }
+.capa-btn.on { filter: none; opacity: 1; background: var(--card); color: var(--text); }
+.capa-btn.on::after {
+    content: ''; position: absolute; width: 4px; height: 4px; border-radius: 50%;
+    background: var(--primary); transform: translate(13px, 11px);
+}
+.capa-btn { position: relative; }
+.capa-btn:hover { background: var(--border); }

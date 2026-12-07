@@ -94,22 +94,83 @@
     // El carril se convierte en desplazamiento: 0 va por el eje, 1 a un lado,
     // 2 al otro, y así. Repartirlo a los dos lados mantiene el haz centrado
     // sobre el trazado real en vez de irse todo hacia un lado.
-    const desvio = c => (c === 0 ? 0 : (c % 2 ? 1 : -1) * Math.ceil(c / 2) * CARRIL);
+    // ...pero solo cuando hay sitio. Alejado, dos puntos seguidos de la vía
+    // caen a menos de un píxel uno de otro y desplazarlos 2,6 px hace que el
+    // trazado se cruce consigo mismo: salen tirabuzones que no existen. Por
+    // debajo del zoom 12 las líneas van por su eje, que además es como se leen
+    // mejor a esa escala.
+    const ZOOM_CARRIL = 12;
+    const hayHueco = () => { const m = elMapa(); return !!m && m.getZoom() >= ZOOM_CARRIL; };
+    const desvio = c => (c === 0 || !hayHueco() ? 0 : (c % 2 ? 1 : -1) * Math.ceil(c / 2) * CARRIL);
+
+    const MODO = { renfe: 'tren', fgc: 'tren', metro: 'metro', bus: 'bus', tram: 'tram' };
+
+    // Donde una línea se dobla sobre sí misma (una cola de maniobras, un bucle
+    // de inversión, un ramal que vuelve por donde vino) el desplazamiento del
+    // carril dibuja un tirabuzón: el trazado desplazado se cruza consigo mismo
+    // y sale un rizo que no existe en la vía. La cura es no desplazar a través
+    // del pliegue: se corta el recorrido en cada vuelta en U y cada trozo se
+    // desplaza por su cuenta.
+    const VUELTA = Math.cos(140 * Math.PI / 180);   // más cerrado que 140° = vuelta en U
+
+    function parteEnPliegues(pts) {
+        // Fuera los puntos repetidos: dos iguales no tienen dirección y el
+        // desplazamiento se vuelve loco en ellos.
+        const l = [];
+        for (const p of pts) {
+            const u = l[l.length - 1];
+            if (!u || Math.abs(u[0] - p[0]) > 1e-7 || Math.abs(u[1] - p[1]) > 1e-7) l.push(p);
+        }
+        if (l.length < 3) return [l];
+        const trozos = [];
+        let desde = 0;
+        for (let i = 1; i < l.length - 1; i++) {
+            const kx = Math.cos(l[i][0] * Math.PI / 180);
+            const ax = (l[i][1] - l[i - 1][1]) * kx, ay = l[i][0] - l[i - 1][0];
+            const bx = (l[i + 1][1] - l[i][1]) * kx, by = l[i + 1][0] - l[i][0];
+            const na = Math.hypot(ax, ay), nb = Math.hypot(bx, by);
+            if (!na || !nb) continue;
+            const cos = (ax * bx + ay * by) / (na * nb);
+            if (cos < VUELTA) {                      // aquí se da la vuelta
+                trozos.push(l.slice(desde, i + 1));
+                desde = i;
+            }
+        }
+        trozos.push(l.slice(desde));
+        return trozos.filter(t => t.length > 1);
+    }
 
     function traza(coords, color, carril, nombre, red) {
-        const puntos = coords.map(([x, y]) => [y, x]);
-        const grosor = elMapa().getZoom() >= 13 ? GROSOR.base : GROSOR.lejos;
+        const crudo = coords.map(([x, y]) => [y, x]);
+        const trozos = parteEnPliegues(crudo);
+        if (trozos.length > 1) {
+            let ultima = null;
+            trozos.forEach(t => { ultima = dibuja(t, color, carril, nombre, red); });
+            return ultima;
+        }
+        return dibuja(trozos[0] || crudo, color, carril, nombre, red);
+    }
+
+    function dibuja(puntos, color, carril, nombre, red) {
+        // El bus, más fino y más suave: son muchísimas líneas y por debajo de
+        // ellas tiene que seguir leyéndose el tren.
+        const flojo = red === 'bus';
+        const grosor = (elMapa().getZoom() >= 13 ? GROSOR.base : GROSOR.lejos) * (flojo ? .62 : 1);
         // Un filo oscuro debajo para que el color se despegue del fondo.
         const filo = L.polyline(puntos, {
-            color: '#000', weight: grosor + 2, opacity: .25,
+            color: '#000', weight: grosor + 2, opacity: flojo ? .14 : .25, smoothFactor: 2.5,
             offset: desvio(carril), lineCap: 'round', lineJoin: 'round', interactive: false
         });
         const via = L.polyline(puntos, {
-            color, weight: grosor, opacity: .95,
+            color, weight: grosor, opacity: flojo ? .62 : .95, smoothFactor: 2.5,
             offset: desvio(carril), lineCap: 'round', lineJoin: 'round',
             className: 'red-linea'
         });
         via.bindTooltip(`${nombre}`, { sticky: true, direction: 'top', className: 'red-tip' });
+        const modo = MODO[red] || 'tren';
+        filo._modo = via._modo = modo;
+        filo._carril = via._carril = carril;
+        filo._op = flojo ? .14 : .25; via._op = flojo ? .62 : .95;
         filo.addTo(capa); via.addTo(capa);
         return via;
     }
@@ -145,6 +206,63 @@
         return n;
     }
 
+    // El TRAM no publica el trazado de la vía en abierto, pero la app ya lleva
+    // el recorrido de cada línea parada a parada (TRAM_LINES): se unen y queda
+    // el trayecto. Son puntos reales, no un dibujo a mano, aunque en las curvas
+    // corte un poco.
+    function pintaTram() {
+        if (typeof TRAM_LINES === 'undefined') return 0;
+        const COLOR = (typeof TRAM_COLOR !== 'undefined' ? TRAM_COLOR : '#008e78');
+        let n = 0;
+        Object.entries(TRAM_LINES).forEach(([num, paradas], i) => {
+            if (!paradas || paradas.length < 2) return;
+            traza(paradas.map(p => [p[2], p[1]]), COLOR, i % 6, 'T' + num, 'tram');
+            n++;
+        });
+        return n;
+    }
+
+    // Las 116 líneas de bus de TMB son 620 KB: solo se piden si enciendes la
+    // capa, y una sola vez por sesión.
+    let busHecho = false, busPidiendo = null;
+    function pintaBus() {
+        if (busHecho) return Promise.resolve(0);
+        if (busPidiendo) return busPidiendo;
+        if (typeof TMB_AUTH === 'undefined') return Promise.resolve(0);
+        busPidiendo = fetch(`https://api.tmb.cat/v1/transit/linies/bus?${TMB_AUTH}`)
+            .then(r => { if (!r.ok) throw new Error('TMB ' + r.status); return r.json(); })
+            .then(d => {
+                let n = 0;
+                (d.features || []).forEach(f => {
+                    const p = f.properties || {}, g = f.geometry;
+                    if (!g) return;
+                    // El turístico no es transporte de línea: fuera del plano.
+                    if (p.NOM_FAMILIA === 'BusTuristic') return;
+                    const color = '#' + (p.COLOR_LINIA || 'DA291C');
+                    const tramos = g.type === 'MultiLineString' ? g.coordinates : [g.coordinates];
+                    tramos.forEach(t => { traza(t, color, 0, p.NOM_LINIA || '', 'bus'); n++; });
+                });
+                busHecho = true;
+                aplicaCapas();
+                aplicaZoom();
+                return n;
+            })
+            .catch(e => { console.warn('[red] bus de TMB:', e.message); busPidiendo = null; return 0; });
+        return busPidiendo;
+    }
+
+    // Los cuatro botones de tren/bus/metro/tram mandan sobre el trazado.
+    function aplicaCapas() {
+        if (!capa || !window.Capas) return;
+        capa.eachLayer(l => {
+            if (!l._modo || !l.setStyle) return;
+            const ver = window.Capas.on(l._modo);
+            l.setStyle({ opacity: ver ? (l._op != null ? l._op : .95) : 0 });
+            if (l.setInteractive) { try { l.setInteractive(ver); } catch {} }
+        });
+        if (window.Capas.on('bus')) pintaBus();
+    }
+
     async function pinta() {
         const m = elMapa();
         if (dibujado || !m) return;
@@ -156,8 +274,11 @@
         try {
             await pintaMetro();
         } catch (e) { console.warn('[red] metro de TMB:', e.message); }
+        try { pintaTram(); } catch (e) { console.warn('[red] tram:', e.message); }
+        aplicaCapas();
         aplicaZoom();
         m.on('zoomend', aplicaZoom);
+        window.addEventListener('capaschange', aplicaCapas);
     }
 
     // Alejado se quita: a escala de Catalunya entera la red es ruido, y es
@@ -172,13 +293,15 @@
         capa.eachLayer(l => {
             if (!l.setStyle) return;
             const esFilo = l.options.color === '#000';
-            l.setStyle({ weight: esFilo ? grosor + 2 : grosor });
+            const g = grosor * (l._modo === 'bus' ? .62 : 1);
+            l.setStyle({ weight: esFilo ? g + 2 : g, offset: desvio(l._carril || 0) });
         });
+        aplicaCapas();   // cambiar el grosor no debe reencender una capa apagada
         // Que la red no tape los marcadores de parada ni los trenes.
         if (capa.getPane) { /* el pane por defecto ya va debajo de los markers */ }
     }
 
-    window.Red = { pinta, get capa() { return capa; } };
+    window.Red = { pinta, aplicaCapas, get capa() { return capa; } };
 
     const espera = setInterval(() => {
         if (elMapa() && window.L) {

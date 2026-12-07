@@ -199,6 +199,21 @@
         });
     }
 
+    // Los cuatro botones de modo: hoy solo hay posiciones de tren (FGC y
+    // Renfe), así que el botón del tren es el que apaga y enciende estos
+    // iconos. Si algún día TMB o AMB publican las suyas, aquí no habrá que
+    // tocar nada más que el modo que se les ponga.
+    const MODO_RED = { fgc: 'tren', renfe: 'tren' };
+
+    function aplicaCapas() {
+        if (!window.Capas) return;
+        vivos.forEach(v => {
+            const ver = window.Capas.on(MODO_RED[v.datos.red] || 'tren');
+            const el = v.marker.getElement();
+            if (el) el.style.display = ver ? '' : 'none';
+        });
+    }
+
     // Si hay una parada abierta, sus líneas mandan: el resto de trenes se
     // apaga para que se vea el que te interesa sin perder el contexto.
     function destaca() {
@@ -234,6 +249,7 @@
                 .forEach(coloca);
             barreLosIdos();
             destaca();
+            aplicaCapas();
         } finally { pidiendo = false; }
     }
 
@@ -263,10 +279,12 @@
         marcaZoom();
         // Con la pestaña de fondo no se pide nada: ni batería ni cuota.
         document.addEventListener('visibilitychange', () => { if (!document.hidden) tira(); });
+        window.addEventListener('capaschange', aplicaCapas);
     }
 
     window.Vehiculos = {
         enciende,
+        aplicaCapas,
         refresca: tira,
         destaca,
         get cuantos() { return vivos.size; },
