@@ -1361,3 +1361,18 @@
 }
 .leaflet-tooltip.pd-tip-boca b { display: block; font-weight: 800; font-size: .7rem; }
 .leaflet-tooltip.pd-tip-boca span { display: block; opacity: .62; font-size: .6rem; }
+
+/* --- El vehículo CALCULADO ---------------------------------------------
+   No es un GPS: es dónde tiene que estar según los minutos que le faltan
+   para llegar a la parada. Se dice con el borde punteado y el «≈», para no
+   confundirlo con los trenes de FGC y Renfe, que sí mandan su posición. */
+.veh-est {
+    border-style: dashed; border-width: 1.6px;
+    background: color-mix(in srgb, var(--c) 86%, transparent);
+}
+.veh-aprox {
+    font-style: normal; font-weight: 900; font-size: 11px;
+    opacity: .75; margin-left: 1px; line-height: 1;
+}
+.veh-lejos .veh-est { border-width: 1.2px; }
+.veh-lejos .veh-aprox { display: none; }

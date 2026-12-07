@@ -319,6 +319,9 @@
         window.addEventListener('capaschange', aplicaCapas);
     }
 
+    // Las siluetas las usa también estimados.js, que pinta los buses y metros
+    // calculados a partir de los tiempos de paso.
+    window.VehiculoDibujo = DIBUJO;
     window.Vehiculos = {
         enciende,
         aplicaCapas,
