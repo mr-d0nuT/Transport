@@ -1220,3 +1220,12 @@
 .veh-lejos .veh { padding: 1px 5px; font-size: 10px; border-width: 1px; }
 .veh-lejos .veh-r { display: none; }
 .veh-lejos .veh-pulse { display: none; }
+
+/* La red dibujada (network.js): el color lo pone cada línea */
+.red-linea { transition: stroke-opacity .2s ease; }
+.leaflet-tooltip.red-tip {
+    background: var(--card); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; font-weight: 800; font-size: .78rem; padding: 2px 8px;
+    box-shadow: var(--shadow);
+}
+.leaflet-tooltip.red-tip::before { display: none; }
