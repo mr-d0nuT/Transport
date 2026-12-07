@@ -23,15 +23,18 @@
 
     // A qué zoom aparece cada modo. El bus tarda más porque hay un orden de
     // magnitud más paradas que de todo lo demás junto.
-    const DESDE = { train: 11, fgc: 12, metro: 12, tram: 13, bus: 15, hbus: 15 };
+    const DESDE = { train: 11, fgc: 12, metro: 12, tram: 13, bus: 15, hbus: 15, cbus: 15 };
     const TOPE = 500;            // nunca más puntos que esto a la vez
     const COLOR = {
         train: '#e8500f', fgc: '#f07d00', metro: '#CE1126',
-        tram: '#008e78', bus: '#DA291C', hbus: '#7b3fa0'
+        tram: '#008e78', bus: '#DA291C', hbus: '#7b3fa0', cbus: '#5B6B7B'
     };
-    const MODO = { train: 'tren', fgc: 'tren', metro: 'metro', tram: 'tram', bus: 'bus', hbus: 'bus' };
+    const MODO = { train: 'tren', fgc: 'tren', metro: 'metro', tram: 'tram',
+                   bus: 'bus', hbus: 'bus', cbus: 'bus' };
 
     let capa = null, puestas = new Map(), pendiente = null;
+    // El índice de toda Catalunya no se pide hasta que el zoom lo justifica
+    let quiereCat = false;
     const elMapa = () => window.map || (typeof map !== 'undefined' ? map : null);
     const activo = m => !window.Capas || window.Capas.on(m);
 
@@ -126,7 +129,7 @@
             const ls = LIN_TRAM[s.name] || [];
             return { ls, cols: pinta(ls, COL_TRAM, '#008e78') };
         }
-        if (s.type === 'bus' || s.type === 'hbus') {
+        if (s.type === 'bus' || s.type === 'hbus' || s.type === 'cbus') {
             const ls = String(s.lines || '').split(/[,;\s]+/).filter(Boolean);
             return { ls, cols: [COLOR[s.type]] };
         }
@@ -136,8 +139,9 @@
     // El dibujo: la forma dice el modo (el metro cuadrado, el tren con esquina,
     // FGC y tram redondos, el bus una pastilla) y la barra de abajo lleva el
     // color de cada línea que para ahí.
-    const GLIFO = { metro: 'M', train: 'R', fgc: 'F', tram: '', bus: '', hbus: '' };
-    const FORMA = { metro: 'cuad', train: 'cuad', fgc: 'red', tram: 'red', bus: 'past', hbus: 'past' };
+    const GLIFO = { metro: 'M', train: 'R', fgc: 'F', tram: '', bus: '', hbus: '', cbus: '' };
+    const FORMA = { metro: 'cuad', train: 'cuad', fgc: 'red', tram: 'red',
+                    bus: 'past', hbus: 'past', cbus: 'past' };
 
     function icono(s, grande) {
         const { cols } = lineasDe(s);
@@ -209,6 +213,17 @@
             if (typeof catBusData !== 'undefined' && catBusData && catBusData.stops) {
                 mete(catBusData.stops.map((s, i) => ({ type: 'hbus', code: s[0], name: s[1], lat: s[2], lon: s[3], idx: i })));
             }
+            // Y el resto de Catalunya: 30.599 paradas de 197 operadores que no
+            // están en ninguna de las listas de arriba. El índice son 2,6 MB
+            // (660 KB por el cable) y se queda en IndexedDB una semana, así que
+            // solo se pide cuando de verdad vas a ver paradas de bus.
+            if (quiereCat && typeof ensureCatStops === 'function') {
+                const c = await ensureCatStops().catch(() => []);
+                mete(c.map(x => ({
+                    type: 'cbus', code: x[0], name: x[1], lat: x[2], lon: x[3],
+                    shard: x[4], lines: (x[5] || []).join(' ')
+                })));
+            }
         }
         return out;
     }
@@ -216,7 +231,8 @@
     let memo = null, memoClave = '';
     async function listado() {
         const clave = JSON.stringify(window.Capas ? window.Capas.estado : {}) +
-            (typeof catBusData !== 'undefined' && catBusData ? '+cat' : '');
+            (typeof catBusData !== 'undefined' && catBusData ? '+cat' : '') +
+            (quiereCat ? '+tot' : '');
         if (memo && memoClave === clave) return memo;
         memo = await todas();
         memoClave = clave;
@@ -236,7 +252,7 @@
     function punto(s, grande) {
         const mk = L.marker([s.lat, s.lon], {
             icon: icono(s, grande),
-            zIndexOffset: s.type === 'bus' || s.type === 'hbus' ? 0 : 150,
+            zIndexOffset: MODO[s.type] === 'bus' ? 0 : 150,
             riseOnHover: true
         });
         mk._tipo = s.type;
@@ -265,7 +281,7 @@
     function nombresFijos(z) {
         const fijo = z >= ZOOM_NOMBRE;
         puestas.forEach(mk => {
-            const esBus = mk._tipo === 'bus' || mk._tipo === 'hbus';
+            const esBus = MODO[mk._tipo] === 'bus';
             const quiero = mk._boca ? true : (fijo && (!esBus || z >= ZOOM_NOMBRE + 1));
             const tt = mk.getTooltip();
             if (!tt || !mk._nombre) return;
@@ -288,9 +304,22 @@
         cargaTram();
         if (z >= DESDE.fgc) cargaFgc();
         if (z >= ZOOM_BOCA) await cargaBocas();
+        if (z >= DESDE.cbus && activo('bus')) quiereCat = true;
 
         const lista = await listado();
         const quiero = new Map();
+        // Las paradas de bus vienen de cuatro listas que se solapan: la misma
+        // marquesina está en TMB, en AMB y en el fichero del Ministerio con tres
+        // códigos distintos. Se queda la primera que llega (las de arriba, que
+        // son las que tienen tiempo real) y las demás no se pintan encima.
+        const ocupadas = new Set();
+        const celda = (lat, lon) => Math.round(lat * 4000) + '_' + Math.round(lon * 3000);
+        const yaHay = (lat, lon) => {
+            const a = Math.round(lat * 4000), b = Math.round(lon * 3000);
+            for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++)
+                if (ocupadas.has((a + i) + '_' + (b + j))) return true;
+            return false;
+        };
         for (const s of lista) {
             if (z < (DESDE[s.type] || 14)) continue;
             if (!activo(MODO[s.type] || 'tren')) continue;
@@ -311,6 +340,10 @@
                 continue;
             }
             if (!b.contains([s.lat, s.lon])) continue;
+            if (MODO[s.type] === 'bus') {
+                if (yaHay(s.lat, s.lon)) continue;
+                ocupadas.add(celda(s.lat, s.lon));
+            }
             quiero.set(clave(s), s);
             if (quiero.size > TOPE) break;
         }

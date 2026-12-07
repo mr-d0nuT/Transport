@@ -23,9 +23,11 @@ import collections, csv, hashlib, io, json, os, shutil, sys, urllib.request, zip
 from datetime import date, timedelta
 
 
-def fetch_gtfs(url):
+def fetch_gtfs(url, headers=None):
     """Descarga un GTFS y lo abre como zip. Con GTFS_CACHE apuntando a un
     directorio lo reutiliza entre ejecuciones (cómodo en local, irrelevante en CI).
+    `headers` es para las fuentes que piden credencial (el NAP del Ministerio
+    quiere la suya en la cabecera ApiKey).
 
     Vivía en gtfs_compact.py, que se borró al pasar la Hispano a build_catbus.py
     sin caer en que este módulo también lo usaba: desde entonces los builds de
@@ -37,20 +39,23 @@ def fetch_gtfs(url):
         cache = os.path.join(cache_dir, hashlib.sha1(url.encode()).hexdigest() + ".zip")
         if os.path.exists(cache):
             return zipfile.ZipFile(cache)
-    req = urllib.request.Request(url, headers={"User-Agent": "transport-bcn-build/1.0"})
-    raw = urllib.request.urlopen(req, timeout=600).read()
+    cab = {"User-Agent": "transport-bcn-build/1.0"}
+    cab.update(headers or {})
+    raw = urllib.request.urlopen(urllib.request.Request(url, headers=cab), timeout=900).read()
     if cache:
         with open(cache, "wb") as f:
             f.write(raw)
     return zipfile.ZipFile(io.BytesIO(raw))
 
 DAYS_AHEAD = 10          # se regenera cada semana; con 10 días sobra margen
-CELL = 20                # 1/0,05° : celdas de ~5 km
+CELL = 20                # 1/0,05° : celdas de ~5 km. Una red urbana densa las
+                         # quiere pequeñas; una red de todo un país, grandes: si
+                         # no salen miles de ficheros de 1 KB (ver `cell=`)
 MAX_CELL_BYTES = 400_000 # por encima de esto, la celda se parte en trozos
 
 
-def cell_of(lat, lon):
-    return f"{int(round(lat * CELL))}_{int(round(lon * CELL))}"
+def cell_of(lat, lon, cell=CELL):
+    return f"{int(round(lat * cell))}_{int(round(lon * cell))}"
 
 
 def to_min(hms):
@@ -61,12 +66,12 @@ def to_min(hms):
 
 
 def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None,
-          days_ahead=DAYS_AHEAD, stop_key_fn=None):
+          days_ahead=DAYS_AHEAD, stop_key_fn=None, headers=None, zf=None, cell=CELL):
     """stop_key_fn(fila de stops.txt) -> con qué identificador se guarda cada
     parada. Por defecto el stop_id; TMB necesita el stop_code, que es el número
     que usan su API y la app ("523" y no "1.523")."""
     stop_key_fn = stop_key_fn or (lambda s: s["stop_id"])
-    zf = fetch_gtfs(gtfs_url)
+    zf = zf or fetch_gtfs(gtfs_url, headers)
     nombres = set(zf.namelist())
 
     def rows(name):
@@ -119,8 +124,11 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
     dates = {k: sorted(v) for k, v in sorted(dates.items())}
 
     heads, head_idx = [], {}
-    def head_of(t):
-        h = t.get("trip_headsign") or ""
+    def head_of(t, respaldo=""):
+        # Hay operadores que no rellenan trip_headsign (media Catalunya). Sin
+        # destino la ficha pone "cap a" y se queda colgada, así que se usa la
+        # última parada del viaje, que es exactamente lo que significa.
+        h = (t.get("trip_headsign") or "").strip() or respaldo
         if h not in head_idx:
             head_idx[h] = len(heads)
             heads.append(h)
@@ -179,7 +187,9 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
             else:
                 filas[i][2] = filas[anclas[-1] if antes else anclas[0]][2]
 
-        li, hi, svc = line_idx[t["route_id"]], head_of(t), svc_idx[t["service_id"]]
+        li = line_idx[t["route_id"]]
+        hi = head_of(t, stops_meta.get(filas[-1][1], ("",))[0])
+        svc = svc_idx[t["service_id"]]
         repeticiones = None
         if trip_id in freqs:
             base = filas[0][2]
@@ -245,7 +255,7 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
     raw_cells = collections.defaultdict(list)
     for sid in grouped:
         _, lat, lon = stops_meta[sid]
-        raw_cells[cell_of(lat, lon)].append(sid)
+        raw_cells[cell_of(lat, lon, cell)].append(sid)
 
     shard_of, shards = {}, collections.defaultdict(dict)
     for cell, sids in raw_cells.items():
@@ -290,9 +300,29 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
         json.dump({"v": version, "r": {rid: info[0] for rid, info in sorted(routes.items())}},
                   f, ensure_ascii=False, separators=(",", ":"))
 
+    # Cada trozo se lleva SOLO las líneas, destinos y servicios que usan sus
+    # paradas, renumerados de cero. Antes llevaba las tablas enteras de la red:
+    # en AMB daba igual (140 líneas), pero con las 2.267 de toda Catalunya y sus
+    # decenas de miles de servicios la misma tabla repetida en 2.345 trozos eran
+    # 1,1 GB de los que el 97 % era la misma lista copiada una y otra vez.
     total = 0
     for cell, stops in shards.items():
-        payload = {"v": version, "lines": lines, "heads": heads, "dates": dates, "stops": stops}
+        usa_l, usa_h, usa_s = set(), set(), set()
+        for deps in stops.values():
+            for li, hi, svc, _mins in deps:
+                usa_l.add(li); usa_h.add(hi); usa_s.add(svc)
+        ml = {v: i for i, v in enumerate(sorted(usa_l))}
+        mh = {v: i for i, v in enumerate(sorted(usa_h))}
+        ms = {v: i for i, v in enumerate(sorted(usa_s))}
+        payload = {
+            "v": version,
+            "lines": [lines[v] for v in sorted(usa_l)],
+            "heads": [heads[v] for v in sorted(usa_h)],
+            "dates": {d: [ms[x] for x in sv if x in ms] for d, sv in dates.items()},
+            "stops": {sid: [[ml[li], mh[hi], ms[svc], mins] for li, hi, svc, mins in deps]
+                      for sid, deps in stops.items()},
+        }
+        payload["dates"] = {d: v for d, v in payload["dates"].items() if v}
         path = os.path.join(out_dir, f"{cell}.json")
         with open(path, "w", encoding="utf-8") as f:
             json.dump(payload, f, ensure_ascii=False, separators=(",", ":"))

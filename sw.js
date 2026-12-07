@@ -1,8 +1,12 @@
 // Service worker de Som-hi!: cachea la carcasa de la app para que
 // arranque al instante y funcione la interfaz sin red. Los datos en tiempo
 // real (TMB, TRAM, Overpass) y los tiles del mapa NUNCA se cachean.
-const CACHE = 'transport-bcn-v110';
-const SHELL = ['./', './index.html', './styles.css', './app.js', './worker.js', './db.js', './icon-192.png', './favicon-64.png', './manifest.webmanifest', './assets/mark-donut.png'];
+const CACHE = 'transport-bcn-v111';
+const SHELL = ['./', './index.html', './styles.css', './app.js', './worker.js', './db.js',
+    // los módulos del mapa: sin ellos, sin red la app arranca sin paradas,
+    // sin red dibujada, sin vehículos y sin la hoja de abajo
+    './bottom_sheet.js', './capas.js', './network.js', './paradas.js', './vehicles.js',
+    './icon-192.png', './favicon-64.png', './manifest.webmanifest', './assets/mark-donut.png'];
 
 self.addEventListener('install', e => {
     e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).catch(() => {}));

@@ -649,6 +649,7 @@ function fetchShardWorker(name) {
                 else if (stop.type === 'train') departures = await fetchTrainArrivals(stop);
                 else if (stop.type === 'fgc') departures = await fetchFgcArrivals(stop);
                 else if (stop.type === 'hbus') departures = await fetchHbusArrivals(stop);
+                else if (stop.type === 'cbus') departures = await catArrivals(stop);
                 else departures = await fetchTramArrivals(stop);
 
                 if (seq !== fetchSeq) return; // llegó tarde: el usuario ya pidió otra parada
@@ -1324,6 +1325,81 @@ function fetchShardWorker(name) {
                 if (dist <= 60 && (!best || dist < best.dist)) best = { dist, x };
             }
             return best && best.x;
+        }
+
+        // El bus del RESTO de Catalunya: 197 operadores y 30.599 paradas que no
+        // están ni en TMB ni en AMB —Alsina Graells, Teisa, Empresa Plana, HIFE,
+        // Marfina, Osona Bus, BusManresa, los urbanos de medio país y las líneas
+        // de pueblo que no salen en ningún otro sitio—. Vienen del fichero
+        // completo que la Generalitat publica en el Punto de Acceso Nacional del
+        // Ministerio; se compilan en scripts/build_catgtfs.py y van troceadas por
+        // zonas: la app baja el trozo del sitio que miras, no los 15 MB.
+        let catStopsMem = null, catStopsReq = null, catLinesReq = null, catPorCodigo = null;
+        const catShardReq = new Map();
+
+        function ensureCatStops() {
+            if (catStopsMem) return Promise.resolve(catStopsMem);
+            if (!catStopsReq) {
+                const KEY = 'busbcn_catstops_v1';
+                catStopsReq = (async () => {
+                    let cached = null;
+                    // 2,6 MB: esto no cabe en localStorage, va a IndexedDB
+                    try { cached = await window.DB.getJSON(KEY); } catch {}
+                    if (cached && Date.now() - cached.t < 7 * 864e5) return (catStopsMem = cached.s);
+                    try {
+                        const r = await fetch('./cat-bus/stops.json');
+                        if (!r.ok) throw new Error('sin fichero');
+                        const d = await r.json();
+                        catStopsMem = (d && d.s) || [];
+                        window.DB.setJSON(KEY, { t: Date.now(), s: catStopsMem });
+                        return catStopsMem;
+                    } catch {
+                        catStopsReq = null;                 // para reintentar luego
+                        return (catStopsMem = cached ? cached.s : []);
+                    }
+                })();
+            }
+            return catStopsReq;
+        }
+
+        function catShard(name) {
+            if (!catShardReq.has(name)) {
+                catShardReq.set(name, fetch(`./cat-bus/${name}.json`)
+                    .then(r => r.ok ? r.json() : null)
+                    .catch(() => null));
+            }
+            return catShardReq.get(name);
+        }
+
+        function ensureCatLines() {
+            catLinesReq = catLinesReq || fetch('./cat-bus/lines.json')
+                .then(r => r.ok ? r.json() : null)
+                .catch(() => null);
+            return catLinesReq;
+        }
+
+        // Tres horas de horizonte y no dos: en un pueblo del Pallars pasan cuatro
+        // buses al día y con dos horas la parada sale vacía casi siempre.
+        async function catArrivals(stop, horizon = 180) {
+            const all = await ensureCatStops();
+            if (!all.length) return [];
+            if (!catPorCodigo) catPorCodigo = new Map(all.map(x => [x[0], x]));
+            let st = stop.code ? catPorCodigo.get(String(stop.code)) : null;
+            if (!st && stop.lat != null) {
+                let best = null;
+                for (const x of all) {
+                    if (Math.abs(x[2] - stop.lat) > .0008 || Math.abs(x[3] - stop.lon) > .0011) continue;
+                    const dist = getDistance(stop.lat, stop.lon, x[2], x[3]);
+                    if (dist <= 70 && (!best || dist < best.dist)) best = { dist, x };
+                }
+                st = best && best.x;
+            }
+            if (!st) return [];
+            const data = await catShard(st[4]);
+            const groups = data && data.stops && data.stops[st[0]];
+            if (!groups) return [];
+            return shardDepartures(data, groups, horizon, 'cat')
+                .map(d => ({ ...d, itin: { ...d.itin, code: st[0] } }));
         }
 
         // Próximas salidas de una parada a partir de un horario troceado (AMB o
