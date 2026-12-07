@@ -1263,3 +1263,71 @@
 .leaflet-container svg:focus-visible {
     outline: none; box-shadow: none;
 }
+
+/* ============================================================================
+   LAS PARADAS DE LA ZONA (paradas.js)
+   La forma dice el modo —metro y tren cuadrados, FGC y tram redondos, el bus
+   una pastilla— y el color es el de SU línea, no un color de relleno. Cuando
+   por una parada pasa más de una, lleva debajo una barrita con el color de
+   cada una. Pequeñas a propósito: las señales grandes son para el resultado
+   de tu búsqueda.
+   ========================================================================== */
+.pd-wrap { background: none !important; border: none !important; }
+.pd {
+    position: absolute; transform: translate(-50%, -50%);
+    width: 15px; height: 15px; display: grid; place-items: center;
+    background: var(--c); color: #fff; cursor: pointer;
+    border: 1.6px solid rgba(255,255,255,.92);
+    box-shadow: 0 1px 4px rgba(0,0,0,.5);
+    transition: width .14s ease, height .14s ease;
+}
+.pd-cuad { border-radius: 4px; }
+.pd-red  { border-radius: 50%; }
+.pd-past { border-radius: 5px; width: 13px; height: 13px; }
+.pd-xl { width: 21px; height: 21px; }
+.pd-past.pd-xl { width: 19px; height: 19px; }
+.pd-g { font: 900 9px/1 system-ui, sans-serif; letter-spacing: -.03em; }
+.pd-xl .pd-g { font-size: 12px; }
+.pd-svg { width: 10px; height: 10px; fill: #fff; }
+.pd-xl .pd-svg { width: 14px; height: 14px; }
+.pd:hover { filter: brightness(1.25); }
+
+/* La barrita de colores de las líneas que paran ahí */
+.pd-barra {
+    position: absolute; left: 50%; bottom: -4px; transform: translateX(-50%);
+    display: flex; width: 15px; height: 3px; border-radius: 2px; overflow: hidden;
+    box-shadow: 0 0 0 1px rgba(255,255,255,.75);
+}
+.pd-xl .pd-barra { width: 21px; height: 4px; bottom: -5px; }
+.pd-barra b { flex: 1; }
+
+/* El nombre: al pasar por encima, y fijo a partir del zoom de calle */
+.leaflet-tooltip.pd-tip {
+    background: var(--card); color: var(--text);
+    border: 1px solid var(--border); border-radius: 7px;
+    font-weight: 700; font-size: .72rem; padding: 1px 6px;
+    box-shadow: 0 2px 8px rgba(0,0,0,.45); white-space: nowrap;
+}
+.leaflet-tooltip.pd-tip::before { display: none; }
+.leaflet-tooltip.pd-tip.leaflet-tooltip-top { margin-top: -2px; }
+
+/* --- Las bocas de metro -----------------------------------------------
+   A pie de calle la estación se abre en sus accesos. El icono es el mismo
+   cuadrado de metro pero pequeño, con la escalera que baja, y lleva un punto
+   verde cuando esa boca tiene ascensor. */
+.pd-boca {
+    width: 15px; height: 15px; border-radius: 4px;
+    border-width: 1.4px; box-shadow: 0 1px 3px rgba(0,0,0,.45);
+}
+.pd-boca .pd-svg { width: 11px; height: 11px; }
+.pd-asc {
+    position: absolute; top: -3px; right: -3px;
+    width: 6px; height: 6px; border-radius: 50%;
+    background: #28c76f; border: 1px solid rgba(255,255,255,.95);
+}
+.leaflet-tooltip.pd-tip-boca {
+    font-weight: 600; font-size: .66rem; padding: 1px 5px 2px;
+    line-height: 1.15; text-align: center; opacity: .96;
+}
+.leaflet-tooltip.pd-tip-boca b { display: block; font-weight: 800; font-size: .7rem; }
+.leaflet-tooltip.pd-tip-boca span { display: block; opacity: .62; font-size: .6rem; }
