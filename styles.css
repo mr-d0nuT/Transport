@@ -372,9 +372,12 @@
         .stop-card-top { display: flex; align-items: flex-start; gap: 10px; }
         .stop-card-info { flex: 1; min-width: 0; }
         .stop-name { font-size: 1.26rem; font-weight: 800; line-height: 1.2; letter-spacing: -.4px; }
-        .stop-code { font-size: .8rem; color: var(--text-faint); font-weight: 600; margin-top: 3px; }
+        /* Antetítulo: va encima del nombre y en el color del texto, no en el
+           gris flojo de antes, que a plena luz no se leía. */
+        .stop-code { font-size: .82rem; color: var(--text); font-weight: 700; margin: 0 0 3px; }
         /* La marca del operador, delante de su nombre y en la misma línea */
         .stop-code.con-marca { display: flex; align-items: center; gap: 6px; }
+        .stop-code.con-marca .mk { width: 19px; height: 19px; }
         .stop-code.con-marca > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .fav-btn {
             background: none; border: none; font-size: 1.5rem; cursor: pointer; padding: 2px 4px;

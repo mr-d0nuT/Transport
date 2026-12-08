@@ -211,6 +211,23 @@
     }
 
 
+    // Qué líneas paran en cada parada de TMB. El índice se arma una vez a
+    // partir de tmb-sched/stops.json ([codi, nom, lat, lon, trozo, [línies]]),
+    // que ya está cargado para los horarios: no se pide nada de más.
+    let lineasTmbMem = null;
+    async function lineasTmb() {
+        if (lineasTmbMem) return lineasTmbMem;
+        if (typeof ensureTmbStops !== 'function') return new Map();
+        const lista = await ensureTmbStops().catch(() => []);
+        const m = new Map();
+        (lista || []).forEach(x => {
+            if (x && x[5] && x[5].length) m.set(String(x[0]), x[5].join(' '));
+        });
+        // Si viene vacío no se memoriza: será que el fichero aún no está
+        if (m.size) lineasTmbMem = m;
+        return m;
+    }
+
     // --- de dónde sale cada lista ------------------------------------------
     // Todas devuelven ya el objeto que entiende fetchArrivals().
     async function todas() {
@@ -235,7 +252,15 @@
         }
         if (activo('bus') && typeof getTmbBusStops === 'function') {
             const b = await getTmbBusStops().catch(() => []);
-            mete(b.map(([code, name, lat, lon]) => ({ type: 'bus', code: String(code), name, lat, lon })));
+            // /v1/transit/parades da la parada pero NO qué líneas paran en ella,
+            // y sin eso apagar una línea no podía esconder ninguna parada: se
+            // quedaban las 2.731 en el mapa. Las líneas salen del horario
+            // compilado, que las trae todas (y es el mismo dato de TMB).
+            const porParada = await lineasTmb();
+            mete(b.map(([code, name, lat, lon]) => ({
+                type: 'bus', code: String(code), name, lat, lon,
+                lines: porParada.get(String(code)) || ''
+            })));
         }
         if (activo('amb') && typeof ensureAmbStops === 'function') {
             const a = await ensureAmbStops().catch(() => []);
@@ -448,16 +473,26 @@
         pinta();
     }
 
-    // Una parada se esconde cuando TODAS sus líneas están apagadas. Si no se
-    // sabe qué líneas tiene (algunas paradas de bus no lo publican), se deja:
-    // mejor una parada de más que esconder algo que sí circula.
+    // Una parada se esconde cuando TODAS sus líneas están apagadas.
+    //
+    // ¿Y las paradas de las que no se sabe qué líneas tienen? En TMB son las
+    // del Bus Turístic, que no están en el horario de línea (y cuyo recorrido
+    // tampoco se dibuja). Mientras no se filtre nada se dejan, que son paradas
+    // de verdad; pero en cuanto alguien enciende una línea suelta, pedir «solo
+    // el 47» y que sigan ahí es justo lo contrario de lo que ha pedido: no se
+    // puede demostrar que pase el 47 por ellas, así que se van.
     function aplicaLineas() {
         if (!window.Capas || !window.Capas.lineaOn) return;
+        const filtra = {};
+        const filtrando = m => (filtra[m] !== undefined ? filtra[m]
+            : (filtra[m] = !!(window.Capas.filtrando && window.Capas.filtrando(m))));
         puestas.forEach(mk => {
             const el = mk.getElement && mk.getElement();
             if (!el) return;
             const ls = mk._lineas || [];
-            const ver = !ls.length || ls.some(l => window.Capas.lineaOn(mk._modoCapa, l));
+            const ver = ls.length
+                ? ls.some(l => window.Capas.lineaOn(mk._modoCapa, l))
+                : !filtrando(mk._modoCapa);
             el.style.display = ver ? '' : 'none';
         });
     }

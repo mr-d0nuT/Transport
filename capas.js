@@ -85,6 +85,9 @@
         const o = ocultas[modo];
         return !o || !o.has(clave(nombre));
     };
+    // ¿Se está filtrando por línea en este modo? Lo necesita paradas.js para
+    // decidir qué hacer con una parada de la que no sabe qué líneas tiene.
+    const filtrando = modo => !!(ocultas[modo] && ocultas[modo].size);
 
     function guarda() {
         try {
@@ -272,6 +275,7 @@
     window.Capas = {
         on,
         lineaOn,
+        filtrando,
         lineasDe,
         aplicaParadas,
         get estado() { return { ...estado }; },
