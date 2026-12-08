@@ -314,6 +314,9 @@
             // La aureola de la parada elegida se dibuja al tamaño de su señal,
             // y la señal crece con el zoom: hay que rehacerla al acercarse.
             map.on('zoomend', () => { try { highlightMarkers(); } catch {} });
+            // …y cuando paradas.js pinta o quita señales, porque de eso depende
+            // que el pin viejo sobre o haga falta.
+            window.addEventListener('paradaspintadas', () => { try { highlightMarkers(); } catch {} });
 
             // Mantener pulsado (o clic derecho) en el mapa = explorar esa zona o ir a ella
             map.on('contextmenu', e => {
@@ -331,68 +334,32 @@
 
         // Señales tipo cartel, una forma y color por modo para que se distingan
         // de un vistazo: Ⓜ cuadrado rojo, Ⓣ cuadrado verde, bus redondo rojo
-        function stopPinIcon(type, selected) {
-            let badge;
-            if (type === 'train') {
-                badge = `<rect x="3" y="3" width="32" height="32" rx="8" fill="#e8500f" stroke="#fff" stroke-width="3"/>
-                         <text x="19" y="27" font-size="22" font-weight="900" fill="#fff" text-anchor="middle" font-family="Arial, sans-serif">R</text>`;
-            } else if (type === 'fgc') {
-                badge = `<circle cx="19" cy="19" r="16" fill="#f07d00" stroke="#fff" stroke-width="3"/>
-                         <text x="19" y="26" font-size="20" font-weight="900" fill="#fff" text-anchor="middle" font-family="Arial, sans-serif">F</text>`;
-            } else if (type === 'hbus') {
-                badge = `<circle cx="19" cy="19" r="16" fill="#7b3fa0" stroke="#fff" stroke-width="3"/>
-                         <g fill="#fff">
-                           <rect x="11" y="10" width="16" height="13" rx="3"/>
-                           <rect x="13" y="12.5" width="12" height="5" rx="1" fill="#7b3fa0"/>
-                           <circle cx="14.5" cy="25" r="2.2"/>
-                           <circle cx="23.5" cy="25" r="2.2"/>
-                         </g>`;
-            } else if (type === 'metro') {
-                badge = `<rect x="3" y="3" width="32" height="32" rx="8" fill="#e1051e" stroke="#fff" stroke-width="3"/>
-                         <text x="19" y="27" font-size="22" font-weight="900" fill="#fff" text-anchor="middle" font-family="Arial, sans-serif">M</text>`;
-            } else if (type === 'tram') {
-                badge = `<rect x="3" y="3" width="32" height="32" rx="8" fill="#008e78" stroke="#fff" stroke-width="3"/>
-                         <text x="19" y="27" font-size="22" font-weight="900" fill="#fff" text-anchor="middle" font-family="Arial, sans-serif">T</text>`;
-            } else {
-                badge = `<circle cx="19" cy="19" r="16" fill="#da291c" stroke="#fff" stroke-width="3"/>
-                         <g fill="#fff">
-                           <rect x="11" y="10" width="16" height="13" rx="3"/>
-                           <rect x="13" y="12.5" width="12" height="5" rx="1" fill="#da291c"/>
-                           <circle cx="14.5" cy="25" r="2.2"/>
-                           <circle cx="23.5" cy="25" r="2.2"/>
-                         </g>`;
-            }
-            // Seleccionada: NO se pinta una segunda señal encima de la que el
-            // mapa ya tiene puesta (paradas.js). Solo una aureola que late y va
-            // cambiando de color a su alrededor, que señala sin tapar.
-            if (selected) {
-                const z = (window.map && map.getZoom) ? map.getZoom() : 15;
-                const alto = z >= 16 ? 38 : z >= 14 ? 30 : 23;   // el de paradas.js
-                const lado = Math.round(alto * 1.8);
+        // La señal de la parada. YA NO HAY ICONO VIEJO: el cartel con la marca
+        // del operador y su poste (paradas.js) es el único que se dibuja, aquí
+        // y allí. Donde paradas.js ya tiene puesta la señal de esta parada,
+        // app.js no pinta nada encima: se veían dos paradas donde hay una.
+        function stopPinIcon(stop, selected, anulada) {
+            const P = window.Paradas;
+            const vacio = L.divIcon({ className: '', html: '', iconSize: [0, 0], iconAnchor: [0, 0] });
+            if (!P || !P.icono || !stop) return vacio;
+            const clave = `${stop.type}:${stop.type === 'metro' ? (stop._realId || stop.id) : (stop.type === 'tram' ? stop.out : stop.code)}`;
+            const duplicada = !!(P.pintada && P.pintada(clave, stop.lat, stop.lon));
+            // La elegida: una aureola que late y va cambiando de color alrededor
+            // de la señal, sin taparla ni duplicarla.
+            const aureola = selected ? '<i class="pd-aureola"><i class="stop-halo"></i></i>' : '';
+            const aviso = anulada ? `<i class="pd-anulada" title="${esc(t('parada anulada'))}">⚠️</i>` : '';
+            if (duplicada) {
+                // Solo lo que paradas.js no dibuja: el aro y el aviso, colgados
+                // en el mismo sitio que la señal (de ahí el cartel invisible).
+                if (!aureola && !aviso) return vacio;
+                const g = P.grandor();
                 return L.divIcon({
-                    className: 'au-wrap',
-                    html: '<div class="stop-halo"></div>',
-                    iconSize: [lado, lado],
-                    // la señal cuelga de un palito de 9 px: su centro queda ahí arriba
-                    iconAnchor: [Math.round(lado / 2), Math.round(lado / 2 + 9 + alto / 2)],
-                    popupAnchor: [0, -Math.round(lado / 2)]
+                    className: 'pd-wrap',
+                    html: `<div class="pd pd-past pd-fantasma${g >= 1 ? ' pd-xl' : ''}${g >= 2 ? ' pd-xxl' : ''}">${aureola}${aviso}</div>`,
+                    iconSize: [0, 0], iconAnchor: [0, 0]
                 });
             }
-            return L.divIcon({
-                className: '',
-                html: `<div class="stop-pin ${selected ? 'selected' : ''}">
-                        <svg width="38" height="50" viewBox="0 0 38 50">
-                          <ellipse cx="19" cy="47" rx="5" ry="2" fill="rgba(0,0,0,.25)"/>
-                          <line x1="19" y1="35" x2="19" y2="46" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
-                          <line x1="19" y1="35" x2="19" y2="46" stroke="#5f6670" stroke-width="2.5" stroke-linecap="round"/>
-                          ${badge}
-                          ${selected ? (type === 'bus'
-                              ? '<circle cx="19" cy="19" r="18" fill="none" stroke="#1a73e8" stroke-width="2.5"/>'
-                              : '<rect x="1" y="1" width="36" height="36" rx="10" fill="none" stroke="#1a73e8" stroke-width="2.5"/>') : ''}
-                        </svg>
-                       </div>`,
-                iconSize: [38, 50], iconAnchor: [19, 47], popupAnchor: [0, -42]
-            });
+            return P.icono(stop, P.grandor(), aureola + aviso);
         }
         const userIcon = L.divIcon({
             className: '',
@@ -667,7 +634,9 @@
         // y la más cercana con servicio se abre sola.
         function highlightMarkers() {
             Object.entries(stopMarkers).forEach(([key, marker]) => {
-                marker.setIcon(stopPinIcon(key.split(':')[0], currentStop && stopKey(currentStop) === key));
+                if (!marker._stop) return;
+                marker.setIcon(stopPinIcon(marker._stop,
+                    !!(currentStop && stopKey(currentStop) === key), marker._anulada));
             });
         }
 
@@ -6621,8 +6590,9 @@ window.PENA_CLIMA = function(it) {
                     map.setView([stop.lat, stop.lon], 17);
                     markersLayer.clearLayers();
                     stopMarkers = {};
-                    const marker = L.marker([stop.lat, stop.lon], { icon: stopPinIcon('bus', true) }).addTo(markersLayer);
+                    const marker = L.marker([stop.lat, stop.lon], { icon: stopPinIcon(stop, true) }).addTo(markersLayer);
                     marker.bindPopup(`<b>${esc(stop.name)}</b>`);
+                    marker._stop = stop;
                     stopMarkers[stopKey(stop)] = marker;
                     window.stopMarkers = stopMarkers;
                     if (window.Capas) window.Capas.aplicaParadas();
@@ -6895,14 +6865,19 @@ window.PENA_CLIMA = function(it) {
             nearbyStops.forEach(stop => {
                 // metro y tram por encima: hay más paradas de bus y taparían sus señales
                 const z = stop.type === 'metro' ? 200 : (stop.type === 'tram' ? 150 : 0);
-                const marker = L.marker([stop.lat, stop.lon], { icon: stopPinIcon(stop.type, false), zIndexOffset: z }).addTo(markersLayer);
+                const marker = L.marker([stop.lat, stop.lon], { icon: stopPinIcon(stop, false), zIndexOffset: z }).addTo(markersLayer);
                 marker.bindPopup(`<b>${esc(stop.name)}</b><br><small>${MODE_NAME[stop.type]} · a ${fmtDist(stop.dist)}</small>`);
                 marker.on('click', () => {
                     map.setView([stop.lat, stop.lon], 17);
                     fetchArrivals(stop);
                 });
+                marker._stop = stop;
                 stopMarkers[stopKey(stop)] = marker;
             });
+            // Si paradas.js ya había pintado sus señales antes que estos pines,
+            // no habrá otro aviso: se repasa aquí para que el pin duplicado se
+            // esconda ya, sin esperar al siguiente repintado.
+            try { highlightMarkers(); } catch {}
             // Los botones de tren/bus/metro/tram mandan sobre lo que se ve
             window.stopMarkers = stopMarkers;
             if (window.Capas) window.Capas.aplicaParadas();
@@ -6913,7 +6888,14 @@ window.PENA_CLIMA = function(it) {
                     if (s.type !== 'bus') return;
                     const hay = (av && av.paradas.get(String(s.code))) || avisosAmbDe(s.code).some(a => a.anulada);
                     const m = hay && stopMarkers[stopKey(s)];
-                    if (m) { m.setOpacity(.45); m.bindPopup(`<b>${esc(s.name)}</b><br><small>⚠️ ${esc(t('parada anulada'))}</small>`); }
+                    if (m) {
+                        // Antes se apagaba el pin a opacidad .45, pero ahora el pin
+                        // suele ser invisible (manda la señal de paradas.js): una
+                        // parada anulada se marca con su aviso, que se ve igual.
+                        m._anulada = true;
+                        m.setIcon(stopPinIcon(s, !!(currentStop && stopKey(currentStop) === stopKey(s)), true));
+                        m.bindPopup(`<b>${esc(s.name)}</b><br><small>⚠️ ${esc(t('parada anulada'))}</small>`);
+                    }
                 })).catch(() => {});
 
             setLoading(t("⏱️ Conectando en tiempo real..."));

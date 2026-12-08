@@ -30,10 +30,13 @@
     const cuerpo = sheet.querySelector('.sheet-content');
 
     const esEscritorio = () => window.matchMedia('(min-width: 700px)').matches;
-    // Modo lateral: la ficha se abre en la mitad derecha y el mapa se queda
-    // con la izquierda. Al tocar una parada no hace falta tapar medio mapa
-    // hacia abajo: lo seleccionado está en el mapa, y así se sigue viendo.
-    const deLado = () => sheet.dataset.lado === 'dreta';
+    // LA FICHA VA SIEMPRE A LA DERECHA. Nada de ocupar la mitad de abajo:
+    // lo que se selecciona está en el mapa, y taparlo con la info es perder
+    // justo lo que se quiere ver. El panel se queda a un lado y el mapa
+    // entero queda a la vista en la otra mitad, en el móvil y en la pantalla
+    // grande. Lo de abajo (las tres alturas, el arrastre) ya no se usa.
+    sheet.dataset.lado = 'dreta';
+    const deLado = () => true;
     const sinMovimiento = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const vh = () => window.innerHeight;
 
@@ -221,22 +224,9 @@
             if (esEscritorio() || deLado()) return vh();
             return Math.max(0, vh() - (altoHoja - y));
         },
-        // Abrir o cerrar el modo lateral.
-        lateral(on) {
-            if (esEscritorio()) return;
-            const quiero = !!on;
-            if (quiero === deLado()) return;
-            sheet.dataset.lado = quiero ? 'dreta' : '';
-            if (quiero) { sitúa(0, false); estado = 'full'; sheet.dataset.estado = 'full'; }
-            else {
-                // Al volver abajo, la hoja recupera su altura: lo hace quien
-                // llame después (to), aquí solo se deshace el modo.
-                const t = topes();
-                sitúa(t[estado] != null ? t[estado] : t.half, false);
-            }
-            if (window.map && window.map.invalidateSize) window.map.invalidateSize({ animate: false });
-            window.dispatchEvent(new CustomEvent('sheetsnap', { detail: { estado, visible: 0 } }));
-        },
+        // La ficha ya no se va abajo: está siempre al lado. Se deja la
+        // función porque medio app.js la llama, pero no mueve nada.
+        lateral() { },
         get deLado() { return deLado(); },
         // El centro del trozo de mapa que no tapa nada: es ahí donde tiene que
         // quedar lo que se selecciona.

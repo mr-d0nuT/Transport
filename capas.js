@@ -245,9 +245,36 @@
             b.title = m.nombre;
             b.setAttribute('aria-label', m.nombre);
             b.setAttribute('aria-pressed', String(on(m.id)));
+            // Un toque enciende o apaga, y ya está: antes saltaba un panel
+            // emergente que en la mayoría de capas no tenía ni líneas que
+            // enseñar. El panel sigue ahí para quien quiera apagar una línea
+            // suelta, pero hay que mantener el dedo (o botón derecho).
+            let largo = null, fueLargo = false;
+            const suelta = () => { clearTimeout(largo); largo = null; };
+            b.addEventListener('pointerdown', () => {
+                fueLargo = false;
+                suelta();
+                if (!lineasDe(m.id).length && m.id !== 'bus') return;
+                largo = setTimeout(() => { fueLargo = true; abre(m.id, b); }, 550);
+            });
+            ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, suelta));
+            b.addEventListener('contextmenu', e => { e.preventDefault(); abre(m.id, b); });
             b.addEventListener('click', e => {
                 e.preventDefault(); e.stopPropagation();
-                if (abierto === m.id) cierra(); else abre(m.id, b);
+                suelta();
+                if (fueLargo) { fueLargo = false; return; }
+                if (abierto === m.id) { cierra(); return; }
+                cierra();
+                estado[m.id] = !on(m.id);
+                // Al encender se ven TODAS: si quedara un filtro de líneas de
+                // la otra vez, encender la capa no enseñaría nada y parecería
+                // que el botón está roto.
+                if (estado[m.id]) ocultas[m.id].clear();
+                avisa();
+                refrescaBotones();
+                // Las líneas de TMB son 620 KB y no se piden hasta que hacen
+                // falta: encender la capa es justo cuando hacen falta.
+                if (estado[m.id] && m.id === 'bus' && window.Red && window.Red.cargaBus) window.Red.cargaBus();
             });
             caja.appendChild(b);
         });

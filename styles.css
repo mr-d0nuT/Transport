@@ -195,8 +195,8 @@
         }
         .leaflet-control-attribution a { color: var(--text-soft) !important; }
 
-        .stop-pin svg { filter: drop-shadow(0 2px 3px rgba(0,0,0,.35)); transition: transform .15s; transform-origin: bottom center; }
-        .stop-pin.selected svg { transform: scale(1.25); }
+        /* (El pin redondo de antes ya no existe: la señal del operador que
+           dibuja paradas.js es el único icono de parada que hay.) */
         /* Tú, en el mapa: una persona dentro del círculo azul (el punto solo se
            confundía con las paradas y los trenes) */
         .user-dot-wrap { position: relative; width: 32px; height: 32px; }
@@ -1178,7 +1178,7 @@
 
 @media (min-width: 700px) {
     .bottom-sheet {
-        top: 80px; bottom: 20px; left: 20px;
+        top: 80px; bottom: 20px; right: 20px; left: auto;
         width: 420px;
         height: auto !important;
         transform: none !important;
@@ -1236,7 +1236,7 @@
    caben ni los nombres de las paradas. */
 .bottom-sheet[data-lado="dreta"] {
     top: calc(56px + 8px); bottom: 8px; right: 0; left: auto;
-    width: clamp(260px, 50%, 420px);
+    width: clamp(230px, 62%, 420px);
     height: auto !important;
     transform: none !important;
     border-radius: 20px 0 0 20px;
@@ -1249,8 +1249,13 @@
 .bottom-sheet[data-lado="dreta"] .sheet-drag-handle { display: none; }
 .bottom-sheet[data-lado="dreta"] .sheet-content { touch-action: pan-y; }
 /* Los botones del mapa se apartan del panel */
-body:has(.bottom-sheet[data-lado="dreta"]) .map-fab { right: calc(clamp(260px, 50%, 420px) + 12px); }
-body:has(.bottom-sheet[data-lado="dreta"]) .leaflet-control-container .leaflet-right { right: calc(clamp(260px, 50%, 420px) + 4px); }
+body:has(.bottom-sheet[data-lado="dreta"]) .map-fab { right: calc(clamp(230px, 62%, 420px) + 12px); }
+/* En pantalla grande el panel mide 420 px y se separa 20 del borde */
+@media (min-width: 700px) {
+    body:has(.bottom-sheet[data-lado="dreta"]) .map-fab { right: 452px; }
+    body:has(.bottom-sheet[data-lado="dreta"]) .leaflet-control-container .leaflet-right { right: 444px; }
+}
+body:has(.bottom-sheet[data-lado="dreta"]) .leaflet-control-container .leaflet-right { right: calc(clamp(230px, 62%, 420px) + 4px); }
 
 /* Los mandos del mapa se quedan siempre dentro del trozo que se ve */
 .leaflet-control-container .leaflet-bottom { bottom: calc(var(--sheet-visible) + 8px); transition: bottom .42s cubic-bezier(.22,1,.26,1); }
@@ -1700,6 +1705,28 @@ body:has(.bottom-sheet[data-lado="dreta"]) .leaflet-control-container .leaflet-r
    la señal de verdad, cambiando de color para que no se confunda con los
    colores de ninguna línea. */
 .au-wrap { pointer-events: none; }
+/* El aro va dentro de la propia señal, centrado en ella y más grande, así que
+   crece con ella sin tener que calcular nada. */
+.pd .pd-aureola {
+    position: absolute; left: 50%; top: 50%;
+    /* redondo de verdad: el cartel es más alto que ancho y un aro ovalado
+       parecía otra cosa */
+    width: 200%; aspect-ratio: 1; height: auto;
+    transform: translate(-50%, -50%);
+    pointer-events: none; z-index: 5;
+}
+.pd .pd-aureola > .stop-halo { display: block; }
+/* Parada anulada: el aviso en la esquina de la señal */
+.pd .pd-anulada {
+    position: absolute; right: -7px; top: -8px;
+    font-size: 12px; line-height: 1; z-index: 6; font-style: normal;
+}
+/* Cuando paradas.js ya tiene puesta la señal, app.js solo cuelga el aro y el
+   aviso: el cartel de debajo no se dibuja (ni se toca). */
+.pd-fantasma {
+    background: none !important; border: none !important; box-shadow: none !important;
+    pointer-events: none;
+}
 .stop-halo {
     width: 100%; height: 100%; border-radius: 50%;
     border: 3px solid #1a73e8; box-sizing: border-box;

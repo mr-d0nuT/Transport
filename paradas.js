@@ -160,7 +160,10 @@
     const TINTA = { bus: '#15181c', hbus: '#15181c', cbus: '#15181c',
                     fgc: '#fff', train: '#fff', tram: '#fff' };
 
-    function icono(s, grande) {
+    // `dentro` es HTML extra que se mete en la señal (la aureola de la parada
+    // elegida, el aviso de parada anulada): lo usa app.js, que ya no tiene
+    // iconos propios y pinta con estos.
+    function icono(s, grande, dentro) {
         const { cols } = lineasDe(s);
         const principal = cols[0] || COLOR[s.type] || '#888';
         if (s.boca) {
@@ -179,6 +182,7 @@
                           + '<path d="M2.6 3.8H6v2.7h3.2v2.7h3.8v2.3H2.6z" fill="#fff"/></svg>')
                     + barras
                     + (s.asc ? `<i class="pd-asc" title="${esc(T('Con ascensor'))}"></i>` : '')
+                    + (dentro || '')
                     + '</div>',
                 iconSize: [0, 0], iconAnchor: [0, 0]
             });
@@ -205,7 +209,7 @@
                   + '<circle cx="5.5" cy="13" r="1.4"/><circle cx="10.5" cy="13" r="1.4"/></svg>');
         return L.divIcon({
             className: 'pd-wrap',
-            html: `<div class="pd pd-${FORMA[s.type]}${grande >= 1 ? ' pd-xl' : ''}${grande >= 2 ? ' pd-xxl' : ''}" style="--c:${principal}">${rombo}${glifo}${barra}</div>`,
+            html: `<div class="pd pd-${FORMA[s.type]}${grande >= 1 ? ' pd-xl' : ''}${grande >= 2 ? ' pd-xxl' : ''}" style="--c:${principal}">${rombo}${glifo}${barra}${dentro || ''}</div>`,
             iconSize: [0, 0], iconAnchor: [0, 0]
         });
     }
@@ -453,8 +457,20 @@
             }
         });
         puestas.forEach(mk => { if (mk._grande === undefined) mk._grande = grande; });
+        // Qué postes de bus tienen ya señal puesta, por sitio y no por código:
+        // la misma marquesina está en cuatro listas con tres códigos distintos,
+        // así que app.js no puede reconocerla por la clave.
+        celdasPuestas = new Set();
+        puestas.forEach(mk => {
+            if (!ES_BUS[mk._tipo]) return;
+            const ll = mk.getLatLng();
+            celdasPuestas.add(celda(ll.lat, ll.lng));
+        });
         aplicaLineas();
         nombresFijos(z);
+        // app.js esconde su pin antiguo donde ya hay señal: necesita saber
+        // cuándo cambia lo que hay puesto.
+        window.dispatchEvent(new CustomEvent('paradaspintadas'));
     }
 
     function luego() {
@@ -497,7 +513,36 @@
         });
     }
 
-    window.Paradas = { pinta, refresca: luego, aplicaLineas, get cuantas() { return puestas.size; } };
+    // ¿Está esta parada dibujada ahora mismo? app.js lo pregunta para no
+    // clavar su pin antiguo detrás de una señal que ya está puesta.
+    let celdasPuestas = new Set();
+    // ¿Hay ya una señal puesta en esta parada? app.js lo pregunta para esconder
+    // su pin antiguo y no enseñar dos paradas donde hay una.
+    function pintada(k, lat, lon) {
+        if (!puestas.size) return false;
+        if (k && puestas.has(k)) return true;
+        // Con zoom, la estación de metro se abre en sus bocas y la clave
+        // lleva un sufijo: sigue dibujada, solo que en trozos.
+        if (k) for (const x of puestas.keys()) if (x.startsWith(k + '#')) return true;
+        // Y por sitio, solo entre buses: el mismo poste viene con un código
+        // distinto en cada lista, de modo que la clave no coincide nunca. Entre
+        // tren, metro y tram no se hace, que dos cosas distintas a 40 m son
+        // dos cosas distintas.
+        const tipo = String(k || '').split(':')[0];
+        if (ES_BUS[tipo] && lat != null && lon != null && celdasPuestas.size) {
+            const a = Math.round(lat * 4000), b = Math.round(lon * 3000);
+            for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++)
+                if (celdasPuestas.has((a + i) + '_' + (b + j))) return true;
+        }
+        return false;
+    }
+
+    // El tamaño que toca al zoom de ahora: app.js dibuja con la misma señal
+    // y tiene que crecer con las demás.
+    const grandor = () => { const m = elMapa(); return talla(m ? m.getZoom() : 15); };
+
+    window.Paradas = { pinta, refresca: luego, aplicaLineas, pintada, icono, grandor,
+                       get cuantas() { return puestas.size; } };
 
     const espera = setInterval(() => {
         if (elMapa() && window.L) { clearInterval(espera); enciende(); }
