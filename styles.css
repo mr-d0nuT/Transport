@@ -1490,9 +1490,15 @@ body.buscando .map-fab.lupa { display: none; }
 .bottom-sheet.vacia {
     background: none !important; box-shadow: none !important;
     animation: none !important; pointer-events: none;
+    /* Se esconde el panel entero, NO sus hijos uno a uno. Con display:none en
+       los hijos nadie podía medirlos, y para saber si había algo que enseñar
+       había que fiarse del style inline: un bloque con contenido pero oculto
+       por una regla CSS contaba como visible y dejaba el panel abierto y
+       vacío, apartando la columna de botones del mapa. Con visibility los
+       hijos conservan su tamaño real y se pueden medir. */
+    visibility: hidden;
 }
-.bottom-sheet.vacia .sheet-content > * { display: none !important; }
-body.buscando .bottom-sheet.vacia .sheet-content > .search-bar { display: flex !important; pointer-events: auto; }
+body.buscando .bottom-sheet.vacia .sheet-content > .search-bar { visibility: visible; pointer-events: auto; }
 .bottom-sheet.vacia .sheet-content,
 body.buscando .bottom-sheet:not(:has(.stop-section.on)):not(:has(#journeySection[style*="block"])) .sheet-content {
     overflow: visible;
@@ -2115,3 +2121,60 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
     /* Es un aviso, no un obstáculo: el mapa se sigue arrastrando por debajo. */
     pointer-events: none;
 }
+
+/* Confirmar la dirección antes de fijarla: el nombre puede ser largo y el
+   panel estrecho, así que la fila se parte en dos líneas en vez de apretujar
+   el texto contra los botones. El de guardar es el verde, que es el que se
+   busca con el pulgar. */
+.home-row-set.confirmando { flex-wrap: wrap; }
+.home-row-set.confirmando > span { flex: 1 0 100%; color: var(--text); font-weight: 700; }
+.home-row-set button.guardar-casa {
+    margin-left: auto; background: var(--green, #0a8f4e); color: #fff;
+    padding: 8px 14px; border-radius: 9px;
+}
+/* Mientras el geocoder piensa: una lista vacía parece una app rota. */
+.dest-sug-esperando {
+    padding: 11px 13px; font-size: .84rem; font-weight: 600;
+    color: var(--text-faint); font-style: italic;
+}
+
+/* ============================================================================
+   LA VENTANA DE LA CASA
+   ----------------------------------------------------------------------------
+   Volver a casa y cambiar la dirección eran dos trozos del panel de la
+   derecha: al salir, el panel se abría y toda la columna de botones del mapa
+   se apartaba. Ahora son una ventana centrada, con su velo, su ✕ y el mapa
+   quieto detrás.
+   ========================================================================== */
+.casa-dialog {
+    position: fixed; inset: 0; z-index: 2100;
+    display: flex; align-items: center; justify-content: center;
+    padding: 18px;
+    background: rgba(0, 0, 0, .42);
+    -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px);
+}
+.casa-dialog-caja {
+    position: relative;
+    width: 100%; max-width: 420px; max-height: 82vh; overflow-y: auto;
+    background: var(--card); color: var(--text);
+    border: 1px solid var(--border); border-radius: 20px;
+    padding: 16px 16px 18px;
+    box-shadow: 0 18px 54px rgba(0, 0, 0, .42);
+    animation: casaEntra .22s cubic-bezier(.2, .8, .3, 1) both;
+}
+@keyframes casaEntra { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .casa-dialog-caja { animation: none; } }
+.casa-dialog-x {
+    position: absolute; top: 8px; right: 8px; z-index: 2;
+    width: 34px; height: 34px; border-radius: 10px;
+    background: none; border: none; color: var(--text-soft);
+    font-size: 1rem; font-weight: 800; cursor: pointer; opacity: .8;
+}
+.casa-dialog-x:hover { opacity: 1; background: var(--bg-deep); }
+/* La ✕ ocupa su esquina: lo de dentro empieza por debajo. */
+.casa-dialog-cuerpo { padding-top: 26px; }
+/* Dentro de la ventana no hay panel que esconda el buscador ni la fila. */
+.casa-dialog-cuerpo > .search-bar { display: flex !important; }
+.casa-dialog-cuerpo .home-btn { display: none; }   /* ya estás en la casa */
+/* Aquí hay sitio de sobra: la tarjeta no necesita margen de panel. */
+.casa-dialog-cuerpo > .home-card { margin: 12px 0 0; }

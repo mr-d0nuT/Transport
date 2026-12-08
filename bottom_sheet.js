@@ -27,11 +27,18 @@
 
     // --- ¿hay algo visible en el panel? (mirando estilo/clases propios, ya que
     //     bajo .vacia el CSS fuerza display:none !important en los hijos) ---
+    // Lo único que cuenta es lo que ocupa sitio de verdad. Preguntar por el
+    // style inline mentía en los dos sentidos: un bloque vacío con
+    // display:block contaba, y uno escondido por una regla CSS también.
     function visiblePorEstilo(el) {
         if (!el) return false;
-        // Arrancan con style="display:none" inline en index.html
-        return el.style.display !== 'none'
-            && (!!el.textContent.trim() || !!el.children.length);
+        // Dos condiciones, y hacen falta las dos. Con contenido pero escondido
+        // por una regla CSS, el panel se abría vacío. Y vacío pero con
+        // display:block, su relleno basta para ocupar alto: también abría el
+        // panel, que es lo que salía de barra blanca al arrancar la app y
+        // empujaba la columna de botones del mapa.
+        if (!el.textContent.trim() && !el.children.length) return false;
+        return el.getBoundingClientRect().height > 0;
     }
 
     function hayAlgo() {
@@ -42,14 +49,24 @@
         // Al abrir la lupa, si hay favoritas guardadas o el selector de casa,
         // el panel las envuelve debajo del buscador
         if (document.body.classList.contains('buscando')) {
-            if (visiblePorEstilo(document.getElementById('favSection'))) return true;
-            if (visiblePorEstilo(document.getElementById('homeRow'))) return true;
+            const dentro = id => {
+                const el = document.getElementById(id);
+                return !!el && cuerpo && cuerpo.contains(el) && visiblePorEstilo(el);
+            };
+            if (dentro('favSection')) return true;
+            if (dentro('homeRow')) return true;
         }
         // #errorBox y #loading ya no cuentan: flotan centrados en la pantalla,
         // fuera del panel, así que no son motivo para abrirlo ni para apartar
         // los botones del mapa.
         const ids = ['homeRow', 'misAvisos', 'commuteCard', 'journeySection', 'homeCard'];
-        return ids.some(id => visiblePorEstilo(document.getElementById(id)));
+        // Solo cuenta lo que sigue DENTRO del panel: la casa se muda a su
+        // ventana centrada, y desde allí no debe abrir el panel ni apartar
+        // los botones del mapa.
+        return ids.some(id => {
+            const el = document.getElementById(id);
+            return !!el && cuerpo && cuerpo.contains(el) && visiblePorEstilo(el);
+        });
     }
 
     let repaso = null;
