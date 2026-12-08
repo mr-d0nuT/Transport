@@ -948,6 +948,35 @@
         .trip-stops { font-size: .85rem; font-weight: 700; color: var(--text-soft); margin-top: 4px; min-height: 18px; }
         .trip-stops b { color: var(--text); }
         .trip-stops.timbre { color: var(--primary); font-weight: 900; }
+        /* La hora de llegada es el número que de verdad se mira: lleva al lado
+           lo que se ha ido respecto a lo que prometía el plan al salir. */
+        .trip-stats { flex-wrap: wrap; gap: 14px 22px; }
+        .trip-stat-eta b { color: var(--text); }
+        .trip-drift {
+            font-size: .72rem; font-weight: 900; font-style: normal; vertical-align: 3px;
+            color: var(--amber);
+        }
+        .trip-drift.ok { color: var(--green); }
+        /* El cartel del vigilante: aparece solo cuando hay una forma de llegar
+           antes, y se va con la ✕ sin dar la lata otra vez. */
+        .trip-mejora {
+            display: none; margin-top: 9px; padding: 9px 10px 9px 12px; border-radius: 12px;
+            background: color-mix(in srgb, var(--green) 16%, var(--card));
+            border: 1px solid color-mix(in srgb, var(--green) 38%, transparent);
+            align-items: center; gap: 8px; animation: mejoraEntra .28s ease;
+        }
+        .trip-mejora.on { display: flex; }
+        .trip-mejora .tm-txt { flex: 1; min-width: 0; font-size: .84rem; font-weight: 700; color: var(--text); }
+        .trip-mejora .tm-ver {
+            flex: 0 0 auto; padding: 7px 14px; border: none; border-radius: 9px;
+            background: var(--green); color: #fff; font-weight: 800; cursor: pointer;
+        }
+        .trip-mejora .tm-no {
+            flex: 0 0 auto; width: 28px; height: 28px; border: none; border-radius: 8px;
+            background: transparent; color: var(--text-faint); font-weight: 800; cursor: pointer;
+        }
+        @keyframes mejoraEntra { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+        @media (prefers-reduced-motion: reduce) { .trip-mejora { animation: none; } }
         .trip-alert {
             display: none; margin-top: 10px; padding: 11px 13px; border-radius: 12px;
             background: color-mix(in srgb, var(--amber) 15%, var(--card));
