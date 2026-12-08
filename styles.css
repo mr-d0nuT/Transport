@@ -1178,7 +1178,7 @@
 
 @media (min-width: 700px) {
     .bottom-sheet {
-        top: 80px; bottom: 20px; right: 20px; left: auto;
+        top: 80px; bottom: auto; max-height: calc(100vh - 100px); right: 20px; left: auto;
         width: 420px;
         height: auto !important;
         transform: none !important;
@@ -1235,7 +1235,11 @@
    se la quiere ver. Nunca más estrecha de 230 px, que por debajo de eso no
    caben ni los nombres de las paradas. */
 .bottom-sheet[data-lado="dreta"] {
-    top: calc(56px + 8px); bottom: 8px; right: 0; left: auto;
+    /* Tan alto como lo que tenga que enseñar, y no más: sin parada abierta
+       es solo el buscador y el mapa se queda con la pantalla entera para que
+       te muevas y elijas tú. */
+    top: calc(56px + 8px); bottom: auto; max-height: calc(100vh - 80px);
+    right: 0; left: auto;
     width: clamp(230px, 62%, 420px);
     height: auto !important;
     transform: none !important;

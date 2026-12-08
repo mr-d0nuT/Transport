@@ -49,6 +49,9 @@
     // El bus arranca apagado: son 116 líneas de TMB y a pie de calle tapan
     // el resto de la red. Quien las quiera, un toque y están (y se recuerda).
     const APAGADOS = { bus: 1, amb: 1, altres: 1 };
+    // Quién funciona como interruptor de un toque (sin desplegable) y quién
+    // abre su lista de líneas.
+    const INTERRUPTOR = { tram: 1, amb: 1, altres: 1 };
     const estado = {};
     MODOS.forEach(m => { estado[m.id] = !APAGADOS[m.id]; });
     // Lo guardado con el botón «tren» de antes vale para los dos que salieron
@@ -245,25 +248,32 @@
             b.title = m.nombre;
             b.setAttribute('aria-label', m.nombre);
             b.setAttribute('aria-pressed', String(on(m.id)));
-            // Un toque enciende o apaga, y ya está: antes saltaba un panel
-            // emergente que en la mayoría de capas no tenía ni líneas que
-            // enseñar. El panel sigue ahí para quien quiera apagar una línea
-            // suelta, pero hay que mantener el dedo (o botón derecho).
+            // Dos clases de botón:
+            //   · El tram y los buses que NO son de TMB (AMB y el resto de
+            //     Catalunya) son interruptores: un toque los enciende, otro
+            //     los apaga. Su desplegable no servía de gran cosa y estorbaba.
+            //   · Rodalies, FGC, metro y el bus de TMB siguen abriendo su
+            //     lista para encender y apagar línea a línea, todas o ninguna.
+            // En los interruptores el desplegable sigue a mano manteniendo el
+            // dedo (o con el botón derecho), por si alguien quiere afinar.
             let largo = null, fueLargo = false;
             const suelta = () => { clearTimeout(largo); largo = null; };
-            b.addEventListener('pointerdown', () => {
-                fueLargo = false;
-                suelta();
-                if (!lineasDe(m.id).length && m.id !== 'bus') return;
-                largo = setTimeout(() => { fueLargo = true; abre(m.id, b); }, 550);
-            });
-            ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, suelta));
-            b.addEventListener('contextmenu', e => { e.preventDefault(); abre(m.id, b); });
+            if (INTERRUPTOR[m.id]) {
+                b.addEventListener('pointerdown', () => {
+                    fueLargo = false;
+                    suelta();
+                    if (!lineasDe(m.id).length) return;
+                    largo = setTimeout(() => { fueLargo = true; abre(m.id, b); }, 550);
+                });
+                ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, suelta));
+                b.addEventListener('contextmenu', e => { e.preventDefault(); abre(m.id, b); });
+            }
             b.addEventListener('click', e => {
                 e.preventDefault(); e.stopPropagation();
                 suelta();
                 if (fueLargo) { fueLargo = false; return; }
                 if (abierto === m.id) { cierra(); return; }
+                if (!INTERRUPTOR[m.id]) { abre(m.id, b); return; }
                 cierra();
                 estado[m.id] = !on(m.id);
                 // Al encender se ven TODAS: si quedara un filtro de líneas de
