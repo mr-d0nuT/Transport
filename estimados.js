@@ -123,13 +123,116 @@
         return Math.min(tope, u0 + (ms / 60000) / tramo);
     }
 
-    function puntoDe(PARADA, r, u) {
+    // --- ir por la vía, no por el aire -------------------------------------
+    // Interpolar en línea recta entre dos paradas mete al metro por dentro de
+    // las manzanas: entre Catalunya y Liceu el túnel hace una curva que la
+    // recta se salta por cien metros. Lo que hay que hacer es andar por el
+    // trazado que está dibujado: se proyectan las dos paradas sobre la
+    // polilínea de la línea y se avanza por ella la fracción que toque.
+    const TRAZO = new Map();          // línea → trozos de trazado medidos
+    let trazoSello = -1;
+
+    const mts = (a, b) => {
+        const cos = Math.cos(a.lat * Math.PI / 180);
+        return Math.hypot((b.lat - a.lat), (b.lng - a.lng) * cos) * 111320;
+    };
+
+    function trazosDe(linea) {
+        const red = window.Red && window.Red.capa;
+        if (!red || !red.getLayers) return null;
+        const n = red.getLayers().length;
+        if (n !== trazoSello) { TRAZO.clear(); trazoSello = n; }
+        if (TRAZO.has(linea)) return TRAZO.get(linea);
+        const trozos = [];
+        red.eachLayer(l => {
+            if (l._nombre !== linea || !l.getLatLngs) return;
+            const pts = l.getLatLngs();
+            if (!Array.isArray(pts) || pts.length < 2 || typeof pts[0].lat !== 'number') return;
+            // Cada tramo está dibujado dos veces (el filo negro y el color):
+            // con una copia basta.
+            if (trozos.some(t => t.pts.length === pts.length
+                && t.pts[0].lat === pts[0].lat && t.pts[0].lng === pts[0].lng)) return;
+            const acum = [0];
+            for (let i = 1; i < pts.length; i++) acum.push(acum[i - 1] + mts(pts[i - 1], pts[i]));
+            trozos.push({ pts, acum, largo: acum[acum.length - 1] });
+        });
+        TRAZO.set(linea, trozos.length ? trozos : null);
+        return TRAZO.get(linea);
+    }
+
+    // A cuántos metros del principio del trazado cae un punto, y a qué
+    // distancia se queda de él.
+    function proyecta(tr, lat, lon) {
+        const cos = Math.cos(lat * Math.PI / 180);
+        let mejorD = Infinity, mejorS = 0;
+        for (let i = 1; i < tr.pts.length; i++) {
+            const a = tr.pts[i - 1], b = tr.pts[i];
+            const ax = a.lng * cos, ay = a.lat, bx = b.lng * cos, by = b.lat;
+            const px = lon * cos, py = lat;
+            const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
+            let t = L ? ((px - ax) * dx + (py - ay) * dy) / L : 0;
+            t = Math.max(0, Math.min(1, t));
+            const d = Math.hypot(px - (ax + t * dx), py - (ay + t * dy)) * 111320;
+            if (d < mejorD) { mejorD = d; mejorS = tr.acum[i - 1] + t * (tr.acum[i] - tr.acum[i - 1]); }
+        }
+        return { s: mejorS, d: mejorD };
+    }
+
+    function enMetro(tr, s) {
+        const A = tr.acum;
+        if (!(s > 0)) return [tr.pts[0].lat, tr.pts[0].lng];
+        if (s >= tr.largo) { const q = tr.pts[tr.pts.length - 1]; return [q.lat, q.lng]; }
+        let i = 1;
+        while (i < A.length - 1 && A[i] < s) i++;
+        const a = tr.pts[i - 1], b = tr.pts[i];
+        const t = (s - A[i - 1]) / Math.max(1e-6, A[i] - A[i - 1]);
+        return [a.lat + (b.lat - a.lat) * t, a.lng + (b.lng - a.lng) * t];
+    }
+
+    function porLaVia(linea, a, b, f) {
+        const trozos = trazosDe(linea);
+        if (!trozos) return null;
+        const recto = mts({ lat: a[1], lng: a[2] }, { lat: b[1], lng: b[2] });
+        let mejor = null;
+        for (const tr of trozos) {
+            const pa = proyecta(tr, a[1], a[2]);
+            const pb = proyecta(tr, b[1], b[2]);
+            // Las dos paradas tienen que caer encima de este trozo, y el
+            // camino entre ellas parecerse a la distancia que hay: si no, es
+            // que se ha proyectado sobre la otra punta de la línea.
+            if (pa.d > 170 || pb.d > 170) continue;
+            const tramo = Math.abs(pb.s - pa.s);
+            if (tramo < recto * 0.6 || tramo > recto * 2.4 + 200) continue;
+            const nota = pa.d + pb.d;
+            if (!mejor || nota < mejor.nota) mejor = { tr, pa, pb, nota };
+        }
+        if (!mejor) return null;
+        return enMetro(mejor.tr, mejor.pa.s + (mejor.pb.s - mejor.pa.s) * f);
+    }
+
+    function puntoDe(PARADA, r, u, linea) {
         const j = Math.max(0, Math.min(r.stops.length - 2, Math.floor(u)));
         const f = Math.max(0, Math.min(1, u - j));
         const a = PARADA.get(r.stops[j]), b = PARADA.get(r.stops[j + 1]);
         if (!a) return null;
         if (!b) return [a[1], a[2]];
-        return [a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+        const via = porLaVia(linea, a, b, f);
+        if (via) return via;
+        const recto = [a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+        // Último recurso: si sabemos por dónde va la línea, el vehículo va por
+        // ahí aunque las cuentas no cuadren. Un metro nunca va por dentro de
+        // una manzana; que esté en el sitio equivocado de su vía ya es otra
+        // cosa, pero al menos está en su vía.
+        const trozos = trazosDe(linea);
+        if (trozos) {
+            let mejor = null;
+            for (const tr of trozos) {
+                const pr = proyecta(tr, recto[0], recto[1]);
+                if (!mejor || pr.d < mejor.d) mejor = { tr, s: pr.s };
+            }
+            if (mejor) return enMetro(mejor.tr, mejor.s);
+        }
+        return recto;
     }
 
     // --- pegar el punto al trazado -----------------------------------------
@@ -186,18 +289,29 @@
     function icono(v) {
         const c = colorDe(v);
         const dibujo = (DIBUJO()[v.modo] || '');
+        const reloj = min => min < 1 ? Math.max(0, Math.round(min * 60)) + ' s' : Math.round(min) + ' min';
+        // Abajo: a dónde va y cuánto le falta para la siguiente parada. Si
+        // está parado en ella, las barritas de pausa en vez del tiempo.
+        const cola = v.parado
+            ? '<i class="veh-stop" title="parado en la parada"></i>'
+            : `<span class="veh-t">${reloj(v.faltanSig)}</span>`;
+        const dest = corta(v.destino || '');
         return L.divIcon({
             className: 'veh-icon',
-            html: `<div class="veh veh-est${v.parado ? ' veh-parado' : ''}" style="--c:${c}">
-                     <svg class="veh-ico" viewBox="0 0 20 20" aria-hidden="true">${dibujo}</svg>
-                     <span class="veh-l">${esc(v.linea)}</span>
-                     ${v.destino ? `<span class="veh-d">${esc(corta(v.destino))}</span>` : ''}
-                     ${v.parado ? '<i class="veh-stop" title="parado en la parada"></i>' : ''}
-                     <i class="veh-aprox" title="posición calculada">≈</i>
+            html: `<div class="veh veh-est${v.parado ? ' veh-parado' : ''}" style="--c:${c};--ct:${tinta(c)}">
+                     <span class="veh-r1">
+                       <svg class="veh-ico" viewBox="0 0 20 20" aria-hidden="true">${dibujo}</svg>
+                       <b class="veh-l">${esc(v.linea)}</b>
+                       <i class="veh-aprox" title="posición calculada">≈</i>
+                     </span>
+                     <span class="veh-r2">
+                       ${dest ? `<span class="veh-d">${esc(dest)}</span>` : ''}${cola}
+                     </span>
                    </div>`,
             iconSize: [0, 0], iconAnchor: [0, 0]
         });
     }
+
 
     // Texto legible encima del color de la línea (hay líneas amarillas)
     function tinta(c) {
@@ -487,7 +601,7 @@
                 }
                 v.u = u;
 
-                const pos = puntoDe(tabla.par, r, u);
+                const pos = puntoDe(tabla.par, r, u, v.linea);
                 if (!pos) return;
                 v.pos = pegaAlTrazado(pos, v.linea);
                 v.faltan = v.seg / 60;

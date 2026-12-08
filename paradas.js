@@ -153,7 +153,7 @@
                 ? `<i class="pd-barra">${cols.map(c => `<b style="background:${c}"></b>`).join('')}</i>` : '';
             return L.divIcon({
                 className: 'pd-wrap',
-                html: `<div class="pd pd-boca" style="--c:${principal}">`
+                html: `<div class="pd pd-boca${grande >= 2 ? ' pd-boca-xl' : ''}" style="--c:${principal}">`
                     + '<svg viewBox="0 0 16 16" class="pd-svg">'
                     + '<path d="M2.6 3.8H6v2.7h3.2v2.7h3.8v2.3H2.6z" fill="#fff"/></svg>'
                     + barras
@@ -172,7 +172,7 @@
                 : '<rect x="2.5" y="2" width="11" height="9" rx="2"/><rect x="4.5" y="4" width="7" height="3" rx="1" fill="#fff" opacity=".85"/><circle cx="5" cy="12.5" r="1.5"/><circle cx="11" cy="12.5" r="1.5"/>'}</svg>`;
         return L.divIcon({
             className: 'pd-wrap',
-            html: `<div class="pd pd-${FORMA[s.type]} ${grande ? 'pd-xl' : ''}" style="--c:${principal}">${glifo}${barra}</div>`,
+            html: `<div class="pd pd-${FORMA[s.type]}${grande >= 1 ? ' pd-xl' : ''}${grande >= 2 ? ' pd-xxl' : ''}" style="--c:${principal}">${glifo}${barra}</div>`,
             iconSize: [0, 0], iconAnchor: [0, 0]
         });
     }
@@ -241,13 +241,18 @@
 
     const clave = s => `${s.type}:${s.code || s.id || s.out || s.name}${s.boca ? '#' + s.boca : ''}`;
 
-    const ZOOM_XL = 16;      // a partir de aquí el icono crece
-    const ZOOM_NOMBRE = 17;  // y aquí ya cabe el nombre al lado
+    const ZOOM_XL = 15;      // a partir de aquí el icono crece
+    const ZOOM_XXL = 17;     // y aquí crece otra vez: ya se toca con el dedo
+    const ZOOM_NOMBRE = 17;  // aquí ya cabe el nombre al lado
     const ZOOM_BOCA = 17;    // y aquí la estación se abre en sus bocas
+
+    // Cuánto crece el icono según lo cerca que esté el mapa.
+    const talla = z => (z >= ZOOM_XXL ? 2 : z >= ZOOM_XL ? 1 : 0);
+    const ALTO_ICONO = [15, 22, 30];
 
     // El icono ya no está centrado en el punto: cuelga de un palito de 9 px,
     // así que la etiqueta tiene que subir el alto del icono más el palito.
-    const alto = (mk, grande) => -(9 + (grande && !mk._boca ? 21 : 15) + 4);
+    const alto = (mk, grande) => -(9 + (mk._boca ? (grande >= 2 ? 20 : 15) : (ALTO_ICONO[grande || 0] || 15)) + 4);
 
     function punto(s, grande) {
         const mk = L.marker([s.lat, s.lon], {
@@ -356,14 +361,14 @@
             if (quiero.size > TOPE) break;
         }
 
-        const grande = z >= ZOOM_XL;
+        const grande = talla(z);
         // Fuera los que se han ido de pantalla
         puestas.forEach((mk, k) => { if (!quiero.has(k)) { capa.removeLayer(mk); puestas.delete(k); } });
         // Y dentro los nuevos
         quiero.forEach((s, k) => {
             const ya = puestas.get(k);
             if (!ya) { const mk = punto(s, grande); mk.addTo(capa); puestas.set(k, mk); return; }
-            if (!!ya._grande !== grande) {
+            if ((ya._grande || 0) !== grande) {
                 ya.setIcon(icono(s, grande));
                 ya._grande = grande;
                 // al crecer el icono, el nombre tiene que subir con él

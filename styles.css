@@ -1183,31 +1183,56 @@
    línea; el aro que late marca que el dato acaba de llegar del operador.
    ========================================================================== */
 .veh-icon { background: none !important; border: none !important; }
+/* El vehículo es un globo con punta. La punta señala el punto exacto por
+   donde va y el globo queda encima, sin taparlo. Arriba, el símbolo del tipo
+   de transporte y la línea; abajo, a dónde va y cuánto le falta. */
 .veh {
-    position: absolute; transform: translate(-50%, -50%);
-    display: flex; align-items: center; gap: 3px;
-    padding: 2px 7px 2px 6px; border-radius: 11px;
-    background: var(--c); color: #fff;
-    font: 800 11px/1.35 system-ui, sans-serif; letter-spacing: .02em;
+    position: absolute; left: 0; top: 0;
+    transform: translate(-50%, calc(-100% - 11px));
+    display: flex; flex-direction: column;
+    padding: 3px 7px 4px; border-radius: 10px;
+    background: var(--c); color: var(--ct, #fff);
+    font: 800 11px/1.22 system-ui, -apple-system, sans-serif; letter-spacing: .01em;
     white-space: nowrap;
     border: 1.5px solid rgba(255,255,255,.9);
-    box-shadow: 0 2px 7px rgba(0,0,0,.45);
+    box-shadow: 0 3px 10px rgba(0,0,0,.5);
     transition: opacity .25s ease, filter .25s ease;
 }
-.veh-ico { width: 13px; height: 13px; flex: none; fill: #fff; opacity: .96; }
-.veh-l { text-shadow: 0 1px 1px rgba(0,0,0,.35); }
+/* La punta del globo, que acaba justo en el punto */
+.veh::after {
+    content: ''; position: absolute; left: 50%; bottom: -10px; width: 0; height: 0;
+    border-left: 6px solid transparent; border-right: 6px solid transparent;
+    border-top: 11px solid var(--c);
+    transform: translateX(-50%);
+    filter: drop-shadow(0 2px 2px rgba(0,0,0,.3));
+}
+/* Y el punto, que es lo que de verdad dice por dónde va */
+.veh::before {
+    content: ''; position: absolute; left: 50%; bottom: -14px; z-index: 1;
+    width: 5px; height: 5px; border-radius: 50%;
+    background: #fff; box-shadow: 0 0 0 1.6px var(--c);
+    transform: translateX(-50%);
+}
+.veh-r1 { display: flex; align-items: center; gap: 4px; }
+.veh-r2 {
+    display: flex; align-items: center; gap: 7px;
+    margin-top: 2px; padding-top: 2px;
+    border-top: 1px solid rgba(255, 255, 255, .3);
+    font-size: 10px; font-weight: 700;
+}
+.veh-ico { width: 13px; height: 13px; flex: none; fill: currentColor; opacity: .96; }
+.veh-l { font-weight: 900; text-shadow: 0 1px 1px rgba(0,0,0,.3); }
 /* La denominación: a dónde va ese vehículo. Separada del número por una raya
    fina, para que se lean como dos cosas distintas. */
-.veh-d {
-    font-weight: 600; font-size: 10px; opacity: .92; max-width: 132px;
-    overflow: hidden; text-overflow: ellipsis;
-    padding-left: 4px; margin-left: 1px;
-    border-left: 1px solid rgba(255,255,255,.4);
+.veh-d { max-width: 126px; overflow: hidden; text-overflow: ellipsis; opacity: .96; }
+/* El tiempo, en su cajita, para que se lea de un vistazo sin confundirlo
+   con el nombre que tiene al lado. */
+.veh-t {
+    margin-left: auto; flex: none; font-weight: 900;
+    background: rgba(0, 0, 0, .26); border-radius: 6px; padding: 0 4px;
+    font-variant-numeric: tabular-nums;
 }
-.veh-r {
-    background: rgba(0,0,0,.32); border-radius: 7px;
-    padding: 0 4px; font-size: 10px; font-weight: 900;
-}
+.veh-mal { background: rgba(0, 0, 0, .45); }
 .veh-pulse {
     position: absolute; inset: -4px; border-radius: 14px;
     border: 2px solid var(--c); opacity: .55;
@@ -1252,11 +1277,12 @@
 
 /* Alejados, los vehículos se encogen y se quedan con el dibujo y el número:
    a ese zoom los destinos se pisan unos a otros y no se lee ninguno. */
-.veh-lejos .veh { padding: 1px 5px 1px 4px; font-size: 10px; border-width: 1px; }
+.veh-lejos .veh { padding: 2px 5px 3px; font-size: 10px; border-width: 1px; }
 .veh-lejos .veh-ico { width: 11px; height: 11px; }
-.veh-lejos .veh-d { display: none; }
-.veh-lejos .veh-r { display: none; }
+.veh-lejos .veh-r2 { display: none; }
 .veh-lejos .veh-pulse { display: none; }
+.veh-lejos .veh::after { border-top-width: 9px; border-left-width: 5px; border-right-width: 5px; bottom: -8px; }
+.veh-lejos .veh::before { bottom: -11.5px; width: 4px; height: 4px; }
 
 /* La red dibujada (network.js): el color lo pone cada línea */
 .red-linea { transition: stroke-opacity .2s ease; }
@@ -1324,12 +1350,18 @@
 .pd-cuad { border-radius: 4px; }
 .pd-red  { border-radius: 50%; }
 .pd-past { border-radius: 5px; width: 13px; height: 13px; }
-.pd-xl { width: 21px; height: 21px; }
-.pd-past.pd-xl { width: 19px; height: 19px; }
+.pd-xl { width: 22px; height: 22px; }
+.pd-past.pd-xl { width: 20px; height: 20px; }
+/* Y de cerca, más grandes todavía: a ese zoom se tocan con el dedo */
+.pd-xxl { width: 30px; height: 30px; border-width: 2px; border-radius: 9px; }
+.pd-past.pd-xxl { width: 27px; height: 27px; }
+.pd-redondo.pd-xxl, .pd-circ.pd-xxl { border-radius: 50%; }
 .pd-g { font: 900 9px/1 system-ui, sans-serif; letter-spacing: -.03em; }
 .pd-xl .pd-g { font-size: 12px; }
+.pd-xxl .pd-g { font-size: 16px; }
 .pd-svg { width: 10px; height: 10px; fill: #fff; }
 .pd-xl .pd-svg { width: 14px; height: 14px; }
+.pd-xxl .pd-svg { width: 19px; height: 19px; }
 .pd:hover { filter: brightness(1.25); }
 /* El palito y su base en el punto exacto */
 .pd::after {
@@ -1346,6 +1378,8 @@
 }
 .pd-xl::after { height: 10px; }
 .pd-xl::before { top: calc(100% + 9px); }
+.pd-xxl::after { height: 12px; width: 2.5px; }
+.pd-xxl::before { top: calc(100% + 11px); width: 6px; height: 6px; }
 
 /* La barrita de colores de las líneas que paran ahí */
 .pd-barra {
@@ -1354,6 +1388,7 @@
     border-top: .5px solid rgba(255,255,255,.55);
 }
 .pd-xl .pd-barra { height: 4px; }
+.pd-xxl .pd-barra { height: 5px; }
 .pd-barra b { flex: 1; }
 
 /* El nombre: al pasar por encima, y fijo a partir del zoom de calle */
@@ -1375,6 +1410,12 @@
     border-width: 1.4px; box-shadow: 0 1px 3px rgba(0,0,0,.45);
 }
 .pd-boca .pd-svg { width: 11px; height: 11px; }
+/* Muy de cerca, la boca también crece: es lo único que queda del metro a ese
+   zoom y hay que poder tocarla. */
+.pd-boca-xl { width: 20px; height: 20px; border-radius: 5px; }
+.pd-boca-xl .pd-svg { width: 15px; height: 15px; }
+.pd-boca-xl .pd-barra { height: 4px; }
+.pd-boca-xl .pd-asc { width: 7px; height: 7px; }
 .pd-asc {
     position: absolute; top: -3px; right: -3px;
     width: 6px; height: 6px; border-radius: 50%;
@@ -1406,10 +1447,12 @@
    señal de pausa. Se ve de un vistazo cuál está en marcha y cuál no. */
 .veh-stop {
     width: 7px; height: 9px; flex: none; border-radius: 1.5px;
-    background: repeating-linear-gradient(90deg, #fff 0 2.5px, transparent 2.5px 4.5px);
+    margin-left: auto;
+    background: repeating-linear-gradient(90deg, currentColor 0 2.5px, transparent 2.5px 4.5px);
     opacity: .95;
 }
 .veh-parado { animation: vehParado 2.2s ease-in-out infinite; }
 @keyframes vehParado { 0%, 100% { filter: none; } 50% { filter: brightness(1.22); } }
 .veh-lejos .veh-stop { display: none; }
+.veh-lejos .veh-l { text-shadow: none; }
 @media (prefers-reduced-motion: reduce) { .veh-parado { animation: none; } }

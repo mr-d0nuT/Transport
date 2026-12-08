@@ -87,22 +87,30 @@
 
     function icono(v) {
         const c = colorDe(v.linea, v.red);
-        const tarde = v.retraso >= 5;
         const tipo = TIPO_RED[v.red] || 'tren';
         const dest = denominacion(v);
+        // Abajo, a dónde va y el retraso. Si está parado en la estación, las
+        // barritas de pausa en vez del retraso.
+        const cola = v.parado
+            ? '<i class="veh-stop" title="parado en la estación"></i>'
+            : (v.retraso > 0 ? `<span class="veh-t veh-mal">+${v.retraso}</span>` : '');
+        const abajo = (dest || cola)
+            ? `<span class="veh-r2">${dest ? `<span class="veh-d">${esc(dest)}</span>` : ''}${cola}</span>`
+            : '';
         return L.divIcon({
             className: 'veh-icon',
-            html: `<div class="veh${v.parado ? ' veh-parado' : ''}" style="--c:${c}">
-                     <svg class="veh-ico" viewBox="0 0 20 20" aria-hidden="true">${DIBUJO[tipo]}</svg>
-                     ${v.parado ? '<i class="veh-stop" title="parado en la estación"></i>' : ''}
-                     <span class="veh-l">${esc(v.linea)}</span>
-                     ${dest ? `<span class="veh-d">${esc(dest)}</span>` : ''}
-                     ${tarde ? `<span class="veh-r">+${v.retraso}</span>` : ''}
+            html: `<div class="veh${v.parado ? ' veh-parado' : ''}" style="--c:${c};--ct:${tinta(c)}">
+                     <span class="veh-r1">
+                       <svg class="veh-ico" viewBox="0 0 20 20" aria-hidden="true">${DIBUJO[tipo]}</svg>
+                       <b class="veh-l">${esc(v.linea)}</b>
+                     </span>
+                     ${abajo}
                      <i class="veh-pulse"></i>
                    </div>`,
             iconSize: [0, 0], iconAnchor: [0, 0]
         });
     }
+
 
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
         ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
