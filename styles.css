@@ -1667,6 +1667,15 @@ body:has(.bottom-sheet[data-lado="dreta"]) .leaflet-control-container .leaflet-r
     border-radius: 50%; background: var(--c);
     box-shadow: 0 0 0 1.4px rgba(255,255,255,.85), 0 1px 3px rgba(0,0,0,.5);
 }
+/* Estación de varias líneas: el rombo, el poste y su punto van del color que
+   mande la animación (ver cicloDe en paradas.js), así que los tres cambian a
+   la vez y la señal no se descoloca. */
+.pd-ciclo::after, .pd-ciclo::before { background: currentColor; }
+.pd-ciclo .pd-mt path { fill: currentColor; }
+/* A quien le molesta el movimiento, el color de la primera línea y quieto */
+@media (prefers-reduced-motion: reduce) {
+    .pd-ciclo { animation: none !important; }
+}
 .pd-xl::after { height: 10px; }
 .pd-xl::before { top: calc(100% + 9px); }
 .pd-xxl::after { height: 12px; width: 2.5px; }

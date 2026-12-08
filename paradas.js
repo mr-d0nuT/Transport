@@ -160,6 +160,51 @@
     const TINTA = { bus: '#15181c', hbus: '#15181c', cbus: '#15181c',
                     fgc: '#fff', train: '#fff', tram: '#fff' };
 
+    // --- EL ROMBO DE UNA ESTACIÓN CON VARIAS LÍNEAS -------------------------
+    // En Verdaguer paran la L4 y la L5, y el rombo era amarillo a secas: la
+    // estación parecía de una sola línea. Ahora el color va pasando por el de
+    // todas, con una pausa en cada uno y un fundido entre ellos (del amarillo
+    // de la L4 al azul de la L5 y vuelta). Las barritas de debajo siguen
+    // diciendo exactamente cuáles son; el color dice «aquí hay más de una».
+    // El rombo, el poste y su punto van en currentColor, así que una sola
+    // animación sobre `color` los mueve a los tres a la vez.
+    const CICLO_SEG = 2.8;        // lo que se está en cada color, con su fundido
+    const ciclos = new Map();
+    let hojaCiclos = null;
+    function cicloDe(cols) {
+        const unicos = [...new Set(cols)];
+        if (unicos.length < 2) return null;
+        const clave = unicos.join('_');
+        if (ciclos.has(clave)) return ciclos.get(clave);
+        const nombre = 'rombo' + clave.replace(/[^0-9a-z]/gi, '');
+        // Mucha pausa en cada color y un fundido corto (~0,6 s): el color de
+        // en medio de un fundido no es el de ninguna línea, y cuanto menos
+        // dure, menos se confunde. Tampoco se cruza por oklch, que llevaría el
+        // amarillo al azul PASANDO POR EL VERDE: en Verdaguer parecería que
+        // ahí para la L3.
+        const n = unicos.length, paso = 100 / n, espera = paso * 0.78;
+        const pasos = [];
+        unicos.forEach((c, i) => {
+            const t0 = i * paso;
+            pasos.push(`${t0.toFixed(2)}%{color:${c}}`);
+            pasos.push(`${(t0 + espera).toFixed(2)}%{color:${c}}`);
+        });
+        pasos.push(`100%{color:${unicos[0]}}`);
+        if (!hojaCiclos) {
+            hojaCiclos = document.createElement('style');
+            document.head.appendChild(hojaCiclos);
+        }
+        hojaCiclos.appendChild(document.createTextNode(
+            `@keyframes ${nombre}{${pasos.join('')}}`));
+        const v = { nombre, dur: (n * CICLO_SEG).toFixed(1) + 's' };
+        ciclos.set(clave, v);
+        return v;
+    }
+    // Lo que se le cuelga al <div class="pd"> para que gire de color
+    const estiloCiclo = (ciclo, principal) => ciclo
+        ? `;color:${principal};animation:${ciclo.nombre} ${ciclo.dur} linear infinite`
+        : '';
+
     // `dentro` es HTML extra que se mete en la señal (la aureola de la parada
     // elegida, el aviso de parada anulada): lo usa app.js, que ya no tiene
     // iconos propios y pinta con estos.
@@ -171,13 +216,14 @@
             // tiene, el ascensor. Más pequeña que la estación a propósito.
             const barras = cols.length > 1
                 ? `<i class="pd-barra">${cols.map(c => `<b style="background:${c}"></b>`).join('')}</i>` : '';
+            const cicloB = cicloDe(cols);
             return L.divIcon({
                 className: 'pd-wrap',
-                html: `<div class="pd pd-romb pd-boca${grande >= 2 ? ' pd-boca-xl' : ''}" style="--c:${principal}">`
+                html: `<div class="pd pd-romb pd-boca${grande >= 2 ? ' pd-boca-xl' : ''}${cicloB ? ' pd-ciclo' : ''}" style="--c:${principal}${estiloCiclo(cicloB, principal)}">`
                     // El mismo rombo con la M de la estación, pero pequeño:
                     // así se lee «metro» de un vistazo y a la vez se ve que
                     // es un acceso y no la estación entera.
-                    + (window.Logos ? window.Logos.metro(principal, 'pd-mt')
+                    + (window.Logos ? window.Logos.metro(cicloB ? 'currentColor' : principal, 'pd-mt')
                         : '<svg viewBox="0 0 16 16" class="pd-svg">'
                           + '<path d="M2.6 3.8H6v2.7h3.2v2.7h3.8v2.3H2.6z" fill="#fff"/></svg>')
                     // …con su M dentro, como la estación: el rombo a secas no
@@ -196,8 +242,9 @@
             : '';
         // El metro no va en un cartel: el icono ES el rombo de TMB, con su
         // punta de abajo justo encima del palito que lo clava en la calle.
+        const ciclo = s.type === 'metro' ? cicloDe(cols) : null;
         const rombo = s.type === 'metro' && window.Logos
-            ? window.Logos.metro(principal, 'pd-mt') : '';
+            ? window.Logos.metro(ciclo ? 'currentColor' : principal, 'pd-mt') : '';
         const g = GLIFO[s.type];
         // La señal de toda la vida: un panel con la marca del operador y el
         // palito de abajo haciendo de poste. El bus enseña el autobús de
@@ -213,7 +260,7 @@
                   + '<circle cx="5.5" cy="13" r="1.4"/><circle cx="10.5" cy="13" r="1.4"/></svg>');
         return L.divIcon({
             className: 'pd-wrap',
-            html: `<div class="pd pd-${FORMA[s.type]}${grande >= 1 ? ' pd-xl' : ''}${grande >= 2 ? ' pd-xxl' : ''}" style="--c:${principal}">${rombo}${glifo}${barra}${dentro || ''}</div>`,
+            html: `<div class="pd pd-${FORMA[s.type]}${grande >= 1 ? ' pd-xl' : ''}${grande >= 2 ? ' pd-xxl' : ''}${ciclo ? ' pd-ciclo' : ''}" style="--c:${principal}${estiloCiclo(ciclo, principal)}">${rombo}${glifo}${barra}${dentro || ''}</div>`,
             iconSize: [0, 0], iconAnchor: [0, 0]
         });
     }
