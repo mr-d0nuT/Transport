@@ -307,7 +307,12 @@
 
     function icono(v) {
         const c = colorDe(v);
-        const dibujo = (DIBUJO()[v.modo] || '');
+        // El dibujo lo decide el mismo criterio que en vehicles.js (y el
+        // nombre de la línea manda: un funicular no es un tren).
+        const tipo = typeof window.VehiculoTipo === 'function'
+            ? window.VehiculoTipo(v.modo === 'amb' ? 'bus' : v.modo, v.linea)
+            : (v.modo === 'amb' ? 'bus' : v.modo);
+        const dibujo = (DIBUJO()[tipo] || '');
         const reloj = min => min < 1 ? Math.max(0, Math.round(min * 60)) + ' s' : Math.round(min) + ' min';
         // Abajo: a dónde va y cuánto le falta para la siguiente parada. Si
         // está parado en ella, las barritas de pausa en vez del tiempo.
@@ -317,14 +322,13 @@
         const dest = corta(v.destino || '');
         return L.divIcon({
             className: 'veh-icon',
-            html: `<div class="veh veh-est${v.parado ? ' veh-parado' : ''}" style="--c:${c};--ct:${tinta(c)}">
-                     <span class="veh-r1">
-                       <svg class="veh-ico" viewBox="0 0 20 20" aria-hidden="true">${dibujo}</svg>
-                       <b class="veh-l">${esc(v.linea)}</b>
-                       <i class="veh-aprox" title="${esc(T('posición calculada'))}">≈</i>
-                     </span>
+            html: `<div class="veh veh-est${v.parado ? ' veh-parado' : ''}" style="--c:${c};--ct:${tinta(c)};--cg:${window.VehiculoSobreBlanco ? window.VehiculoSobreBlanco(c) : c}">
                      <span class="veh-r2">
                        ${dest ? `<span class="veh-d">${esc(dest)}</span>` : ''}${cola}
+                     </span>
+                     <b class="veh-l">${esc(v.linea)}<i class="veh-aprox" title="${esc(T('posición calculada'))}">≈</i></b>
+                     <span class="veh-chapa">
+                       <svg class="veh-ico" viewBox="0 0 20 20" aria-hidden="true">${dibujo}</svg>
                      </span>
                    </div>`,
             iconSize: [0, 0], iconAnchor: [0, 0]
@@ -369,7 +373,7 @@
                     + `<b class="vp-t">${parada ? esc(T('parado')) : reloj(p.min)}</b></dd>`;
             }).join('') + '</dl>';
         }
-        return `<div class="veh-pop" style="--c:${c};--ct:${tinta(c)}">${h}</div>`;
+        return `<div class="veh-pop" style="--c:${c};--ct:${tinta(c)};--cg:${window.VehiculoSobreBlanco ? window.VehiculoSobreBlanco(c) : c}">${h}</div>`;
     }
 
     // --- pintar y deslizar ---------------------------------------------------

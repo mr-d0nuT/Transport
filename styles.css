@@ -1273,26 +1273,27 @@ body:has(.bottom-sheet[data-lado="dreta"]) .leaflet-control-container .leaflet-r
    línea; el aro que late marca que el dato acaba de llegar del operador.
    ========================================================================== */
 .veh-icon { background: none !important; border: none !important; }
-/* El vehículo es un globo con punta. La punta señala el punto exacto por
-   donde va y el globo queda encima, sin taparlo. Arriba, el símbolo del tipo
-   de transporte y la línea; abajo, a dónde va y cuánto le falta. */
+/* EL VEHÍCULO NO ES UNA PARADA.
+   La parada es un cartel rectangular del color de la línea, con la marca del
+   operador en blanco y un poste que la clava en la acera: está quieta.
+   El vehículo es justo lo contrario: una chapa REDONDA y blanca, con el
+   transporte dibujado de frente en el color de la línea, flotando sobre el
+   punto por donde va. Encima, una pestaña con el número de la línea, esa sí
+   del color de la línea. Redondo contra rectangular, blanco contra color:
+   no hay manera de confundirlos. */
 .veh {
     position: absolute; left: 0; top: 0;
     transform: translate(-50%, calc(-100% - 11px));
-    display: flex; flex-direction: column;
-    padding: 3px 7px 4px; border-radius: 10px;
-    background: var(--c); color: var(--ct, #fff);
+    display: flex; flex-direction: column; align-items: center;
     font: 800 11px/1.22 system-ui, -apple-system, sans-serif; letter-spacing: .01em;
     white-space: nowrap;
-    border: 1.5px solid rgba(255,255,255,.9);
-    box-shadow: 0 3px 10px rgba(0,0,0,.5);
     transition: opacity .25s ease, filter .25s ease;
 }
-/* La punta del globo, que acaba justo en el punto */
+/* La punta, que baja desde la chapa hasta el punto exacto */
 .veh::after {
     content: ''; position: absolute; left: 50%; bottom: -10px; width: 0; height: 0;
-    border-left: 6px solid transparent; border-right: 6px solid transparent;
-    border-top: 11px solid var(--c);
+    border-left: 5px solid transparent; border-right: 5px solid transparent;
+    border-top: 10px solid var(--cg, var(--c));
     transform: translateX(-50%);
     filter: drop-shadow(0 2px 2px rgba(0,0,0,.3));
 }
@@ -1300,18 +1301,40 @@ body:has(.bottom-sheet[data-lado="dreta"]) .leaflet-control-container .leaflet-r
 .veh::before {
     content: ''; position: absolute; left: 50%; bottom: -14px; z-index: 1;
     width: 5px; height: 5px; border-radius: 50%;
-    background: #fff; box-shadow: 0 0 0 1.6px var(--c);
+    background: #fff; box-shadow: 0 0 0 1.6px var(--cg, var(--c));
     transform: translateX(-50%);
 }
-.veh-r1 { display: flex; align-items: center; gap: 4px; }
-.veh-r2 {
-    display: flex; align-items: center; gap: 7px;
-    margin-top: 2px; padding-top: 2px;
-    border-top: 1px solid rgba(255, 255, 255, .3);
-    font-size: 10px; font-weight: 700;
+/* La chapa: blanca, redonda y con el borde del color de la línea */
+.veh-chapa {
+    position: relative; width: 31px; height: 31px; border-radius: 50%;
+    background: #fff; border: 2.2px solid var(--cg, var(--c));
+    box-shadow: 0 2px 7px rgba(0,0,0,.45);
+    display: grid; place-items: center; flex: none;
 }
-.veh-ico { width: 13px; height: 13px; flex: none; fill: currentColor; opacity: .96; }
-.veh-l { font-weight: 900; text-shadow: 0 1px 1px rgba(0,0,0,.3); }
+.veh-ico { width: 20px; height: 20px; fill: var(--cg, var(--c)); }
+/* La pestaña de la línea, montada sobre la chapa */
+.veh-l {
+    position: relative; z-index: 2; margin-bottom: -5px;
+    background: var(--c); color: var(--ct, #fff);
+    font-weight: 900; font-size: 10px; line-height: 1.35;
+    border-radius: 6px; padding: 0 5px;
+    border: 1.5px solid rgba(255,255,255,.92);
+    box-shadow: 0 2px 5px rgba(0,0,0,.4);
+    display: inline-flex; align-items: center; gap: 2px;
+    max-width: 86px; overflow: hidden; text-overflow: ellipsis;
+}
+/* A dónde va y cuánto le falta: encima de todo y solo de cerca (ver
+   .veh-lejos), que de lejos son veinte carteles tapando el mapa. */
+.veh-r2 {
+    display: flex; align-items: center; gap: 6px; margin-bottom: 3px;
+    background: var(--card); color: var(--text);
+    border: 1px solid var(--border); border-radius: 7px;
+    padding: 1px 5px; font-size: 9.5px; font-weight: 700;
+    box-shadow: 0 2px 6px rgba(0,0,0,.25);
+    max-width: 150px;
+}
+.veh-d { max-width: 112px; overflow: hidden; text-overflow: ellipsis; }
+.veh-l { text-shadow: 0 1px 1px rgba(0,0,0,.28); }
 /* La denominación: a dónde va ese vehículo. Separada del número por una raya
    fina, para que se lean como dos cosas distintas. */
 .veh-d { max-width: 126px; overflow: hidden; text-overflow: ellipsis; opacity: .96; }
@@ -1319,12 +1342,13 @@ body:has(.bottom-sheet[data-lado="dreta"]) .leaflet-control-container .leaflet-r
    con el nombre que tiene al lado. */
 .veh-t {
     margin-left: auto; flex: none; font-weight: 900;
-    background: rgba(0, 0, 0, .26); border-radius: 6px; padding: 0 4px;
+    background: color-mix(in srgb, var(--c) 18%, transparent);
+    color: var(--text); border-radius: 5px; padding: 0 4px;
     font-variant-numeric: tabular-nums;
 }
-.veh-mal { background: rgba(0, 0, 0, .45); }
+.veh-mal { background: #e6584a; color: #fff; }
 .veh-pulse {
-    position: absolute; inset: -4px; border-radius: 14px;
+    position: absolute; inset: -4px; border-radius: 50%;
     border: 2px solid var(--c); opacity: .55;
     animation: vehLate 2.4s ease-out infinite; pointer-events: none;
 }
@@ -1667,22 +1691,23 @@ body:has(.bottom-sheet[data-lado="dreta"]) .leaflet-control-container .leaflet-r
    No es un GPS: es dónde tiene que estar según los minutos que le faltan
    para llegar a la parada. Se dice con el borde punteado y el «≈», para no
    confundirlo con los trenes de FGC y Renfe, que sí mandan su posición. */
-.veh-est {
-    border-style: dashed; border-width: 1.6px;
-    background: color-mix(in srgb, var(--c) 86%, transparent);
-}
+.veh-est .veh-chapa { border-style: dashed; }
+.veh-est .veh-l { background: color-mix(in srgb, var(--c) 88%, #fff); }
 .veh-aprox {
     font-style: normal; font-weight: 900; font-size: 11px;
     opacity: .75; margin-left: 1px; line-height: 1;
 }
-.veh-lejos .veh-est { border-width: 1.2px; }
+/* De lejos, solo la chapa y su línea: el destino y el tiempo estorban */
+.veh-lejos .veh-r2 { display: none; }
+.veh-lejos .veh-chapa { width: 24px; height: 24px; border-width: 1.8px; }
+.veh-lejos .veh-ico { width: 16px; height: 16px; }
 .veh-lejos .veh-aprox { display: none; }
 
 /* Parado en la parada: la barrita blanca a la izquierda del número, como la
    señal de pausa. Se ve de un vistazo cuál está en marcha y cuál no. */
 .veh-stop {
     width: 7px; height: 9px; flex: none; border-radius: 1.5px;
-    margin-left: auto;
+    margin-left: auto; color: var(--text-soft);
     background: repeating-linear-gradient(90deg, currentColor 0 2.5px, transparent 2.5px 4.5px);
     opacity: .95;
 }

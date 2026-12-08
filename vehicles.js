@@ -54,51 +54,74 @@
     // que es, el número de la línea y a dónde va. De lejos se queda solo con el
     // dibujo y el número, que si no el mapa es una pared de texto. El puntito
     // que late dice que ese dato acaba de llegar, no es un adorno.
+    // ------------------------------------------------------------------
+    // LOS VEHÍCULOS, DE FRENTE
+    // Cada transporte visto de cara, como en las señales de la calle: el bus
+    // con su parabrisas y sus faros, el tranvía con el pantógrafo y los
+    // raíles, el metro saliendo del túnel, el tren moderno con el morro
+    // redondo y el de siempre con su caja en el techo, el funicular subiendo
+    // la pendiente y el teleférico colgado del cable.
+    // De perfil y a 13 px no se distinguía un tren de un autobús; de frente,
+    // sí. Los huecos son huecos de verdad (fill-rule evenodd), así que el
+    // dibujo funciona sobre cualquier fondo.
+    // ------------------------------------------------------------------
     const DIBUJO = {
-        // El tren de perfil, con su morro inclinado, las ventanas y las
-        // puertas en hueco. Los huecos dejan ver el color de la línea.
-        tren: '<path fill-rule="evenodd" d="M2.4 4.4h9.8c2.2 0 4 .9 5.3 2.6l1.5 2c.3.4.5.9.5 1.4v2.4c0 .7-.5 1.2-1.2 1.2H2.4c-.7 0-1.2-.5-1.2-1.2V5.6c0-.7.5-1.2 1.2-1.2Z'
-            + 'M2.6 5.8h2.9v3.1H2.6Z'
-            + 'M6.3 5.8h2.9v3.1H6.3Z'
-            + 'M10 5.8h2.4v3.1H10Z'
-            + 'M13.2 5.8h.6c1 0 1.8.4 2.4 1.2l1.4 1.9h-4.4Z'
-            + 'M2.6 11.4h14.9v.9H2.6Z"/>'
-            // Las ruedas, en su propio trazo, que si no el solape se agujerea.
-            + '<path fill-rule="evenodd" d="M5.6 12.6a2.1 2.1 0 1 1 0 4.2 2.1 2.1 0 0 1 0-4.2Z'
-            + 'M5.6 13.9a.8.8 0 1 1 0 1.6.8.8 0 0 1 0-1.6Z'
-            + 'M14.4 12.6a2.1 2.1 0 1 1 0 4.2 2.1 2.1 0 0 1 0-4.2Z'
-            + 'M14.4 13.9a.8.8 0 1 1 0 1.6.8.8 0 0 1 0-1.6Z"/>'
-            // El pantógrafo, que es lo que hace que un tren parezca un tren
-            + '<path d="M7.6 4.3 9.9 1.6l2.3 2.7h-1.2L9.9 3l-1.1 1.3Z"/>',
-        bus: '<path fill-rule="evenodd" d="M2.7 4.6h11.5c1.7 0 2.9.9 3.6 2.2l1.1 2.1c.2.4.3.8.3 1.3v2c0 .7-.5 1.2-1.2 1.2H2.7c-.7 0-1.2-.5-1.2-1.2V5.8c0-.7.5-1.2 1.2-1.2Z'
-            + 'M2.9 6h3.4v3H2.9Z'
-            + 'M7.1 6h3.4v3H7.1Z'
-            + 'M11.3 6h3.4v3h-3.4Z'
-            + 'M15.5 6h1c.8 0 1.4.4 1.8 1.2l.6 1.2V9h-3.4Z'
-            + '"/>'
-            // Las ruedas, en su propio trazo: si fueran del mismo que la
-            // carrocería, el trozo donde se solapan saldría agujereado.
-            + '<path fill-rule="evenodd" d="M6 11.6a2.2 2.2 0 1 1 0 4.4 2.2 2.2 0 0 1 0-4.4Z'
-            + 'M6 12.9a.9.9 0 1 1 0 1.8.9.9 0 0 1 0-1.8Z'
-            + 'M15 11.6a2.2 2.2 0 1 1 0 4.4 2.2 2.2 0 0 1 0-4.4Z'
-            + 'M15 12.9a.9.9 0 1 1 0 1.8.9.9 0 0 1 0-1.8Z"/>',
-        tram: '<path d="M5.5 2.5h9a2.6 2.6 0 0 1 2.6 2.6v8.3a2.3 2.3 0 0 1-2.3 2.3H5.2a2.3 2.3 0 0 1-2.3-2.3V5.1A2.6 2.6 0 0 1 5.5 2.5z"/>'
-            + '<rect x="4.6" y="4.6" width="10.8" height="4.2" rx="1.1" fill="#fff" opacity=".9"/>'
-            + '<circle cx="6.6" cy="12.4" r="1.2" fill="#fff"/><circle cx="13.4" cy="12.4" r="1.2" fill="#fff"/>'
-            + '<path d="M9.3 0h1.4v2.6H9.3zM4.6 16.2h10.8v1.3H4.6z"/>',
-        // El metro: el tren saliendo del túnel, con la vía por debajo.
-        metro: '<path d="M2.6 16V8.6a7.4 7.4 0 0 1 14.8 0V16h-2.9V8.6a4.5 4.5 0 0 0-9 0V16Z"/>'
-            + '<path fill-rule="evenodd" d="M8 6.2h4a1.75 1.75 0 0 1 1.75 1.75v6.3A1.75 1.75 0 0 1 12 16H8a1.75 1.75 0 0 1-1.75-1.75v-6.3A1.75 1.75 0 0 1 8 6.2Z'
-            + 'M9.1 7.25h1.8a.45.45 0 0 1 0 .9H9.1a.45.45 0 0 1 0-.9Z'
-            + 'M7.75 9.05h4.5v3.05h-4.5Z'
-            + 'M8.6 12.95a.95.95 0 1 1 0 1.9.95.95 0 0 1 0-1.9Z'
-            + 'M11.4 12.95a.95.95 0 1 1 0 1.9.95.95 0 0 1 0-1.9Z"/>'
-            + '<path d="M9.4 16.2h1.2l1.7 3.5h-1.25l-1.05-2.25-1.05 2.25H7.7Z"/>'
-            + '<path d="M9 17.45h2v.6H9ZM8.45 18.6h3.1v.6h-3.1Z"/>'
+        bus: '<path fill-rule="evenodd" d="M5.1 1.9h9.8a2.7 2.7 0 0 1 2.7 2.7v9.6a1.7 1.7 0 0 1-1.7 1.7H4.1a1.7 1.7 0 0 1-1.7-1.7V4.6a2.7 2.7 0 0 1 2.7-2.7Z'
+            + 'M4.7 4.2h10.6v4.6H4.7Z'
+            + 'M5.9 11.1a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4Z'
+            + 'M14.1 11.1a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4Z'
+            + 'M8.6 10.9h2.8v2.6H8.6Z"/>'
+            + '<path d="M4.4 16.1h2.9v1.9H4.4ZM12.7 16.1h2.9v1.9h-2.9Z"/>'
+            + '<path d="M1.3 5.4h1.1v2.6H1.3ZM17.6 5.4h1.1v2.6h-1.1Z"/>',
+        tram: '<path d="M9.4 0.2h1.2v1.9H9.4Z"/><path d="M6.1 1h7.8v.9H6.1Z"/>'
+            + '<path fill-rule="evenodd" d="M5.6 2.9h8.8a2.5 2.5 0 0 1 2.5 2.5v8.6a1.6 1.6 0 0 1-1.6 1.6H4.7a1.6 1.6 0 0 1-1.6-1.6V5.4a2.5 2.5 0 0 1 2.5-2.5Z'
+            + 'M5 5.1h10v4.3H5Z'
+            + 'M6.4 11.3a1.1 1.1 0 1 1 0 2.2 1.1 1.1 0 0 1 0-2.2Z'
+            + 'M13.6 11.3a1.1 1.1 0 1 1 0 2.2 1.1 1.1 0 0 1 0-2.2Z"/>'
+            + '<path d="M3.4 16.6h13.2v1.2H3.4Z"/><path d="M7 15.6h1.2v1H7ZM11.8 15.6h1.2v1h-1.2Z"/>',
+        metro: '<path fill-rule="evenodd" d="M10 1.1a8.6 8.6 0 0 1 8.6 8.6v.9h-2.5v-.9A6.1 6.1 0 0 0 10 3.6 6.1 6.1 0 0 0 3.9 9.7v.9H1.4v-.9A8.6 8.6 0 0 1 10 1.1Z"/>'
+            + '<path fill-rule="evenodd" d="M7.3 5.6h5.4a2 2 0 0 1 2 2v6.6a1.5 1.5 0 0 1-1.5 1.5H6.8a1.5 1.5 0 0 1-1.5-1.5V7.6a2 2 0 0 1 2-2Z'
+            + 'M6.6 7.6h6.8v3.4H6.6Z'
+            + 'M7.6 12.2a1 1 0 1 1 0 2 1 1 0 0 1 0-2Z'
+            + 'M12.4 12.2a1 1 0 1 1 0 2 1 1 0 0 1 0-2Z"/>'
+            + '<path d="M4.6 16.6h10.8v1.1H4.6Z"/>',
+        tren: '<path fill-rule="evenodd" d="M10 1.4c3.5 0 6 2.5 6 6v6.6a1.9 1.9 0 0 1-1.9 1.9H5.9A1.9 1.9 0 0 1 4 14V7.4c0-3.5 2.5-6 6-6Z'
+            + 'M10 3.2c-2.5 0-4.1 1.8-4.2 4.5-.02.45.3.8.75.8h6.9c.45 0 .77-.35.75-.8C14.1 5 12.5 3.2 10 3.2Z'
+            + 'M5.9 10.2h8.2v1.9H5.9Z"/>'
+            + '<path d="M4.6 17h10.8v1.1H4.6Z"/><path d="M6.6 15.6h1.5v1.4H6.6ZM11.9 15.6h1.5v1.4h-1.5Z"/>',
+        trenc: '<path d="M7.6.6h4.8v1.7H7.6Z"/>'
+            + '<path fill-rule="evenodd" d="M5.6 2.3h8.8a2.2 2.2 0 0 1 2.2 2.2v9.9a1.6 1.6 0 0 1-1.6 1.6H5a1.6 1.6 0 0 1-1.6-1.6V4.5a2.2 2.2 0 0 1 2.2-2.2Z'
+            + 'M4.9 4.4h4.4v4.2H4.9Z'
+            + 'M10.7 4.4h4.4v4.2h-4.4Z'
+            + 'M8.9 10.2h2.2v2.4H8.9Z'
+            + 'M6.1 10.4a1.05 1.05 0 1 1 0 2.1 1.05 1.05 0 0 1 0-2.1Z'
+            + 'M13.9 10.4a1.05 1.05 0 1 1 0 2.1 1.05 1.05 0 0 1 0-2.1Z"/>'
+            + '<path d="M4.4 16.4h11.2v1.1H4.4Z"/>',
+        funi: '<path d="M16.9 2.4 17.9 3.4 3.4 17.9 2.4 16.9Z"/>'
+            + '<path d="M14.9 1.2 16.1 2.4 14.6 3.9 13.4 2.7ZM4.4 11.7 5.6 12.9 4.1 14.4 2.9 13.2Z"/>'
+            + '<g transform="rotate(-45 10 10)"><g transform="translate(0 -4.2)">'
+            + '<path fill-rule="evenodd" d="M5.4 7.4h9.2a1.7 1.7 0 0 1 1.7 1.7v2.1a1.7 1.7 0 0 1-1.7 1.7H5.4a1.7 1.7 0 0 1-1.7-1.7V9.1a1.7 1.7 0 0 1 1.7-1.7Z'
+            + 'M4.7 9h3v2.3h-3Z M8.5 9h3v2.3h-3Z M12.3 9h3v2.3h-3Z"/>'
+            + '<path d="M6.2 13.4h1.8v1.4H6.2ZM12 13.4h1.8v1.4H12Z"/>'
+            + '</g></g>',
+        cable: '<path d="M1.4 3.4 18.6 1.2l.2 1.6L1.6 5Z"/><path d="M9.4 3.8h1.2v2.8H9.4Z"/>'
+            + '<path fill-rule="evenodd" d="M6.4 6.3h7.2a2 2 0 0 1 2 2v5.5a2.2 2.2 0 0 1-2.2 2.2H6.6a2.2 2.2 0 0 1-2.2-2.2V8.3a2 2 0 0 1 2-2Z'
+            + 'M5.8 8.5h8.4v4.3H5.8Z"/>'
     };
-    // Qué dibujo le toca a cada origen. Hoy solo hay trenes en vivo; el día que
-    // AMB o TMB publiquen posiciones, el bus y el tram ya tienen el suyo.
-    const TIPO_RED = { fgc: 'tren', renfe: 'tren', amb: 'bus', tmb: 'bus', tram: 'tram', metro: 'metro' };
+
+    // Qué dibujo le toca a cada origen. FGC lleva el tren clásico y Renfe el
+    // morro moderno: son dos redes y se distinguen de un vistazo.
+    const TIPO_RED = { fgc: 'trenc', renfe: 'tren', amb: 'bus', tmb: 'bus',
+                       bus: 'bus', tram: 'tram', metro: 'metro' };
+    // …salvo que la propia línea diga otra cosa: FGC lleva funiculares y
+    // cremalleras, y el nombre de la línea es quien lo sabe.
+    function tipoDe(red, linea) {
+        const n = String(linea || '');
+        if (/funicular|funi\b/i.test(n)) return 'funi';
+        if (/(aeri|telef)/i.test(n)) return 'cable';
+        if (/cremallera/i.test(n)) return 'trenc';
+        return TIPO_RED[red] || 'tren';
+    }
 
     // El destino largo no cabe: "Barcelona - Estació de França" ocupa media
     // pantalla. Se corta por donde no duele.
@@ -132,7 +155,7 @@
 
     function icono(v) {
         const c = colorDe(v.linea, v.red);
-        const tipo = TIPO_RED[v.red] || 'tren';
+        const tipo = tipoDe(v.red, v.linea);
         const dest = denominacion(v);
         // Abajo, a dónde va y el retraso. Si está parado en la estación, las
         // barritas de pausa en vez del retraso.
@@ -142,15 +165,20 @@
         const abajo = (dest || cola)
             ? `<span class="veh-r2">${dest ? `<span class="veh-d">${esc(dest)}</span>` : ''}${cola}</span>`
             : '';
+        // El vehículo NO es una parada: la parada es un cartel rectangular
+        // clavado en el suelo con un poste, y el vehículo es una chapa
+        // redonda que flota, con su línea en una pestaña del color de la
+        // línea encima. Forma distinta y colores al revés, para no
+        // confundirlos ni de lejos.
         return L.divIcon({
             className: 'veh-icon',
-            html: `<div class="veh${v.parado ? ' veh-parado' : ''}" style="--c:${c};--ct:${tinta(c)}">
-                     <span class="veh-r1">
-                       <svg class="veh-ico" viewBox="0 0 20 20" aria-hidden="true">${DIBUJO[tipo]}</svg>
-                       <b class="veh-l">${esc(v.linea)}</b>
-                     </span>
+            html: `<div class="veh${v.parado ? ' veh-parado' : ''}" style="--c:${c};--ct:${tinta(c)};--cg:${sobreBlanco(c)}">
                      ${abajo}
-                     <i class="veh-pulse"></i>
+                     <b class="veh-l">${esc(v.linea)}</b>
+                     <span class="veh-chapa">
+                       <svg class="veh-ico" viewBox="0 0 20 20" aria-hidden="true">${DIBUJO[tipo]}</svg>
+                       <i class="veh-pulse"></i>
+                     </span>
                    </div>`,
             iconSize: [0, 0], iconAnchor: [0, 0]
         });
@@ -166,6 +194,22 @@
         const s = fgcStation(c);
         return s ? s.name : '';
     };
+
+    // El dibujo va sobre la chapa BLANCA, y hay líneas amarillas o verde
+    // pistacho que sobre blanco no se ven. Si el color es muy claro se
+    // oscurece lo justo para que el dibujo se lea, sin dejar de ser su color.
+    function sobreBlanco(c) {
+        const m = /^#?([0-9a-f]{6})$/i.exec(String(c || ''));
+        if (!m) return c || '#333';
+        let r = parseInt(m[1].slice(0, 2), 16),
+            g = parseInt(m[1].slice(2, 4), 16),
+            b = parseInt(m[1].slice(4, 6), 16);
+        const luz = () => (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+        for (let i = 0; i < 24 && luz() > 0.52; i++) {
+            r = Math.round(r * 0.92); g = Math.round(g * 0.92); b = Math.round(b * 0.92);
+        }
+        return '#' + [r, g, b].map(x => x.toString(16).padStart(2, '0')).join('');
+    }
 
     // Texto legible encima del color de la línea (hay líneas amarillas)
     function tinta(c) {
@@ -213,7 +257,7 @@
         const id = String(v.id || '').replace(/^[a-z]+:/, '');
         pie.push((v.red === 'fgc' ? 'FGC' : 'Renfe') + (id.length <= 8 ? ' ' + esc(id) : ''));
         h += `<div class="vp-pie">${pie.join(' · ')}</div>`;
-        return `<div class="veh-pop" style="--c:${c};--ct:${tinta(c)}">${h}</div>`;
+        return `<div class="veh-pop" style="--c:${c};--ct:${tinta(c)};--cg:${sobreBlanco(c)}">${h}</div>`;
     }
 
     // --- lectura de los dos orígenes ---------------------------------------
@@ -460,6 +504,8 @@
     // Las siluetas las usa también estimados.js, que pinta los buses y metros
     // calculados a partir de los tiempos de paso.
     window.VehiculoDibujo = DIBUJO;
+    window.VehiculoTipo = tipoDe;
+    window.VehiculoSobreBlanco = sobreBlanco;
     window.Vehiculos = {
         enciende,
         aplicaCapas,
