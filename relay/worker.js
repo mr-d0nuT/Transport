@@ -1,28 +1,31 @@
 // Relé de Som-hi! — Cloudflare Worker (gratis hasta 100.000 peticiones/día)
 //
 // Por qué existe: la app es una web estática y hay fuentes que un navegador no
-// puede leer directamente.
+// puede leer directamente o cuyas credenciales conviene proteger.
 //   · API de AMB (tiempo real del bus metropolitano): el preflight da CORS pero
 //     la respuesta del GET no lleva la cabecera, así que el navegador la bloquea.
-//     Además necesita la clave, que no debe ir en una web pública: aquí vive
-//     como secreto del worker (AMB_API_KEY) y nunca sale hacia el móvil.
+//     Además necesita la clave, que vive aquí como secreto (AMB_API_KEY).
+//   · API de TMB (opcional, /tmb/v1/…): permite usar TMB_APP_ID y TMB_APP_KEY
+//     guardados como secretos del worker y compartir caché entre usuarios.
 //   · Ficheros GTFS-RT de AMB, open data del TRAM y horarios de Renfe: sin CORS.
-//     Hasta ahora pasaban por proxies públicos que se van muriendo.
 //
 // Rutas:
 //   GET  /amb/stops/{código}/realtimes  → próximos buses de una parada de AMB
 //   GET  /amb/disruptions?lang=es       → título y texto de cada aviso, por id
 //   GET  /amb/stops/{código}            → qué hay en esa parada (marquesina, poste…)
+//   GET  /tmb/v1/{ruta}                 → pasarela autenticada y cacheada a api.tmb.cat
 //   GET  /renfe/flota?bbox=S,W,N,E      → dónde está ahora cada tren de Renfe
 //   GET  /?url={https://…}              → pasarela GET a un host de la lista
-//   POST /?url={https://…}              → pasarela POST (horarios de Renfe)
+//   POST /?url={https://…}              → pasarela POST limitada (horarios de Renfe)
 //
 // Despliegue: ver relay/README.md
 
 const AMB_API = 'https://api.ambmobilitat.cat/v1';
+const TMB_API = 'https://api.tmb.cat';
+const MAX_POST_BYTES = 64 * 1024; // 64 KB sobran para consultas de horarios de Renfe
 
 // Quién puede usar el relé desde un navegador. Sin esta lista cualquier web
-// podría gastar la cuota de la clave.
+// podría gastar la cuota de las claves.
 const ORIGENES = [
     /^https:\/\/mr-d0nut\.github\.io$/i,
     /^http:\/\/localhost(:\d+)?$/,
@@ -39,10 +42,17 @@ const HOSTS = new Set([
     'tiempo-real.renfe.com'
 ]);
 
-const TTL = { realtimes: 15, paso: 20, avisos: 900, parada: 86400, flota: 20 }; // segundos
+const TTL = {
+    realtimes: 15, paso: 20, avisos: 900, parada: 86400, flota: 20,
+    tmbVivo: 15, tmbPlan: 30, tmbRed: 3600
+}; // segundos
+
+function esOrigenPermitido(origen) {
+    return !!origen && ORIGENES.some(r => r.test(origen));
+}
 
 function cabecerasCors(origen) {
-    const ok = origen && ORIGENES.some(r => r.test(origen));
+    const ok = esOrigenPermitido(origen);
     return {
         'Access-Control-Allow-Origin': ok ? origen : 'https://mr-d0nut.github.io',
         'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
@@ -58,9 +68,32 @@ function json(obj, status, cors) {
     });
 }
 
+// Lee el cuerpo de un POST con tope estricto de memoria para evitar abusos/OOM
+async function leerCuerpoLimitado(request, maxBytes) {
+    const decl = parseInt(request.headers.get('Content-Length') || '0', 10);
+    if (decl > maxBytes) return null;
+    if (!request.body) return '';
+    const reader = request.body.getReader();
+    const trozos = [];
+    let total = 0;
+    while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > maxBytes) {
+            try { await reader.cancel(); } catch {}
+            return null;
+        }
+        trozos.push(value);
+    }
+    const unido = new Uint8Array(total);
+    let off = 0;
+    for (const t of trozos) { unido.set(t, off); off += t.byteLength; }
+    return new TextDecoder().decode(unido);
+}
+
 // Caché en memoria del propio worker: con varios usuarios mirando la misma
-// parada, AMB recibe una petición cada 15 s y no una por persona. (La Cache API
-// de Cloudflare no guarda nada en los subdominios workers.dev.)
+// parada, el origen recibe una petición cada 15 s y no una por persona.
 const MEM = new Map();
 async function cacheado(clave, ttl, producir) {
     const hit = MEM.get(clave);
@@ -88,11 +121,6 @@ async function ambRealtimes(codigo, env) {
     return r;
 }
 
-// Los avisos de servicio ya llegan a la app por el GTFS-RT público de AMB, pero
-// ahí el texto solo está en catalán. La API con clave los da traducidos: aquí se
-// devuelve el título y el texto de cada aviso indexados por su id, que es el
-// mismo que trae el feed, y la app se queda con el idioma del usuario. Se recorta
-// a lo imprescindible (la lista completa son 200 KB de HTML).
 const sinHtml = s => String(s || '')
     .replace(/<[^>]+>/g, ' ')
     .replace(/&nbsp;|&#160;/g, ' ')
@@ -115,9 +143,6 @@ async function ambDisruptions(idioma, env) {
     });
 }
 
-// Qué hay en la parada: marquesina o poste, la dirección exacta y las líneas.
-// Esperar quince minutos de pie no es lo mismo que sentado, y TMB eso lo publica
-// abierto pero AMB solo con clave.
 async function ambParada(codigo, env) {
     const r = await fetch(`${AMB_API}/stops/${codigo}`, {
         headers: { 'x-api-key': env.AMB_API_KEY, 'Accept': 'application/json' }
@@ -130,11 +155,23 @@ async function ambParada(codigo, env) {
     }), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
 }
 
-// Dónde está ahora cada tren de Renfe. El visor oficial de Renfe/Adif publica
-// la flota entera con GPS, retraso, próxima estación y vía, pero sin CORS: un
-// navegador no puede leerlo. Aquí se lee una vez cada 20 s para todo el mundo
-// (es lo que tarda en refrescarse en origen) y se recorta a lo que pinta el
-// mapa. Con bbox se devuelven solo los trenes que caben en la pantalla.
+async function tmbProxy(subpath, searchParams, env) {
+    const destino = new URL(`${TMB_API}/${subpath}`);
+    for (const [k, v] of searchParams.entries()) {
+        if (k !== 'app_id' && k !== 'app_key') destino.searchParams.append(k, v);
+    }
+    destino.searchParams.set('app_id', env.TMB_APP_ID);
+    destino.searchParams.set('app_key', env.TMB_APP_KEY);
+    const ttl = subpath.startsWith('v1/transit/') ? TTL.tmbRed
+        : subpath.startsWith('v1/planner/') ? TTL.tmbPlan : TTL.tmbVivo;
+    const claveCache = `tmb:${subpath}?${[...searchParams.entries()]
+        .filter(([k]) => k !== 'app_id' && k !== 'app_key')
+        .map(([k, v]) => `${k}=${v}`).join('&')}`;
+    return cacheado(claveCache, ttl, () => fetch(destino.href, {
+        headers: { 'Accept': 'application/json', 'User-Agent': 'transport-bcn-relay/1.0' }
+    }));
+}
+
 const FLOTA_URL = 'https://tiempo-real.renfe.com/renfe-visor/flota.json';
 let flotaMem = { exp: 0, trenes: [], hora: '' };
 
@@ -147,13 +184,13 @@ async function flotaRenfe() {
         .filter(t => typeof t.latitud === 'number' && typeof t.longitud === 'number')
         .map(t => ({
             id: String(t.codTren || t.tripId || ''),
-            l: String(t.codLinea || ''),              // R1, R4, C1…
+            l: String(t.codLinea || ''),
             lat: +(+t.latitud).toFixed(5),
             lon: +(+t.longitud).toFixed(5),
-            r: parseInt(t.retrasoMin, 10) || 0,       // retraso en minutos
-            act: String(t.codEstAct || ''),           // estación en la que ESTÁ parado, si lo está
-            sig: String(t.codEstSig || ''),           // código de la próxima estación
-            eta: t.horaLlegadaSigEst || '',           // y a qué hora llega
+            r: parseInt(t.retrasoMin, 10) || 0,
+            act: String(t.codEstAct || ''),
+            sig: String(t.codEstSig || ''),
+            eta: t.horaLlegadaSigEst || '',
             dst: String(t.codEstDest || ''),
             via: String(t.nextVia || t.via || ''),
             acc: !!t.accesible
@@ -171,17 +208,25 @@ function recortaBbox(trenes, bbox) {
 
 export default {
     async fetch(request, env, ctx) {
-        const cors = cabecerasCors(request.headers.get('Origin') || '');
+        const origen = request.headers.get('Origin') || '';
+        const cors = cabecerasCors(origen);
         if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
-        if (request.method !== 'GET' && request.method !== 'POST') return json({ error: 'método no permitido' }, 405, cors);
+        // Bloquea peticiones de otros sitios web antes de consumir cuota de AMB/TMB
+        if (origen && !esOrigenPermitido(origen)) {
+            return json({ error: 'origen no permitido' }, 403, cors);
+        }
+        if (request.method !== 'GET' && request.method !== 'POST') {
+            return json({ error: 'método no permitido' }, 405, cors);
+        }
 
         const url = new URL(request.url);
         let res;
         try {
             const m = url.pathname.match(/^\/amb\/stops\/(\d{1,7})\/realtimes$/);
+            const mTmb = url.pathname.match(/^\/tmb\/(v1\/[A-Za-z0-9/_.-]+)$/);
             if (m) {
                 if (!env.AMB_API_KEY) return json({ error: 'falta el secreto AMB_API_KEY' }, 500, cors);
-                const codigo = String(parseInt(m[1], 10)); // la API usa el código sin ceros delante
+                const codigo = String(parseInt(m[1], 10));
                 res = await cacheado('rt:' + codigo, TTL.realtimes, () => ambRealtimes(codigo, env));
             } else if (/^\/amb\/stops\/\d{1,7}$/.test(url.pathname)) {
                 if (!env.AMB_API_KEY) return json({ error: 'falta el secreto AMB_API_KEY' }, 500, cors);
@@ -189,10 +234,14 @@ export default {
                 res = await cacheado('parada:' + codigo, TTL.parada, () => ambParada(codigo, env));
             } else if (url.pathname === '/amb/disruptions') {
                 if (!env.AMB_API_KEY) return json({ error: 'falta el secreto AMB_API_KEY' }, 500, cors);
-                // AMB solo publica catalán y castellano; para cualquier otro idioma
-                // el castellano se acerca más que dejarlo en catalán
                 const idioma = url.searchParams.get('lang') === 'ca' ? 'ca' : 'es';
                 res = await cacheado('avisos:' + idioma, TTL.avisos, () => ambDisruptions(idioma, env));
+            } else if (mTmb && request.method === 'GET') {
+                if (!env.TMB_APP_ID || !env.TMB_APP_KEY) {
+                    return json({ error: 'faltan los secretos TMB_APP_ID / TMB_APP_KEY' }, 503, cors);
+                }
+                if (mTmb[1].includes('..')) return json({ error: 'ruta no válida' }, 400, cors);
+                res = await tmbProxy(mTmb[1], url.searchParams, env);
             } else if (url.pathname === '/renfe/flota') {
                 const f = await flotaRenfe();
                 const trenes = recortaBbox(f.trenes, url.searchParams.get('bbox'));
@@ -204,8 +253,10 @@ export default {
                     return json({ error: 'destino no permitido' }, 403, cors);
                 }
                 if (request.method === 'POST') {
+                    const cuerpoPost = await leerCuerpoLimitado(request, MAX_POST_BYTES);
+                    if (cuerpoPost === null) return json({ error: 'cuerpo demasiado grande' }, 413, cors);
                     res = await fetch(destino.href, {
-                        method: 'POST', body: await request.text(),
+                        method: 'POST', body: cuerpoPost,
                         headers: { 'Content-Type': request.headers.get('Content-Type') || 'application/json' }
                     });
                 } else {
@@ -213,15 +264,28 @@ export default {
                         () => fetch(destino.href, { headers: { 'User-Agent': 'transport-bcn-relay/1.0' } }));
                 }
             } else {
-                return json({ ok: true, servicio: 'Relé de Som-hi!', clave: !!env.AMB_API_KEY }, 200, cors);
+                return json({
+                    ok: true,
+                    servicio: 'Relé de Som-hi!',
+                    clave: !!env.AMB_API_KEY,
+                    tmb: !!(env.TMB_APP_ID && env.TMB_APP_KEY)
+                }, 200, cors);
             }
         } catch (e) {
-            return json({ error: 'origen caído: ' + e.message }, 502, cors);
+            const msg = e instanceof Error ? e.message : String(e);
+            console.error(JSON.stringify({
+                message: 'upstream_error',
+                method: request.method,
+                path: url.pathname,
+                target: url.searchParams.get('url') || undefined,
+                error: msg
+            }));
+            return json({ error: 'origen caído: ' + msg }, 502, cors);
         }
 
         const out = new Response(res.body, res);
         Object.entries(cors).forEach(([k, v]) => out.headers.set(k, v));
-        out.headers.set('Cache-Control', 'no-store'); // la frescura la manda la app
+        out.headers.set('Cache-Control', 'no-store');
         return out;
     }
 };

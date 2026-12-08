@@ -37,6 +37,9 @@
     let quiereCat = false;
     const elMapa = () => window.map || (typeof map !== 'undefined' ? map : null);
     const activo = m => !window.Capas || window.Capas.on(m);
+    const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
+        ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const T = s => (typeof window.t === 'function' ? window.t(s) : s);
 
     // --- qué líneas pasan por cada parada ----------------------------------
     // Para que el punto lleve el color de SU línea y no un color de relleno.
@@ -168,7 +171,7 @@
                         : '<svg viewBox="0 0 16 16" class="pd-svg">'
                           + '<path d="M2.6 3.8H6v2.7h3.2v2.7h3.8v2.3H2.6z" fill="#fff"/></svg>')
                     + barras
-                    + (s.asc ? '<i class="pd-asc" title="Amb ascensor"></i>' : '')
+                    + (s.asc ? `<i class="pd-asc" title="${esc(T('Con ascensor'))}"></i>` : '')
                     + '</div>',
                 iconSize: [0, 0], iconAnchor: [0, 0]
             });
@@ -289,8 +292,8 @@
         mk._modoCapa = MODO[s.type] || 'tren';
         mk._lineas = (lineasDe(s).ls || []).map(x => String(x).toUpperCase());
         mk._nombre = s.boca
-            ? `<b>${s.boca}</b><span>${s.name || ''}</span>`
-            : (s.name || '');
+            ? `<b>${esc(s.boca)}</b><span>${esc(s.name || '')}</span>`
+            : esc(s.name || '');
         if (s.boca) mk._boca = true;
         // Sin zoom el nombre estorba, así que solo sale al pasar por encima;
         // con zoom se queda fijo (ver nombresFijos).

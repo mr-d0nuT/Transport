@@ -17,6 +17,9 @@ jobs:
         with:
           python-version: '3.12'
       - name: Regenerar tmb-sched/ desde el GTFS de TMB
+        env:
+          TMB_APP_ID: ${{ secrets.TMB_APP_ID }}
+          TMB_APP_KEY: ${{ secrets.TMB_APP_KEY }}
         run: python3 scripts/build_tmb.py
       - name: Comprobar que el resultado tiene sentido
         run: |

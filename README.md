@@ -25,7 +25,7 @@ Se abre en el navegador, detecta tu posición y muestra al instante qué llega y
   - 🚆 **Rodalies y Media Distancia de Renfe**, con el horario oficial de Renfe de toda Catalunya: el directo de Renfe no lo puede leer ninguna web (no manda CORS y su CDN bloquea los servidores en la nube), así que la estación nunca se queda en blanco
   - 🚞 **FGC**, tren a tren: su GTFS-RT dice la hora prevista de cada viaje y su vía, y el posicionamiento, lo lleno que viene cada coche. El horario oficial va compilado (`fgc-sched.json`), así que las rutas usan el viaje entero y no salen trenes fantasma
   - 🚏 **Bus metropolitano de AMB** (B, L, M, SB, EP… 138 líneas que TMB no conoce) y 🌙 **NitBus** (N0-N28), **en tiempo real** con la API oficial de AMB a través del [relé](relay/README.md) —el mismo dato que su app, con destino y minutos—, más las alteraciones del servicio (desvíos, obras) en cada línea. Sin relé, tira del GTFS-RT público y, si tampoco llega, del horario oficial compilado
-  - 🚍 **Hispano Igualadina** (horarios GTFS precompilados)
+  - 🚍 **Todo el bus de Catalunya** (197 operadores y más de 30.000 paradas del NAP, más el interurbano de la Generalitat en `catbus.json`, con horarios GTFS precompilados y troceados por zonas en `cat-bus/`)
 - **¿Cabeza o cola?** En cada tramo de metro te dice en qué parte del tren colocarte para bajar justo delante del transbordo o de la salida que te toca — y te nombra la salida ("al bajar en Espanya, la salida Exposició / Gran Via queda por ahí"). Sale de la geometría de los andenes, los accesos y las escaleras de OpenStreetMap, cruzada con el sentido de la marcha.
 - **El último kilómetro, en transporte.** Si una ruta acaba con más de 450 m a pie, la app busca el bus o el metro que te acerca desde donde bajas y, si lo hay, ya no te propone ir andando: de Passeig de Gràcia a Diagonal 335, el L4 hasta Verdaguer o el H10, el 47 y el 39 desde Roger de Llúria. En trayectos cortos por la ciudad compone también esos saltos directos de una sola línea, que el planner oficial ignora. Nada es inventado: el recorrido y los minutos entre paradas salen del GTFS de TMB, la hora de paso del horario oficial y, si pasa en menos de media hora, del tiempo real de iBus/iMetro; sin datos, la opción no se enseña. Si la línea que te acerca es la misma en la que ya ibas, te dice que sigas en ella.
 - **Sin escaleras.** Un interruptor en el menú de la cabecera: la app evita las estaciones sin ascensor (TMB publica la accesibilidad y los accesos de las 165 estaciones, y se consultan en vivo), avisa si el ascensor está averiado hoy, dice por qué acceso entrar («Ascensor: acceso Lisboa») y calcula las caminatas rodeando los escalones.
@@ -59,41 +59,37 @@ Se abre en el navegador, detecta tu posición y muestra al instante qué llega y
 
 ## Cómo funciona
 
-Es una **app estática de un solo archivo**: todo el HTML, CSS y JavaScript vive en [`index.html`](index.html), sin build ni dependencias que instalar. Se sirve tal cual desde GitHub Pages.
+Es una **app web estática sin paso de build ni dependencias que instalar**, servida directamente desde GitHub Pages y organizada en módulos ligeros junto con horarios GTFS precompilados y un relé en Cloudflare Workers:
 
-| Archivo | Para qué sirve |
+| Archivo / Carpeta | Para qué sirve |
 |---|---|
-| `index.html` | La app entera: interfaz, mapa, APIs, planificador, navegación y AR |
-| `sw.js` | Service worker: cachea la carcasa para que arranque al instante |
-| `manifest.webmanifest` + `icon-*` | Instalación como PWA |
-| `hispano-igualadina.json` | Horarios de Hispano Igualadina precompilados desde el GTFS |
-| `fgc-sched.json` | Horario oficial de FGC compilado del GTFS (`scripts/build_fgc.py`, semanal) |
-| `amb-bus/` | Horarios del bus de AMB (metropolitano y NitBus), troceados por zonas; `routes.json` casa el tiempo real con cada línea |
-| `relay/` | El relé (Cloudflare Worker): tiempo real de AMB con la clave guardada en secreto, y pasarela para TRAM y Renfe. [Cómo desplegarlo](relay/README.md) |
-| `tmb-sched/` | Horarios de metro y bus de TMB, troceados por zonas |
-| `correspondencias.json` | Con qué líneas enlaza cada parada de bus |
-| `andenes-metro.json` | Ejes de los andenes, accesos y escaleras del metro (para el consejo de vagón) |
-| `scripts/gtfs_compact.py` | Compila un GTFS al JSON compacto que lee la app |
-| `scripts/build_hispano.py` | Horarios de la Hispano desde el GTFS de la Generalitat |
-| `scripts/gtfs_shards.py` | Compila un GTFS grande a horarios por parada, troceados |
-| `scripts/build_ambbus.py` | Horarios del bus de AMB desde su GTFS |
-| `scripts/build_tmb.py` | Horarios de metro y bus desde el GTFS oficial de TMB |
-| `tram-sched.json` + `scripts/build_tram.py` | Horario del TRAM de hoy (API de AMB, cada madrugada; necesita el secreto `AMB_API_KEY`) |
-| `scripts/build_corresp.py` | Correspondencias entre líneas desde la API de TMB |
-| `scripts/build_andenes.py` | Andenes del metro desde OpenStreetMap (Overpass) |
-| `.github/workflows/` | Los regeneran solos: Hispano los lunes, AMB los martes, correspondencias los miércoles, TMB los jueves, andenes cada mes |
+| `index.html` + `styles.css` | Carcasa HTML, hoja inferior, panel de navegación, overlay AR y sistema de diseño claro/oscuro |
+| `app.js` | Núcleo de la app: i18n (`ca`/`es`/`en`), llegadas multimodales, avisos, lector Protobuf GTFS-RT, planificador, modo navegación/túnel y AR |
+| `network.js` + `capas.js` | Plano esquemático sobre MapLibre GL (OpenFreeMap), carriles paralelos sin pliegues y selector de capas/líneas |
+| `paradas.js` + `logos.js` | Paradas por nivel de zoom, bocas de metro a pie de calle, deduplicación entre redes y marcas oficiales |
+| `vehicles.js` + `estimados.js` | Trenes con GPS real (FGC y Renfe) y buses/metros interpolados sobre la vía a partir de tiempos de paso |
+| `bottom_sheet.js` + `encuadre.js` + `timeline.js` | Hoja inferior con físicas táctiles, encuadre dinámico de fichas y línea de tiempo con *pinch-to-zoom* |
+| `db.js` + `sw.js` + `manifest.webmanifest` | Caché en IndexedDB para índices grandes, Service Worker offline (sin cachear APIs en vivo) e instalación PWA |
+| `relay/` | Relé en Cloudflare Workers: tiempo real y avisos de AMB (`AMB_API_KEY`), pasarela opcional de TMB, flota de Renfe y pasarela CORS con observabilidad activa. [Cómo desplegarlo](relay/README.md) |
+| `cat-bus/` + `catbus.json` | Red completa de bus de Catalunya del NAP (197 operadores, troceada por zonas) e índice interurbano/urbano para rutas |
+| `amb-bus/` + `amb-lines.json` | Horarios troceados y trazados del bus metropolitano de AMB y NitBus |
+| `tmb-sched/` | Horarios troceados de metro y bus de TMB para uso sin cobertura y líneas L9/L10 |
+| `fgc-sched.json` + `renfe-md.json` + `rail-lines.json` | Horarios compilados de FGC y Renfe (Rodalies + Media Distancia) y geometría ferroviaria por carriles |
+| `tram-sched.json` | Horario del TRAM del día compilado cada madrugada desde la API de AMB (`todayService`) |
+| `correspondencias.json` + `andenes-metro.json` | Enlaces entre líneas por parada y geometría de andenes/accesos de OpenStreetMap (cálculo de vagón óptimo) |
+| `scripts/` + `.github/workflows/` | Compiladores GTFS/Overpass (`gtfs_shards.py`, `build_*.py`) y flujos automáticos diarios/semanales con validación antes de publicar |
 
 ### Datos y servicios usados
 
-- [API de TMB](https://developer.tmb.cat/) — bus, metro, paradas y planificador
-- [Open Data TRAM](https://opendata.tram.cat/)
-- GTFS de la red metropolitana de [AMB](https://www.amb.cat/es/web/area-metropolitana/dades-obertes) — bus metropolitano y NitBus
-- Horarios de Rodalies de [Renfe](https://horarios.renfe.com/)
-- [Dades obertes FGC](https://dadesobertes.fgc.cat/)
-- GTFS de buses interurbanos de la [Generalitat de Catalunya](https://analisi.transparenciacatalunya.cat/)
-- [OpenStreetMap](https://www.openstreetmap.org/copyright) vía Overpass, geocodificación con [Photon](https://photon.komoot.io/), mapas con [Leaflet](https://leafletjs.com/) y teselas de [CARTO](https://carto.com/attributions)
+- [API de TMB](https://developer.tmb.cat/) — bus (`iTransit`/`iBus`), metro (`iMetro`), paradas, accesos y planificador
+- [Open Data TRAM](https://opendata.tram.cat/) y horario diario vía API de AMB
+- API y GTFS/GTFS-RT de [AMB](https://www.amb.cat/es/web/area-metropolitana/dades-obertes) — bus metropolitano y NitBus
+- Flota en tiempo real y horarios de Rodalies / Media Distancia de [Renfe](https://horarios.renfe.com/)
+- [Dades obertes FGC](https://dadesobertes.fgc.cat/) — posicionamiento GPS, ocupación por coche, itinerarios accesibles y GTFS
+- Punto de Acceso Nacional de Transporte ([NAP](https://nap.transportes.gob.es/)) y [Generalitat de Catalunya](https://analisi.transparenciacatalunya.cat/) — red completa de autobuses de Catalunya
+- [OpenStreetMap](https://www.openstreetmap.org/copyright) vía Overpass, rutas a pie con Valhalla ([FOSSGIS](https://valhalla.openstreetmap.de/)), geocodificación con [Photon](https://photon.komoot.io/) y mapas vectoriales con [Leaflet](https://leafletjs.com/), [MapLibre GL](https://maplibre.org/) y [OpenFreeMap](https://openfreemap.org/)
 
-Las APIs de TRAM y Renfe no envían cabeceras CORS, así que se consultan a través de proxies públicos (`corsproxy.io`, `allorigins.win`) con respaldo entre ellos.
+Las fuentes sin cabeceras CORS (AMB, Renfe, TRAM) pasan primero por el relé propio en Cloudflare Workers (`relay/`) y, si no está disponible, usan proxies públicos en carrera con respaldo automático a los horarios compilados.
 
 ## Uso en local
 
@@ -105,25 +101,21 @@ python3 -m http.server 8000
 
 Y abrir `http://localhost:8000`. Para la cámara del modo AR hace falta HTTPS o `localhost`.
 
+Para comprobar la sintaxis de todos los módulos y el relé:
+
+```bash
+node tests/test_syntax.js
+```
+
 Para regenerar a mano los datos precompilados:
 
 ```bash
-python3 scripts/build_hispano.py
-```
-
-```bash
 python3 scripts/build_ambbus.py
-```
-
-```bash
 python3 scripts/build_tmb.py
-```
-
-```bash
+python3 scripts/build_catbus.py
+NAP_API_KEY=... PYTHONPATH=scripts python3 scripts/build_catgtfs.py
+AMB_API_KEY=... python3 scripts/build_tram.py
 python3 scripts/build_corresp.py
-```
-
-```bash
 python3 scripts/build_andenes.py
 ```
 

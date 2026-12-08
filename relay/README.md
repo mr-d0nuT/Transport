@@ -2,8 +2,9 @@
 
 Un Cloudflare Worker de 150 líneas que hace dos cosas que la app, al ser una web estática, no puede hacer sola:
 
-1. **Tiempo real del bus de AMB.** La API de AMB (`/v1/stops/{parada}/realtimes`) da los próximos buses con destino y segundos hasta la llegada —el mismo dato que su app oficial—, pero tiene mal configurado el CORS: el preflight lo permite y la respuesta no lleva la cabecera, así que un navegador la bloquea. Además necesita una clave, que en una web pública quedaría a la vista de todos. El relé la guarda como **secreto** y nunca la envía al móvil.
-2. **Pasarela para lo que no tiene CORS**: los ficheros GTFS-RT de AMB, el open data del TRAM y los horarios de Renfe. Hasta ahora pasaban por proxies públicos que se van muriendo.
+1. **Tiempo real del bus de AMB.** La API de AMB (`/v1/stops/{parada}/realtimes`) da los próximos buses con destino y segundos hasta la llegada —el mismo dato que su app oficial—, pero tiene mal configurado el CORS: el preflight lo permite y la respuesta no lleva la cabecera, así que un navegador la bloquea. Además necesita una clave, que en una web pública quedaría a la vista de todos. El relé la guarda como **secreto** (`AMB_API_KEY`) y nunca la envía al móvil.
+2. **Pasarela autenticada opcional para TMB (`/tmb/v1/…`).** Permite guardar `TMB_APP_ID` y `TMB_APP_KEY` como secretos del Worker y compartir caché en memoria (15 s en tiempo real, 30 s en el planificador y 1 h en geometría estática).
+3. **Pasarela para lo que no tiene CORS**: los ficheros GTFS-RT de AMB, el open data del TRAM, la flota en vivo y los horarios de Renfe (con límite de cuerpo en `POST` y rechazo temprano `403` ante orígenes externos no autorizados).
 
 Solo acepta peticiones desde `mr-d0nut.github.io` (y `localhost` para desarrollar) y solo reenvía a los hosts que usa la app: no es un proxy abierto. Guarda en caché 15 s cada parada, así que por mucha gente que mire la misma parada AMB recibe una petición cada 15 s.
 

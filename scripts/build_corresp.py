@@ -17,7 +17,7 @@ Formato:
 El tercer campo de cada línea es el tipo: M metro, T tram, F FGC, R Rodalies,
 B bus. La app lo usa para ordenar y para el icono.
 """
-import json, re, sys, urllib.parse, urllib.request
+import json, os, re, sys, urllib.parse, urllib.request
 from datetime import date
 
 BASE = "https://api.tmb.cat/v1/transit"
@@ -36,14 +36,12 @@ FAMILY_KIND = {
 
 
 def credentials():
-    """Las claves de la API de TMB viven en el código del cliente (es una app
-    de navegador: son públicas de todos modos). Se leen de ahí para no tener
-    dos copias que se desincronicen.
-
-    Se buscan en varios ficheros porque ya se han mudado una vez: estaban en
-    index.html, pasaron a app.js, y estos scripts se quedaron fallando en
-    silencio durante semanas. Ahora, si vuelven a mudarse dentro del mismo
-    sitio, el fallo dice dónde se ha mirado."""
+    """Obtiene APP_ID y APP_KEY desde variables de entorno (TMB_APP_ID /
+    TMB_APP_KEY en CI) o, como respaldo, desde el código del cliente."""
+    env_id = os.environ.get("TMB_APP_ID", "").strip()
+    env_key = os.environ.get("TMB_APP_KEY", "").strip()
+    if env_id and env_key:
+        return env_id, env_key
     mirados = []
     for fichero in ("app.js", "index.html"):
         try:

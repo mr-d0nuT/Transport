@@ -186,7 +186,7 @@
         asa.style.cursor = 'pointer';
         asa.setAttribute('role', 'button');
         asa.setAttribute('tabindex', '0');
-        asa.setAttribute('aria-label', 'Desplegar o recoger el panel');
+        asa.setAttribute('aria-label', typeof window.t === 'function' ? window.t('Desplegar o recoger el panel') : 'Desplegar o recoger el panel');
         asa.addEventListener('keydown', e => {
             if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); asa.click(); }
         });

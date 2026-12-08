@@ -37,7 +37,7 @@
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
         ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-    let capa = null, reloj = null, pidiendo = false, encendido = false;
+    let capa = null, reloj = null, cuadro = null, pidiendo = false, encendido = false;
     const vivos = new Map();          // clave → { marker, de, a, t0, datos }
 
     // --- el horario compilado, que es lo que permite retroceder en el tiempo --
@@ -286,6 +286,8 @@
         return d.length > 20 ? d.slice(0, 19).trimEnd() + '…' : d;
     }
 
+    const T = (s, v) => (typeof window.t === 'function' ? window.t(s, v) : s);
+
     function icono(v) {
         const c = colorDe(v);
         const dibujo = (DIBUJO()[v.modo] || '');
@@ -293,7 +295,7 @@
         // Abajo: a dónde va y cuánto le falta para la siguiente parada. Si
         // está parado en ella, las barritas de pausa en vez del tiempo.
         const cola = v.parado
-            ? '<i class="veh-stop" title="parado en la parada"></i>'
+            ? `<i class="veh-stop" title="${esc(T('parado en la parada'))}"></i>`
             : `<span class="veh-t">${reloj(v.faltanSig)}</span>`;
         const dest = corta(v.destino || '');
         return L.divIcon({
@@ -302,7 +304,7 @@
                      <span class="veh-r1">
                        <svg class="veh-ico" viewBox="0 0 20 20" aria-hidden="true">${dibujo}</svg>
                        <b class="veh-l">${esc(v.linea)}</b>
-                       <i class="veh-aprox" title="posición calculada">≈</i>
+                       <i class="veh-aprox" title="${esc(T('posición calculada'))}">≈</i>
                      </span>
                      <span class="veh-r2">
                        ${dest ? `<span class="veh-d">${esc(dest)}</span>` : ''}${cola}
@@ -325,8 +327,6 @@
     // La ficha. Cada dato con su etiqueta delante: sin eso, tres nombres
     // uno debajo de otro no dicen cuál es el destino, cuál la parada que
     // viene y cuál la de después.
-    const T = (s, v) => (typeof window.t === 'function' ? window.t(s, v) : s);
-
     function ficha(v) {
         const reloj = min => min < 1 ? Math.max(0, Math.round(min * 60)) + ' s' : Math.round(min) + ' min';
         const limpia = n => String(n || '').replace(/^(Barcelona|BCN)\s*[-–]\s*/i, '').trim();
@@ -363,7 +363,7 @@
             const mk = L.marker(v.pos, { icon: icono(v), zIndexOffset: 400, riseOnHover: true })
                 .bindPopup(ficha(v), { className: 'veh-popup', closeButton: false, autoPan: false, maxWidth: 250, offset: [0, -4] });
             mk.addTo(capa);
-            vivos.set(v.clave, { marker: mk, de: v.pos, a: v.pos, t0: Date.now(), datos: v, u: v.u, uSello: Date.now() });
+            vivos.set(v.clave, { marker: mk, de: v.pos, a: v.pos, t0: 0, llegado: true, datos: v, u: v.u, uSello: Date.now() });
             return;
         }
         const antes = ya.marker.getLatLng();
@@ -379,26 +379,39 @@
         // queda ahí. Deslizarlo sería contradecir lo que dice su propia ficha.
         if (v.parado) {
             ya.marker.setLatLng(v.pos);
-            ya.de = v.pos; ya.a = v.pos; ya.t0 = 0;
+            ya.de = v.pos; ya.a = v.pos; ya.t0 = 0; ya.llegado = true;
             return;
         }
         ya.de = [antes.lat, antes.lng];
         ya.a = v.pos;
         ya.t0 = Date.now();
+        ya.llegado = false;
+        arrancaDesliza();
+    }
+
+    function arrancaDesliza() {
+        if (!encendido || cuadro || document.hidden || !vivos.size) return;
+        cuadro = requestAnimationFrame(desliza);
     }
 
     function desliza() {
+        cuadro = null;
+        if (!encendido || document.hidden) return;
         const ahora = Date.now();
+        let moviendo = false;
         vivos.forEach(x => {
+            if (x.llegado) return;
+            if (window.Capas && !window.Capas.on(x.datos.modo)) return;
             const k = Math.min(1, (ahora - x.t0) / DESLIZA);
-            if (k >= 1) return;
             const e = 1 - Math.pow(1 - k, 3);     // frena al llegar
             x.marker.setLatLng([
                 x.de[0] + (x.a[0] - x.de[0]) * e,
                 x.de[1] + (x.a[1] - x.de[1]) * e
             ]);
+            if (k >= 1) x.llegado = true;
+            else moviendo = true;
         });
-        if (encendido) requestAnimationFrame(desliza);
+        if (moviendo) cuadro = requestAnimationFrame(desliza);
     }
 
     function barre(vistos) {
@@ -688,7 +701,6 @@
         encendido = true;
         refresca();
         reloj = setInterval(refresca, REFRESCO);
-        requestAnimationFrame(desliza);
         let espera = null;
         m.on('moveend zoomend', () => {
             // Si el mapa se mueve porque va siguiendo a un vehículo, no es que
@@ -696,14 +708,24 @@
             if (window.Encuadre && window.Encuadre.siguiendo) return;
             clearTimeout(espera); espera = setTimeout(refresca, 700);
         });
-        window.addEventListener('capaschange', () => { aplicaCapas(); refresca(); });
+        window.addEventListener('capaschange', () => { aplicaCapas(); arrancaDesliza(); refresca(); });
         document.addEventListener('visibilitychange', () => {
-            if (document.hidden) { clearInterval(reloj); reloj = null; }
-            else if (!reloj) { refresca(); reloj = setInterval(refresca, REFRESCO); }
+            if (document.hidden) {
+                clearInterval(reloj); reloj = null;
+                if (cuadro) { cancelAnimationFrame(cuadro); cuadro = null; }
+            } else {
+                if (!reloj) { refresca(); reloj = setInterval(refresca, REFRESCO); }
+                arrancaDesliza();
+            }
         });
     }
 
-    function apaga() { encendido = false; clearInterval(reloj); reloj = null; limpia(); }
+    function apaga() {
+        encendido = false;
+        clearInterval(reloj); reloj = null;
+        if (cuadro) { cancelAnimationFrame(cuadro); cuadro = null; }
+        limpia();
+    }
 
     window.Estimados = { refresca, apaga, aplicaCapas, get cuantos() { return vivos.size; } };
 

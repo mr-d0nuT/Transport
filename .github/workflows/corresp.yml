@@ -17,6 +17,9 @@ jobs:
         with:
           python-version: '3.12'
       - name: Regenerar correspondencias.json desde la API de TMB
+        env:
+          TMB_APP_ID: ${{ secrets.TMB_APP_ID }}
+          TMB_APP_KEY: ${{ secrets.TMB_APP_KEY }}
         run: python3 scripts/build_corresp.py
       - name: Comprobar que el resultado tiene sentido
         run: |

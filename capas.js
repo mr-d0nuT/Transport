@@ -137,11 +137,16 @@
         L.DomEvent.disableClickPropagation(p);
         L.DomEvent.disableScrollPropagation(p);
 
+        const T = s => (typeof window.t === 'function' ? window.t(s) : s);
         const todasFuera = !on(modo) || (lista.length > 0 && lista.every(l => !lineaOn(modo, l.nombre)));
         const cab = document.createElement('div');
         cab.className = 'cl-cab';
-        cab.innerHTML = `<button type="button" class="cl-todas">${todasFuera ? 'Tots' : 'Cap'}</button>`;
-        cab.querySelector('.cl-todas').addEventListener('click', () => {
+        const btnTodas = document.createElement('button');
+        btnTodas.type = 'button';
+        btnTodas.className = 'cl-todas';
+        btnTodas.textContent = T(todasFuera ? 'Todos' : 'Ninguno');
+        cab.appendChild(btnTodas);
+        btnTodas.addEventListener('click', () => {
             if (todasFuera) { estado[modo] = true; ocultas[modo].clear(); }
             else { estado[modo] = false; }
             avisa(); abre(modo, boton);

@@ -109,6 +109,10 @@
         return d.length > 22 ? d.slice(0, 21).trimEnd() + '…' : d;
     }
 
+    const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
+        ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const T = (s, v) => (typeof window.t === 'function' ? window.t(s, v) : s);
+
     function icono(v) {
         const c = colorDe(v.linea, v.red);
         const tipo = TIPO_RED[v.red] || 'tren';
@@ -116,7 +120,7 @@
         // Abajo, a dónde va y el retraso. Si está parado en la estación, las
         // barritas de pausa en vez del retraso.
         const cola = v.parado
-            ? '<i class="veh-stop" title="parado en la estación"></i>'
+            ? `<i class="veh-stop" title="${esc(T('parado en la estación'))}"></i>`
             : (v.retraso > 0 ? `<span class="veh-t veh-mal">+${v.retraso}</span>` : '');
         const abajo = (dest || cola)
             ? `<span class="veh-r2">${dest ? `<span class="veh-d">${esc(dest)}</span>` : ''}${cola}</span>`
@@ -134,10 +138,6 @@
             iconSize: [0, 0], iconAnchor: [0, 0]
         });
     }
-
-
-    const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
-        ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
     const nombreRenfe = c => {
         if (typeof renfeStation !== 'function') return '';
@@ -161,8 +161,6 @@
 
     // La ficha, con cada dato etiquetado: sin etiquetas, dos nombres seguidos
     // no dicen cuál es el destino y cuál la estación que viene.
-    const T = (s, v) => (typeof window.t === 'function' ? window.t(s, v) : s);
-
     function ficha(v) {
         const c = colorDe(v.linea, v.red);
         const limpia = n => String(n || '').replace(/^(Barcelona|BCN)\s*[-–]\s*/i, '').trim();
@@ -291,7 +289,9 @@
             // Un tren parado en la estación no se desliza: salta a su sitio y
             // se queda, que si no la ficha dice «parado» y el icono anda.
             vivo.t0 = v.parado ? ahora - DESLIZA : ahora;
+            vivo.llegado = !!v.parado;
             if (v.parado) vivo.marker.setLatLng(vivo.a);
+            else arrancaDesliza();
             const cambiaIcono = vivo.datos.linea !== v.linea
                 || (vivo.datos.retraso >= 5) !== (v.retraso >= 5)
                 || !!vivo.datos.parado !== !!v.parado;
@@ -303,12 +303,23 @@
         const marker = L.marker([v.lat, v.lon], { icon: icono(v), zIndexOffset: 400, interactive: true })
             .bindPopup(ficha(v), { className: 'veh-popup', closeButton: false, autoPan: false, maxWidth: 250, offset: [0, -4] });
         marker.addTo(capa);
-        vivos.set(v.id, { marker, de: [v.lat, v.lon], a: [v.lat, v.lon], t0: ahora, visto: Date.now(), datos: v });
+        vivos.set(v.id, { marker, de: [v.lat, v.lon], a: [v.lat, v.lon], t0: ahora - DESLIZA, llegado: true, visto: Date.now(), datos: v });
+    }
+
+    function arrancaDesliza() {
+        if (!encendido || cuadro || document.hidden || !vivos.size) return;
+        if (window.Capas && !window.Capas.on('tren')) return;
+        cuadro = requestAnimationFrame(desliza);
     }
 
     function desliza() {
+        cuadro = null;
+        if (!encendido || document.hidden) return;
+        if (window.Capas && !window.Capas.on('tren')) return;
         const ahora = performance.now();
+        let moviendo = false;
         vivos.forEach(v => {
+            if (v.llegado) return;
             const k = Math.min(1, (ahora - v.t0) / DESLIZA);
             // Suavizado en la salida: arranca a su ritmo y se posa, que es como
             // se mueve un tren y no como se mueve una animación lineal.
@@ -316,8 +327,10 @@
             const lat = v.de[0] + (v.a[0] - v.de[0]) * e;
             const lon = v.de[1] + (v.a[1] - v.de[1]) * e;
             v.marker.setLatLng([lat, lon]);
+            if (k >= 1) v.llegado = true;
+            else moviendo = true;
         });
-        cuadro = requestAnimationFrame(desliza);
+        if (moviendo) cuadro = requestAnimationFrame(desliza);
     }
 
     function barreLosIdos() {
@@ -403,7 +416,6 @@
         capa = L.layerGroup().addTo(m);
         tira();
         reloj = setInterval(tira, REFRESCO);
-        cuadro = requestAnimationFrame(desliza);
         // Al arrastrar el mapa se pide lo nuevo, pero una sola vez al parar.
         let espera2 = null;
         m.on('moveend zoomend', () => {
@@ -412,9 +424,18 @@
             espera2 = setTimeout(() => { marcaZoom(); tira(); }, 350);
         });
         marcaZoom();
-        // Con la pestaña de fondo no se pide nada: ni batería ni cuota.
-        document.addEventListener('visibilitychange', () => { if (!document.hidden) tira(); });
-        window.addEventListener('capaschange', aplicaCapas);
+        // Con la pestaña de fondo no se pide ni se anima nada: ni batería ni cuota.
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) {
+                clearInterval(reloj); reloj = null;
+                if (cuadro) { cancelAnimationFrame(cuadro); cuadro = null; }
+            } else {
+                tira();
+                if (!reloj) reloj = setInterval(tira, REFRESCO);
+                arrancaDesliza();
+            }
+        });
+        window.addEventListener('capaschange', () => { aplicaCapas(); arrancaDesliza(); });
     }
 
     // Las siluetas las usa también estimados.js, que pinta los buses y metros
@@ -428,7 +449,8 @@
         get cuantos() { return vivos.size; },
         apaga() {
             encendido = false;
-            clearInterval(reloj); cancelAnimationFrame(cuadro);
+            clearInterval(reloj); reloj = null;
+            if (cuadro) { cancelAnimationFrame(cuadro); cuadro = null; }
             if (capa) capa.clearLayers();
             vivos.clear();
         }
