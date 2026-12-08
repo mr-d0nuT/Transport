@@ -416,6 +416,16 @@
             padding: 15px 16px; border-radius: var(--radius); font-size: .92rem; font-weight: 600;
             display: none; margin-bottom: 14px; text-align: center; line-height: 1.45;
         }
+        .error-msg { position: relative; padding-right: 44px; }
+        .error-msg .err-cerrar {
+            position: absolute; top: 6px; right: 6px; margin: 0;
+            width: 34px; height: 34px; border-radius: 10px;
+            background: none; border: none; color: var(--primary);
+            font-size: 1rem; font-weight: 800; cursor: pointer; opacity: .75;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .error-msg .err-cerrar:hover { opacity: 1; background: color-mix(in srgb, var(--primary) 12%, transparent); }
+        .error-msg .err-cerrar:active { transform: scale(.92); }
         .error-msg button { margin-top: 10px; display: inline-block; background: var(--primary); color: #fff; }
         .status-msg { text-align: center; color: var(--text-soft); padding: 14px 0 6px; font-weight: 600; font-size: .92rem; display: none; }
 
@@ -1040,6 +1050,19 @@
         .map-fab.ar { bottom: 68px; font-size: 20px; }
         .map-fab.capas-mapa { bottom: 124px; font-size: 19px; }
         .map-fab.lupa { bottom: 180px; font-size: 19px; }
+        /* El de casa no es una tarjeta con un icono dentro: el icono ES el
+           botón, así que se le quita el fondo, el borde y el desenfoque y se
+           deja que el SVG ocupe todo el hueco. */
+        .map-fab.casa {
+            bottom: 236px; background: none; border: 0; padding: 0;
+            -webkit-backdrop-filter: none; backdrop-filter: none;
+            box-shadow: 0 3px 10px rgba(0, 0, 0, .34);
+            border-radius: 50%; overflow: visible;
+        }
+        .map-fab.casa svg { width: 100%; height: 100%; display: block; overflow: visible; }
+        /* Sin casa guardada, el botón no promete una ruta que no puede dar:
+           pierde el color y la flecha, que es lo que prometía la ruta. */
+        .map-fab.casa.sin-casa { opacity: .62; filter: saturate(.12); }
 
         /* FAB de recentrar durante navegación */
         #tripRecenter {
@@ -1288,7 +1311,8 @@
         .map-fab.ar { top: 130px !important; }
         .map-fab.capas-mapa { top: 180px !important; }
         .map-fab.lupa { top: 230px !important; }
-        #tripRecenter { position: fixed !important; z-index: 50 !important; top: 280px !important; right: 20px !important; }
+        .map-fab.casa { top: 280px !important; }
+        #tripRecenter { position: fixed !important; z-index: 50 !important; top: 330px !important; right: 20px !important; }
         .map-hint-pill { position: fixed !important; z-index: 50 !important; top: 20px !important; bottom: auto !important; left: 50% !important; transform: translateX(-50%) !important; }
 
         .bottom-sheet {
