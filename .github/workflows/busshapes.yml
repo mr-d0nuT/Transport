@@ -46,4 +46,15 @@ jobs:
           git add -A amb-lines.json
           git diff --cached --quiet && echo 'sin cambios' && exit 0
           git commit -m 'Recorridos de bus de AMB al día'
-          git push
+          # Varios de estos workflows corren a la misma hora y además la
+          # web se despliega desde main: si otro ha empujado mientras este
+          # generaba datos, el push se rechaza y el trabajo se tira a la
+          # basura. Se reintenta reaplicando el commit encima de lo nuevo.
+          empujado=0
+          for intento in 1 2 3 4 5; do
+            if git push; then empujado=1; break; fi
+            echo "Push rechazado (intento $intento): rebase y reintento"
+            git pull --rebase --autostash origin main || exit 1
+            sleep $((intento * 5))
+          done
+          [ "$empujado" = 1 ] || { echo "No se ha podido empujar tras 5 intentos"; exit 1; }
