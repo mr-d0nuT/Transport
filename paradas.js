@@ -284,6 +284,10 @@
             riseOnHover: true
         });
         mk._tipo = s.type;
+        // Qué líneas paran aquí: con la sublista de capas se puede apagar una
+        // línea suelta, y una parada a la que ya no llega nada sobra.
+        mk._modoCapa = MODO[s.type] || 'tren';
+        mk._lineas = (lineasDe(s).ls || []).map(x => String(x).toUpperCase());
         mk._nombre = s.boca
             ? `<b>${s.boca}</b><span>${s.name || ''}</span>`
             : (s.name || '');
@@ -412,6 +416,7 @@
             }
         });
         puestas.forEach(mk => { if (mk._grande === undefined) mk._grande = grande; });
+        aplicaLineas();
         nombresFijos(z);
     }
 
@@ -427,11 +432,25 @@
         const m = elMapa();
         if (!m) return;
         m.on('moveend zoomend', luego);
-        window.addEventListener('capaschange', luego);
+        window.addEventListener('capaschange', () => { aplicaLineas(); luego(); });
         pinta();
     }
 
-    window.Paradas = { pinta, refresca: luego, get cuantas() { return puestas.size; } };
+    // Una parada se esconde cuando TODAS sus líneas están apagadas. Si no se
+    // sabe qué líneas tiene (algunas paradas de bus no lo publican), se deja:
+    // mejor una parada de más que esconder algo que sí circula.
+    function aplicaLineas() {
+        if (!window.Capas || !window.Capas.lineaOn) return;
+        puestas.forEach(mk => {
+            const el = mk.getElement && mk.getElement();
+            if (!el) return;
+            const ls = mk._lineas || [];
+            const ver = !ls.length || ls.some(l => window.Capas.lineaOn(mk._modoCapa, l));
+            el.style.display = ver ? '' : 'none';
+        });
+    }
+
+    window.Paradas = { pinta, refresca: luego, aplicaLineas, get cuantas() { return puestas.size; } };
 
     const espera = setInterval(() => {
         if (elMapa() && window.L) { clearInterval(espera); enciende(); }

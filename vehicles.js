@@ -337,7 +337,9 @@
     function aplicaCapas() {
         if (!window.Capas) return;
         vivos.forEach(v => {
-            const ver = window.Capas.on(MODO_RED[v.datos.red] || 'tren');
+            const modo = MODO_RED[v.datos.red] || 'tren';
+            const ver = window.Capas.on(modo)
+                && (!window.Capas.lineaOn || window.Capas.lineaOn(modo, v.datos.linea));
             const el = v.marker.getElement();
             if (el) el.style.display = ver ? '' : 'none';
         });

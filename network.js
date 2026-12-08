@@ -272,7 +272,8 @@
         if (!capa || !window.Capas) return;
         capa.eachLayer(l => {
             if (!l._modo || !l.setStyle) return;
-            const ver = window.Capas.on(l._modo);
+            const ver = window.Capas.on(l._modo)
+                && (!window.Capas.lineaOn || window.Capas.lineaOn(l._modo, l._nombre));
             l.setStyle({ opacity: ver ? (l._op != null ? l._op : .95) : 0 });
             if (l.setInteractive) { try { l.setInteractive(ver); } catch {} }
         });

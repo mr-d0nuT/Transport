@@ -675,7 +675,9 @@
         vivos.forEach(x => {
             const el = x.marker.getElement && x.marker.getElement();
             if (!el || !window.Capas) return;
-            el.style.display = window.Capas.on(x.datos.modo) ? '' : 'none';
+            const ver = window.Capas.on(x.datos.modo)
+                && (!window.Capas.lineaOn || window.Capas.lineaOn(x.datos.modo, x.datos.linea));
+            el.style.display = ver ? '' : 'none';
         });
     }
 

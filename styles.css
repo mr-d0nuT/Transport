@@ -1409,6 +1409,38 @@ body:has(.bottom-sheet[data-lado="dreta"]) .leaflet-control-container .leaflet-r
 }
 .capa-btn { position: relative; }
 .capa-btn:hover { background: var(--border); }
+.capa-btn.abierto { background: var(--border); box-shadow: inset 2px 0 0 var(--primary); }
+
+/* --- La sublista de líneas, desplegada a la derecha del botón ----------
+   Cada línea con su número y su color: se tocan para que aparezcan o
+   desaparezcan del mapa (trazado, vehículos y paradas a la vez). Arriba,
+   un Tots/Cap para no ir una por una. */
+.capas-lineas {
+    position: absolute; z-index: 1001;
+    width: min(252px, calc(100vw - 120px));
+    max-height: min(330px, 56vh); overflow-y: auto; overscroll-behavior: contain;
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 12px; box-shadow: var(--shadow-lg);
+    padding: 8px; animation: slideUp .16s ease both;
+}
+.cl-cab { display: flex; justify-content: flex-end; margin-bottom: 7px; }
+.cl-todas {
+    border: 1px solid var(--border-strong); background: var(--bg-deep);
+    color: var(--text-soft); font: 800 .66rem/1 system-ui, sans-serif;
+    padding: 5px 11px; border-radius: 999px; cursor: pointer; letter-spacing: .3px;
+}
+.cl-todas:hover { background: var(--border); color: var(--text); }
+.cl-rejilla { display: flex; flex-wrap: wrap; gap: 5px; }
+.cl-vacio { color: var(--text-faint); font-size: .72rem; font-weight: 700; padding: 4px; }
+.cl-chip {
+    border: 1.5px solid var(--c, #888); background: none; color: var(--text-faint);
+    font: 800 .68rem/1 system-ui, sans-serif; letter-spacing: -.02em;
+    min-width: 30px; padding: 5px 7px; border-radius: 7px; cursor: pointer;
+    opacity: .5; transition: opacity .14s, background .14s, color .14s;
+    -webkit-tap-highlight-color: transparent;
+}
+.cl-chip.on { background: var(--c, #888); color: #fff; opacity: 1; }
+.cl-chip:active { transform: scale(.94); }
 
 /* El aro de foco global dibujaba un rectángulo naranja alrededor de la línea
    del mapa que tocabas: un box-shadow sobre un <path> de SVG se pinta en la
