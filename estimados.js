@@ -288,6 +288,23 @@
 
     const T = (s, v) => (typeof window.t === 'function' ? window.t(s, v) : s);
 
+
+    // Al abrir la ficha, la cápsula del vehículo quedaba justo debajo y se veían
+    // las dos cosas encima. Mientras la ficha está abierta la cápsula se esconde;
+    // al cerrarla (tocando fuera, o el mismo vehículo otra vez) vuelve.
+    // Dentro del propio 'popupclose', Leaflet todavía contesta que la ficha
+    // está abierta (la quita del mapa después de avisar), así que el evento
+    // dice lo que pasa y isPopupOpen() solo se consulta fuera de él.
+    function tapa(mk, oculta) {
+        const el = mk.getElement();
+        if (el) el.classList.toggle('veh-tapado',
+            oculta === undefined ? mk.isPopupOpen() : !!oculta);
+    }
+    function enganchaTapa(mk) {
+        mk.on('popupopen', () => tapa(mk, true));
+        mk.on('popupclose', () => tapa(mk, false));
+    }
+
     function icono(v) {
         const c = colorDe(v);
         const dibujo = (DIBUJO()[v.modo] || '');
@@ -331,8 +348,10 @@
         const reloj = min => min < 1 ? Math.max(0, Math.round(min * 60)) + ' s' : Math.round(min) + ' min';
         const limpia = n => String(n || '').replace(/^(Barcelona|BCN)\s*[-–]\s*/i, '').trim();
         const c = colorDe(v);
+        // El ≈ solo no lo entiende nadie, y ocupaba una fila entera para un
+        // carácter. Ahora lleva al lado lo que quiere decir, en la misma fila.
         const linea = `<div class="vp-h"><span class="vp-l">${esc(v.linea)}</span>`
-            + `<span class="vp-aprox" title="${esc(T('posición calculada'))}">≈</span></div>`;
+            + `<span class="vp-aprox">≈ <em>${esc(T('posición calculada'))}</em></span></div>`;
 
         const pares = [];
         if (v.origen) pares.push([T('Origen'), esc(limpia(v.origen)), '']);
@@ -362,6 +381,7 @@
         if (!ya) {
             const mk = L.marker(v.pos, { icon: icono(v), zIndexOffset: 400, riseOnHover: true })
                 .bindPopup(ficha(v), { className: 'veh-popup', closeButton: false, autoPan: false, maxWidth: 250, offset: [0, -4] });
+            enganchaTapa(mk);
             mk.addTo(capa);
             vivos.set(v.clave, { marker: mk, de: v.pos, a: v.pos, t0: 0, llegado: true, datos: v, u: v.u, uSello: Date.now() });
             return;
@@ -373,7 +393,7 @@
         ya.u = v.u;
         ya.uSello = Date.now();
         ya.marker.setPopupContent(ficha(v));
-        if (eraParado !== !!v.parado) ya.marker.setIcon(icono(v));
+        if (eraParado !== !!v.parado) { ya.marker.setIcon(icono(v)); tapa(ya.marker); }
         if (quieto) return;
         // Parado quiere decir parado: se planta en la parada de un salto y se
         // queda ahí. Deslizarlo sería contradecir lo que dice su propia ficha.

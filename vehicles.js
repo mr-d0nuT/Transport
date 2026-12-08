@@ -113,6 +113,23 @@
         ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const T = (s, v) => (typeof window.t === 'function' ? window.t(s, v) : s);
 
+
+    // Al abrir la ficha, la cápsula del vehículo quedaba justo debajo y se veían
+    // las dos cosas encima. Mientras la ficha está abierta la cápsula se esconde;
+    // al cerrarla (tocando fuera, o el mismo vehículo otra vez) vuelve.
+    // Dentro del propio 'popupclose', Leaflet todavía contesta que la ficha
+    // está abierta (la quita del mapa después de avisar), así que el evento
+    // dice lo que pasa y isPopupOpen() solo se consulta fuera de él.
+    function tapa(mk, oculta) {
+        const el = mk.getElement();
+        if (el) el.classList.toggle('veh-tapado',
+            oculta === undefined ? mk.isPopupOpen() : !!oculta);
+    }
+    function enganchaTapa(mk) {
+        mk.on('popupopen', () => tapa(mk, true));
+        mk.on('popupclose', () => tapa(mk, false));
+    }
+
     function icono(v) {
         const c = colorDe(v.linea, v.red);
         const tipo = TIPO_RED[v.red] || 'tren';
@@ -296,12 +313,13 @@
                 || (vivo.datos.retraso >= 5) !== (v.retraso >= 5)
                 || !!vivo.datos.parado !== !!v.parado;
             vivo.datos = v;
-            if (cambiaIcono) vivo.marker.setIcon(icono(v));
+            if (cambiaIcono) { vivo.marker.setIcon(icono(v)); tapa(vivo.marker); }
             if (vivo.marker.isPopupOpen()) vivo.marker.setPopupContent(ficha(v));
             return;
         }
         const marker = L.marker([v.lat, v.lon], { icon: icono(v), zIndexOffset: 400, interactive: true })
             .bindPopup(ficha(v), { className: 'veh-popup', closeButton: false, autoPan: false, maxWidth: 250, offset: [0, -4] });
+        enganchaTapa(marker);
         marker.addTo(capa);
         vivos.set(v.id, { marker, de: [v.lat, v.lon], a: [v.lat, v.lon], t0: ahora - DESLIZA, llegado: true, visto: Date.now(), datos: v });
     }

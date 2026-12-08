@@ -12,9 +12,9 @@
         // El diccionario (I18N, más abajo) va indexado por el texto en castellano:
         // lo que falte por traducir sale en castellano en vez de quedarse en blanco.
         const LANGS = {
-            ca: {"Pasar a modo claro":"Passa a mode clar","Pasar a modo oscuro":"Passa a mode fosc","Modo claro u oscuro":"Mode clar o fosc", name: 'Català', flag: `<svg class="flag" viewBox="0 0 30 20" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect width="30" height="20" fill="#FCDD09"/><g fill="#DA121A"><rect y="2.2" width="30" height="2.2"/><rect y="6.7" width="30" height="2.2"/><rect y="11.1" width="30" height="2.2"/><rect y="15.6" width="30" height="2.2"/></g></svg>` },
+            ca: {"{n} operadores":"{n} operadors","Pasar a modo claro":"Passa a mode clar","Pasar a modo oscuro":"Passa a mode fosc","Modo claro u oscuro":"Mode clar o fosc", name: 'Català', flag: `<svg class="flag" viewBox="0 0 30 20" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect width="30" height="20" fill="#FCDD09"/><g fill="#DA121A"><rect y="2.2" width="30" height="2.2"/><rect y="6.7" width="30" height="2.2"/><rect y="11.1" width="30" height="2.2"/><rect y="15.6" width="30" height="2.2"/></g></svg>` },
             es: { name: 'Castellano', flag: `<svg class="flag" viewBox="0 0 30 20" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect width="30" height="20" fill="#AA151B"/><rect y="5" width="30" height="10" fill="#F1BF00"/></svg>` },
-            en: {"Pasar a modo claro":"Switch to light mode","Pasar a modo oscuro":"Switch to dark mode","Modo claro u oscuro":"Light or dark mode", name: 'English', flag: `<svg class="flag" viewBox="0 0 60 40" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><clipPath id="ukA"><rect width="60" height="40"/></clipPath><g clip-path="url(#ukA)"><rect width="60" height="40" fill="#012169"/><path d="M0,0 60,40 M60,0 0,40" stroke="#fff" stroke-width="8"/><path d="M0,0 30,20 M60,0 30,20 M0,40 30,20 M60,40 30,20" stroke="#C8102E" stroke-width="4"/><path d="M30,0 V40 M0,20 H60" stroke="#fff" stroke-width="13"/><path d="M30,0 V40 M0,20 H60" stroke="#C8102E" stroke-width="8"/></g></svg>` }
+            en: {"{n} operadores":"{n} operators","Pasar a modo claro":"Switch to light mode","Pasar a modo oscuro":"Switch to dark mode","Modo claro u oscuro":"Light or dark mode", name: 'English', flag: `<svg class="flag" viewBox="0 0 60 40" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><clipPath id="ukA"><rect width="60" height="40"/></clipPath><g clip-path="url(#ukA)"><rect width="60" height="40" fill="#012169"/><path d="M0,0 60,40 M60,0 0,40" stroke="#fff" stroke-width="8"/><path d="M0,0 30,20 M60,0 30,20 M0,40 30,20 M60,40 30,20" stroke="#C8102E" stroke-width="4"/><path d="M30,0 V40 M0,20 H60" stroke="#fff" stroke-width="13"/><path d="M30,0 V40 M0,20 H60" stroke="#C8102E" stroke-width="8"/></g></svg>` }
         };
 
         const I18N = {
@@ -311,6 +311,10 @@
             map.on('click', () => { if (window.Sheet) window.Sheet.collapse(); });
             map.on('dragstart', () => { if (window.Sheet) window.Sheet.collapse(); });
 
+            // La aureola de la parada elegida se dibuja al tamaño de su señal,
+            // y la señal crece con el zoom: hay que rehacerla al acercarse.
+            map.on('zoomend', () => { try { highlightMarkers(); } catch {} });
+
             // Mantener pulsado (o clic derecho) en el mapa = explorar esa zona o ir a ella
             map.on('contextmenu', e => {
                 const { lat, lng } = e.latlng;
@@ -357,6 +361,22 @@
                            <circle cx="14.5" cy="25" r="2.2"/>
                            <circle cx="23.5" cy="25" r="2.2"/>
                          </g>`;
+            }
+            // Seleccionada: NO se pinta una segunda señal encima de la que el
+            // mapa ya tiene puesta (paradas.js). Solo una aureola que late y va
+            // cambiando de color a su alrededor, que señala sin tapar.
+            if (selected) {
+                const z = (window.map && map.getZoom) ? map.getZoom() : 15;
+                const alto = z >= 16 ? 38 : z >= 14 ? 30 : 23;   // el de paradas.js
+                const lado = Math.round(alto * 1.8);
+                return L.divIcon({
+                    className: 'au-wrap',
+                    html: '<div class="stop-halo"></div>',
+                    iconSize: [lado, lado],
+                    // la señal cuelga de un palito de 9 px: su centro queda ahí arriba
+                    iconAnchor: [Math.round(lado / 2), Math.round(lado / 2 + 9 + alto / 2)],
+                    popupAnchor: [0, -Math.round(lado / 2)]
+                });
             }
             return L.divIcon({
                 className: '',
@@ -678,7 +698,7 @@
 
                 if (seq !== fetchSeq) return; // llegó tarde: el usuario ya pidió otra parada
 
-                renderStopCard(stop);
+                renderStopCard(stop, departures);
                 renderDepartures(departures, isSilent);
                 if (!isSilent) pushRecent(stop);
                 renderFavs();
@@ -706,17 +726,26 @@
             if (si && window.Sheet) window.Sheet.reveal();
         }
 
-        function renderStopCard(stop) {
+        function renderStopCard(stop, salidas) {
             muestraParada(true);
             document.getElementById('stopName').innerText = stop.name || (t('Parada') + ' ' + (stop.code || ''));
             const trainLines = stop.type === 'train'
                 ? [...new Set(((stop.dirs || (renfeStation(stop.code) || {}).dirs) || []).map(d => d[0]))].join(' · ')
                 : '';
+            // Fuera del área de TMB la gente no conoce las líneas por su código
+            // («L268»), sino por quién las lleva: la Hispano Igualadina, Autocars
+            // Plana… Si en esta parada paran varios operadores no se puede poner
+            // uno solo sin mentir, así que se dice cuántos son.
+            const ops = [...new Set((salidas || []).map(d => d.op).filter(Boolean))];
+            const quienes = ops.length === 1 ? nombreOperador(ops[0])
+                          : ops.length > 1 ? t('{n} operadores', { n: ops.length })
+                          : '';
             const sub = stop.type === 'bus' ? `Bus ${stop.amb ? 'AMB' : 'TMB'} · ${t('Parada')} ${stop.code}`
                       : stop.type === 'metro' ? `Metro${stop.lines ? ' · ' + stop.lines : ''}`
                       : stop.type === 'train' ? `Rodalies · Renfe${trainLines ? ' · ' + trainLines : ''}`
                       : stop.type === 'fgc' ? 'FGC'
-                      : stop.type === 'hbus' ? t('Bus · según horario oficial')
+                      : (stop.type === 'hbus' || stop.type === 'cbus')
+                          ? (quienes ? 'Bus · ' + quienes : t('Bus · según horario oficial'))
                       : 'Tram';
             // Debajo del nombre, la marca de quien lleva la estación: el rombo
             // del metro con el color de su línea, el anagrama de FGC, el
@@ -925,6 +954,27 @@
                 '</span>';
         }
 
+        // Los nombres del NAP vienen con ruido: el código delante («25 Osona
+        // Bus»), la forma jurídica detrás («…, SA») o las siglas metidas entre
+        // guiones. Esto deja lo que la gente dice de verdad; el nombre entero
+        // se guarda en el title por si alguien quiere comprobarlo.
+        function nombreOperador(bruto) {
+            let s = String(bruto || '').trim();
+            if (!s) return '';
+            s = s.replace(/^\d+\s+/, '');
+            const sigla = s.match(/-\s*([A-ZÀ-Ü]{3,8})\s*-/);
+            if (sigla) return sigla[1];
+            const parentesis = s.match(/\(([A-ZÀ-Ü]{2,8})\)/);
+            if (parentesis) return parentesis[1];
+            s = s.replace(/,?\s*S\.?A\.?\s*$/i, '').replace(/^S\.?A\.?\s+/i, '').trim();
+            const trozos = s.split(',').map(x => x.trim()).filter(Boolean);
+            if (trozos.length > 1) {
+                const empresa = trozos.find(x => /^empresa\b/i.test(x));
+                return empresa || trozos.reduce((a, b) => (b.length < a.length ? b : a));
+            }
+            return s;
+        }
+
         function renderDepartures(departures, isSilent) {
             hideError();
             setLoading(null);
@@ -935,6 +985,10 @@
                 return;
             }
 
+            // El operador solo se dice donde resuelve algo: en el bus de fuera
+            // del área de TMB. En FGC o Renfe pondría «FGC» junto a un tren de FGC.
+            const diOperador = !!currentStop &&
+                (currentStop.type === 'hbus' || currentStop.type === 'cbus');
             departures.sort((a, b) => a.arriveAt - b.arriveAt);
             window._departures = departures; // referencia para los desplegables
             const linea = timelineHTML(departures);
@@ -948,7 +1002,8 @@
                         <div class="bus-card-content ${isSilent ? 'blink' : ''}" onclick="toggleItinerary(${i}, this.parentElement)">
                             <div class="bus-line" style="background:${d.color}${d.textColor ? ';color:' + d.textColor : ''}">${esc(d.line)}</div>
                             <div class="bus-info">
-                                <div class="bus-dest-label">${t('hacia')}</div>
+                                <div class="bus-dest-label">${t('hacia')}${
+                                    d.op && diOperador ? `<span class="bus-op" title="${esc(d.op)}">${esc(nombreOperador(d.op))}</span>` : ''}</div>
                                 <div class="bus-dest">${esc(d.dest)}</div>
                                 ${d.next ? `<div class="bus-next">${esc(d.next)}</div>` : ''}
                                 ${d.occ ? `<div class="occ-badge ${d.occ.high ? 'occ-high' : ''}">${d.occ.icon || '👥'} ${esc(d.occ.label)}${barrasCoches(d.occ.coches)}</div>` : ''}
@@ -2646,6 +2701,10 @@
                 const f = items[0];
                 departures.push({
                     line: lineFmt(d.lines[f.li][0]), color, dest: d.heads[f.hi],
+                    // Quién lleva la línea. Fuera de Barcelona nadie dice «L268»:
+                    // dicen «la Hispano Igualadina». Viene en los horarios
+                    // compilados (lines[2]) de FGC, Renfe y el bus de Catalunya.
+                    op: (d.lines[f.li] || [])[2] || '',
                     mins: Math.max(0, f.rel - nowMin), arriveAt: f.at, sched: true,
                     next: t('Llegada a destino: {t}', { t: fmtSchedMin(f.arrEnd) }) +
                         (items[1] ? ' · ' + t('Siguiente: {t}', { t: fmtSchedMin(items[1].dep) }) : ''),
@@ -8204,27 +8263,47 @@ let hudEnabled = true;
 let isRunning = false;
 let runTimeout = null;
 
+// Dejar el móvil de un porrazo sobre la mesa daba un pico de 30-50 m/s2 y el
+// HUD se abría solo: bastaba UNA muestra por encima de 15. Pero un golpe es un
+// pico aislado y correr son muchos picos seguidos al ritmo de la zancada, así
+// que ahora se mide la cadencia. Un porrazo no la tiene y ya no entra.
+const HUD_PICO = 12;        // m/s2 a partir de los cuales cuenta como zancada
+const HUD_PASO_MIN = 220;   // ms entre zancadas: por debajo es el rebote del mismo golpe
+const HUD_PASO_MAX = 700;   // y por encima no es correr, es andar o moverse
+const HUD_ZANCADAS = 4;     // cuántas seguidas hacen falta para creérselo
+let hudUltimoPico = 0, hudZancadas = 0, hudArmado = true;
+
 if (window.DeviceMotionEvent) {
     window.addEventListener('devicemotion', event => {
         if (!hudEnabled || !window._departures || window._departures.length === 0) return;
-        
+
         const acc = event.acceleration;
         if (!acc) return;
-        const totalAcc = Math.abs(acc.x) + Math.abs(acc.y) + Math.abs(acc.z);
-        
-        // Si el usuario agita el móvil o va corriendo (aceleración brusca > 15m/s2)
-        if (totalAcc > 15) {
-            if (!isRunning) {
-                isRunning = true;
-                showHUD();
-            }
-            clearTimeout(runTimeout);
-            runTimeout = setTimeout(() => {
-                isRunning = false;
-                hideHUD();
-            }, 3000); // 3 segundos sin correr para ocultarlo
-        }
+        const fuerza = Math.abs(acc.x || 0) + Math.abs(acc.y || 0) + Math.abs(acc.z || 0);
+
+        // Fuera del pico se rearma: así un pico largo cuenta una vez, no cien
+        if (fuerza < HUD_PICO) { hudArmado = true; return; }
+        if (!hudArmado) return;
+        hudArmado = false;
+
+        const ahora = Date.now(), hueco = ahora - hudUltimoPico;
+        hudUltimoPico = ahora;
+        hudZancadas = (hueco >= HUD_PASO_MIN && hueco <= HUD_PASO_MAX) ? hudZancadas + 1 : 1;
+        if (hudZancadas < HUD_ZANCADAS) return;
+
+        if (!isRunning) { isRunning = true; showHUD(); }
+        clearTimeout(runTimeout);
+        runTimeout = setTimeout(cierraHUD, 3000);   // 3 s sin correr y se va
     });
+}
+
+// Si se abre cuando no toca, que se pueda cerrar de un toque y no haya que
+// esperar mirando una pantalla de color.
+function cierraHUD() {
+    clearTimeout(runTimeout);
+    isRunning = false;
+    hudZancadas = 0;
+    hideHUD();
 }
 
 function showHUD() {
@@ -8233,6 +8312,7 @@ function showHUD() {
         hud = document.createElement('div');
         hud.id = 'hudLayer';
         hud.innerHTML = '<div id="hudLine"></div><div id="hudTime"></div><div id="hudUnit">min</div>';
+        hud.addEventListener('click', cierraHUD);
         document.body.appendChild(hud);
     }
     
