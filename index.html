@@ -13,6 +13,18 @@
     <link rel="apple-touch-icon" href="apple-touch-icon.png">
     <link rel="manifest" href="manifest.webmanifest">
 
+    <!-- El tema, ANTES de que se pinte nada: si no, al arrancar de noche se
+         ve un fogonazo blanco mientras carga el resto. -->
+    <script>
+        (function () {
+            var g = null;
+            try { g = localStorage.getItem('somhi_tema'); } catch (e) {}
+            var auto = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'fosc' : 'clar';
+            document.documentElement.dataset.tema = (g === 'clar' || g === 'fosc') ? g : auto;
+            document.documentElement.dataset.temaModo = (g === 'clar' || g === 'fosc') ? g : 'auto';
+        })();
+    </script>
+
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="assets/leaflet.polylineoffset.js"></script>
@@ -48,7 +60,7 @@
             <button class="lang-btn" id="langBtn" onclick="toggleLangMenu(event)" aria-haspopup="true" aria-expanded="false" data-i18n-label="Idioma"></button>
             <div class="lang-menu" id="langMenu"></div>
         </div>
-        <div class="live-badge"><span data-i18n="En directo">En directo</span></div>
+        <button class="tema-btn" id="temaBtn" onclick="cambiaTema()" data-i18n-label="Modo claro u oscuro" aria-label="Modo claro u oscuro"></button>
     </header>
 
     <!-- Panel de navegación en vivo (Iniciar trayecto) -->

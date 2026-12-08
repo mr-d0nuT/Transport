@@ -1,38 +1,68 @@
 /* ============================================================================
-   TREN · BUS · METRO · TRAM — cuatro botones, cuatro capas
+   RODALIES · FGC · METRO · TMB · AMB · ALTRES · TRAM — uno por operador
    ----------------------------------------------------------------------------
    Debajo del + y el − del zoom. Cada uno enciende o apaga, de ese modo a la vez:
    su trazado, sus vehículos en vivo y sus paradas en el mapa. Así se puede
    dejar el mapa con lo único que importa en ese momento.
 
+   Cada botón lleva la marca de su operador, la misma que se ve en la calle y
+   en la señal de la parada (logos.js): el rombo del metro, el anagrama de FGC,
+   el de Renfe, el del TRAM y la mancha de TMB para el bus.
+
    Lo que hay detrás de cada botón:
-     🚆 tren   trazado de Rodalies y FGC (compilado) · trenes en vivo de los dos
-     Ⓜ metro  trazado de la API de TMB · sin posiciones (TMB no las publica)
-     🚋 tram   trazado por sus paradas · sin posiciones (la API v2 de AMB
-               lleva congelada desde junio)
-     🚌 bus    trazado de las 116 líneas de TMB, que se piden solo al encender
-               la capa porque son 620 KB · sin posiciones
+     renfe   trazado de Rodalies (compilado) · trenes en vivo
+     fgc     trazado de FGC (compilado) · trenes en vivo
+     metro   trazado de la API de TMB · sin posiciones (TMB no las publica)
+     bus     las 116 líneas de TMB, que son 620 KB y se piden la primera vez
+             que se abre su desplegable o se enciende la capa
+     amb     las líneas de AMB, del NAP · minutos calculados por parada
+     altres  el resto de buses de Catalunya (197 operadores)
+     tram    trazado por sus paradas · sin posiciones (la API v2 de AMB
+             lleva congelada desde junio)
+
+   Renfe y FGC iban juntos en un solo botón «tren», y TMB, AMB y el resto de
+   Catalunya en un solo botón «bus». Se separaron porque son redes distintas,
+   con títulos distintos: querer una no es querer las otras. El bus de TMB y el
+   de AMB comparten el mismo tipo de parada, así que quien dice de qué capa es
+   cada una es la propia parada (paradas.js), no su tipo.
 
    El estado se guarda: el mapa vuelve como lo dejaste.
    ========================================================================== */
 (function () {
     'use strict';
 
+    // `marca` es la clave con la que logos.js dibuja el anagrama; `icono` es
+    // el apaño de emergencia por si logos.js no llegara a cargar.
     const MODOS = [
-        { id: 'tren', icono: '🚆', nombre: 'Tren', paradas: ['train', 'fgc'] },
-        { id: 'metro', icono: 'Ⓜ', nombre: 'Metro', paradas: ['metro'] },
-        { id: 'bus', icono: '🚌', nombre: 'Bus', paradas: ['bus', 'hbus'] },
-        { id: 'tram', icono: '🚋', nombre: 'Tram', paradas: ['tram'] }
+        { id: 'renfe',  marca: 'train', icono: '🚆', nombre: 'Rodalies',     paradas: ['train'] },
+        { id: 'fgc',    marca: 'fgc',   icono: '🚆', nombre: 'FGC',          paradas: ['fgc'] },
+        { id: 'metro',  marca: 'metro', icono: 'Ⓜ', nombre: 'Metro',        paradas: ['metro'] },
+        { id: 'bus',    marca: 'tmb',   icono: '🚌', nombre: 'Bus TMB',      paradas: ['bus'] },
+        { id: 'amb',    marca: 'amb',   icono: '🚌', nombre: 'Bus AMB',      paradas: [] },
+        { id: 'altres', marca: 'cbus',  icono: '🚌', nombre: 'Altres busos', paradas: ['hbus', 'cbus'] },
+        { id: 'tram',   marca: 'tram',  icono: '🚋', nombre: 'Tram',         paradas: ['tram'] }
     ];
-    const LLAVE = 'somhi_capas_v1';
-    const LLAVE_L = 'somhi_lineas_v1';
+    // v2: antes 'tren' era un único botón para Renfe y FGC.
+    const LLAVE = 'somhi_capas_v2';
+    const LLAVE_L = 'somhi_lineas_v2';
 
     // El bus arranca apagado: son 116 líneas de TMB y a pie de calle tapan
     // el resto de la red. Quien las quiera, un toque y están (y se recuerda).
+    const APAGADOS = { bus: 1, amb: 1, altres: 1 };
     const estado = {};
-    MODOS.forEach(m => { estado[m.id] = m.id !== 'bus'; });
+    MODOS.forEach(m => { estado[m.id] = !APAGADOS[m.id]; });
+    // Lo guardado con el botón «tren» de antes vale para los dos que salieron
+    // de él: quien lo tuviera apagado no se encuentra la red de vuelta.
+    function heredado(llave, vieja, esMio) {
+        let g = null;
+        try { g = JSON.parse(localStorage.getItem(llave) || 'null'); } catch { /* nada */ }
+        if (g) return g;
+        try { g = JSON.parse(localStorage.getItem(vieja) || 'null'); } catch { return null; }
+        if (!g || !esMio(g.tren)) return g;
+        return { ...g, renfe: g.tren, fgc: g.tren };
+    }
     try {
-        const g = JSON.parse(localStorage.getItem(LLAVE) || '{}');
+        const g = heredado(LLAVE, 'somhi_capas_v1', v => typeof v === 'boolean') || {};
         Object.keys(estado).forEach(k => { if (typeof g[k] === 'boolean') estado[k] = g[k]; });
     } catch { /* primera vez */ }
 
@@ -43,7 +73,7 @@
     const ocultas = {};
     MODOS.forEach(m => { ocultas[m.id] = new Set(); });
     try {
-        const g = JSON.parse(localStorage.getItem(LLAVE_L) || '{}');
+        const g = heredado(LLAVE_L, 'somhi_lineas_v1', Array.isArray) || {};
         Object.keys(ocultas).forEach(k => { if (Array.isArray(g[k])) ocultas[k] = new Set(g[k]); });
     } catch { /* primera vez */ }
 
@@ -94,8 +124,12 @@
         const visible = {};
         MODOS.forEach(m => m.paradas.forEach(t => { visible[t] = on(m.id); }));
         Object.entries(marcas).forEach(([clave, marca]) => {
-            const tipo = clave.split(':')[0];
-            const quiero = visible[tipo] !== false;
+            // TMB y AMB comparten el tipo 'bus' pero son dos botones: quien
+            // sabe de qué capa es cada parada es la parada (paradas.js), y el
+            // tipo de la clave solo se usa si no lo trae.
+            const quiero = marca._modoCapa
+                ? on(marca._modoCapa)
+                : visible[clave.split(':')[0]] !== false;
             const esta = capa.hasLayer(marca);
             if (quiero && !esta) capa.addLayer(marca);
             else if (!quiero && esta) capa.removeLayer(marca);
@@ -178,6 +212,16 @@
         });
         p.appendChild(rejilla);
 
+        // Las 116 líneas de TMB no están cargadas hasta que alguien las pide:
+        // sin esto el desplegable salía vacío (o con las de AMB, que sí están)
+        // y líneas como el 47 no aparecían por ningún lado.
+        if (modo === 'bus' && window.Red && window.Red.cargaBus) {
+            const t = window.Red.cargaBus();
+            if (t && t.then) t.then(n => {
+                if (n && abierto === modo && document.body.contains(boton)) abre(modo, boton);
+            });
+        }
+
         const ctl = boton.closest('.capas-ctl');
         ctl.parentNode.appendChild(p);
         const r = boton.getBoundingClientRect(), rc = ctl.parentNode.getBoundingClientRect();
@@ -193,7 +237,8 @@
             b.type = 'button';
             b.className = 'capa-btn' + (on(m.id) ? ' on' : '');
             b.dataset.modo = m.id;
-            b.textContent = m.icono;
+            const marca = window.Logos && window.Logos.insignia(m.marca, null, m.nombre);
+            if (marca) b.innerHTML = marca; else b.textContent = m.icono;
             b.title = m.nombre;
             b.setAttribute('aria-label', m.nombre);
             b.setAttribute('aria-pressed', String(on(m.id)));

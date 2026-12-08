@@ -29,8 +29,13 @@
         train: '#e8500f', fgc: '#f07d00', metro: '#CE1126',
         tram: '#008e78', bus: '#DA291C', hbus: '#7b3fa0', cbus: '#5B6B7B'
     };
-    const MODO = { train: 'tren', fgc: 'tren', metro: 'metro', tram: 'tram',
-                   bus: 'bus', hbus: 'bus', cbus: 'bus' };
+    const MODO = { train: 'renfe', fgc: 'fgc', metro: 'metro', tram: 'tram',
+                   bus: 'bus', hbus: 'altres', cbus: 'altres' };
+    // TMB y AMB comparten el tipo 'bus' (la misma señal, la misma ficha), así
+    // que el operador no se sabe por el tipo: va marcado en la parada (s.amb).
+    const capaDe = s => (s.amb ? 'amb' : (MODO[s.type] || 'renfe'));
+    // …pero para pintar, los tres son un bus: pastilla, señal y poste.
+    const ES_BUS = { bus: 1, hbus: 1, cbus: 1 };
 
     let capa = null, puestas = new Map(), pendiente = null;
     // El índice de toda Catalunya no se pide hasta que el zoom lo justifica
@@ -140,18 +145,20 @@
     }
 
     // El dibujo: la forma dice el modo (el metro cuadrado, el tren con esquina,
-    // FGC y tram redondos, el bus una pastilla) y la barra de abajo lleva el
+    // FGC, Renfe, tram y bus en pastilla) y la barra de abajo lleva el
     // color de cada línea que para ahí.
     const GLIFO = { metro: 'M', train: '', fgc: '', tram: '', bus: '', hbus: '', cbus: '' };
-    const FORMA = { metro: 'romb', train: 'past', fgc: 'past', tram: 'red',
+    const FORMA = { metro: 'romb', train: 'past', fgc: 'past', tram: 'past',
                     bus: 'past', hbus: 'past', cbus: 'past' };
     // Quién va en un panel de señal (marco del color de la línea + panel con
     // la marca del operador). El bus lleva panel blanco con el bus en negro;
-    // FGC y Renfe llevan su anagrama en blanco sobre el color de la casa.
+    // FGC, Renfe y el TRAM llevan su anagrama en blanco sobre el color de la
+    // casa. El tranvía dibujado de frente que había antes era un dibujo mío:
+    // ahora enseña el anagrama de verdad, el mismo que lleva en el costado.
     const PANEL = { bus: '#fff', hbus: '#fff', cbus: '#fff',
-                    fgc: '#93d500', train: '#5b064b' };
+                    fgc: '#93d500', train: '#5b064b', tram: '#008e78' };
     const TINTA = { bus: '#15181c', hbus: '#15181c', cbus: '#15181c',
-                    fgc: '#fff', train: '#fff' };
+                    fgc: '#fff', train: '#fff', tram: '#fff' };
 
     function icono(s, grande) {
         const { cols } = lineasDe(s);
@@ -190,7 +197,7 @@
         const glifo = g ? `<span class="pd-g">${g}</span>`
             : (PANEL[s.type] && window.Logos
                 ? `<i class="pd-panel${s.type === 'bus' || s.type === 'hbus' || s.type === 'cbus' ? '' : ' pd-marca'}" style="--p:${PANEL[s.type]}">`
-                  + window.Logos.marca(s.type, TINTA[s.type], 'pd-svg pd-mk')
+                  + window.Logos.marca(s.type, TINTA[s.type], 'pd-svg pd-mk pd-mk-' + s.type)
                   + '</i>'
                 : '<svg viewBox="0 0 16 16" class="pd-svg">'
                   + '<rect x="3" y="2" width="10" height="10" rx="2"/>'
@@ -210,10 +217,12 @@
         const out = [];
         const mete = (arr) => { for (const s of arr) out.push(s); };
 
-        if (activo('tren')) {
-            if (typeof RENFE_STATIONS !== 'undefined') mete(RENFE_STATIONS.map(([code, name, lat, lon, dirs]) =>
+        if (activo('renfe') && typeof RENFE_STATIONS !== 'undefined') {
+            mete(RENFE_STATIONS.map(([code, name, lat, lon, dirs]) =>
                 ({ type: 'train', code, name, lat, lon, dirs })));
-            if (typeof FGC_STATIONS !== 'undefined') mete(FGC_STATIONS.map(([code, name, lat, lon]) =>
+        }
+        if (activo('fgc') && typeof FGC_STATIONS !== 'undefined') {
+            mete(FGC_STATIONS.map(([code, name, lat, lon]) =>
                 ({ type: 'fgc', code, name, lat, lon })));
         }
         if (activo('tram') && typeof TRAM_STOPS !== 'undefined') {
@@ -224,15 +233,15 @@
             const est = await getMetroStations().catch(() => []);
             mete(est.map(s => ({ type: 'metro', id: s.id, name: s.name, lines: s.lines, lat: s.lat, lon: s.lon })));
         }
-        if (activo('bus')) {
-            if (typeof getTmbBusStops === 'function') {
-                const b = await getTmbBusStops().catch(() => []);
-                mete(b.map(([code, name, lat, lon]) => ({ type: 'bus', code: String(code), name, lat, lon })));
-            }
-            if (typeof ensureAmbStops === 'function') {
-                const a = await ensureAmbStops().catch(() => []);
-                mete(a.map(x => ({ type: 'bus', code: String(x[0]), name: x[1], lat: x[2], lon: x[3], amb: true, lines: x[5] })));
-            }
+        if (activo('bus') && typeof getTmbBusStops === 'function') {
+            const b = await getTmbBusStops().catch(() => []);
+            mete(b.map(([code, name, lat, lon]) => ({ type: 'bus', code: String(code), name, lat, lon })));
+        }
+        if (activo('amb') && typeof ensureAmbStops === 'function') {
+            const a = await ensureAmbStops().catch(() => []);
+            mete(a.map(x => ({ type: 'bus', code: String(x[0]), name: x[1], lat: x[2], lon: x[3], amb: true, lines: x[5] })));
+        }
+        if (activo('altres')) {
             // El interurbano son 2,4 MB: solo si ya está cargado por otra cosa
             // (una ruta fuera del área metropolitana). No se descarga por
             // enseñar puntitos.
@@ -283,13 +292,13 @@
     function punto(s, grande) {
         const mk = L.marker([s.lat, s.lon], {
             icon: icono(s, grande),
-            zIndexOffset: MODO[s.type] === 'bus' ? 0 : 150,
+            zIndexOffset: ES_BUS[s.type] ? 0 : 150,
             riseOnHover: true
         });
         mk._tipo = s.type;
         // Qué líneas paran aquí: con la sublista de capas se puede apagar una
         // línea suelta, y una parada a la que ya no llega nada sobra.
-        mk._modoCapa = MODO[s.type] || 'tren';
+        mk._modoCapa = capaDe(s);
         mk._lineas = (lineasDe(s).ls || []).map(x => String(x).toUpperCase());
         mk._nombre = s.boca
             ? `<b>${esc(s.boca)}</b><span>${esc(s.name || '')}</span>`
@@ -328,7 +337,7 @@
     function nombresFijos(z) {
         const fijo = z >= ZOOM_NOMBRE;
         puestas.forEach(mk => {
-            const esBus = MODO[mk._tipo] === 'bus';
+            const esBus = !!ES_BUS[mk._tipo];
             const quiero = mk._boca ? true : (fijo && (!esBus || z >= ZOOM_NOMBRE + 1));
             const tt = mk.getTooltip();
             if (!tt || !mk._nombre) return;
@@ -369,7 +378,7 @@
         };
         for (const s of lista) {
             if (z < (DESDE[s.type] || 14)) continue;
-            if (!activo(MODO[s.type] || 'tren')) continue;
+            if (!activo(capaDe(s))) continue;
             if (s.lat == null) continue;
             // A pie de calle la estación de metro se abre en sus bocas: cada
             // una donde está, que equivocarse de esquina en Verdaguer son dos
@@ -387,7 +396,7 @@
                 continue;
             }
             if (!b.contains([s.lat, s.lon])) continue;
-            if (MODO[s.type] === 'bus') {
+            if (ES_BUS[s.type]) {
                 if (yaHay(s.lat, s.lon)) continue;
                 ocupadas.add(celda(s.lat, s.lon));
             }

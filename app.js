@@ -12,9 +12,9 @@
         // El diccionario (I18N, más abajo) va indexado por el texto en castellano:
         // lo que falte por traducir sale en castellano en vez de quedarse en blanco.
         const LANGS = {
-            ca: { name: 'Català', flag: `<svg class="flag" viewBox="0 0 30 20" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect width="30" height="20" fill="#FCDD09"/><g fill="#DA121A"><rect y="2.2" width="30" height="2.2"/><rect y="6.7" width="30" height="2.2"/><rect y="11.1" width="30" height="2.2"/><rect y="15.6" width="30" height="2.2"/></g></svg>` },
+            ca: {"Pasar a modo claro":"Passa a mode clar","Pasar a modo oscuro":"Passa a mode fosc","Modo claro u oscuro":"Mode clar o fosc", name: 'Català', flag: `<svg class="flag" viewBox="0 0 30 20" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect width="30" height="20" fill="#FCDD09"/><g fill="#DA121A"><rect y="2.2" width="30" height="2.2"/><rect y="6.7" width="30" height="2.2"/><rect y="11.1" width="30" height="2.2"/><rect y="15.6" width="30" height="2.2"/></g></svg>` },
             es: { name: 'Castellano', flag: `<svg class="flag" viewBox="0 0 30 20" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect width="30" height="20" fill="#AA151B"/><rect y="5" width="30" height="10" fill="#F1BF00"/></svg>` },
-            en: { name: 'English', flag: `<svg class="flag" viewBox="0 0 60 40" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><clipPath id="ukA"><rect width="60" height="40"/></clipPath><g clip-path="url(#ukA)"><rect width="60" height="40" fill="#012169"/><path d="M0,0 60,40 M60,0 0,40" stroke="#fff" stroke-width="8"/><path d="M0,0 30,20 M60,0 30,20 M0,40 30,20 M60,40 30,20" stroke="#C8102E" stroke-width="4"/><path d="M30,0 V40 M0,20 H60" stroke="#fff" stroke-width="13"/><path d="M30,0 V40 M0,20 H60" stroke="#C8102E" stroke-width="8"/></g></svg>` }
+            en: {"Pasar a modo claro":"Switch to light mode","Pasar a modo oscuro":"Switch to dark mode","Modo claro u oscuro":"Light or dark mode", name: 'English', flag: `<svg class="flag" viewBox="0 0 60 40" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><clipPath id="ukA"><rect width="60" height="40"/></clipPath><g clip-path="url(#ukA)"><rect width="60" height="40" fill="#012169"/><path d="M0,0 60,40 M60,0 0,40" stroke="#fff" stroke-width="8"/><path d="M0,0 30,20 M60,0 30,20 M0,40 30,20 M60,40 30,20" stroke="#C8102E" stroke-width="4"/><path d="M30,0 V40 M0,20 H60" stroke="#fff" stroke-width="13"/><path d="M30,0 V40 M0,20 H60" stroke="#C8102E" stroke-width="8"/></g></svg>` }
         };
 
         const I18N = {
@@ -91,6 +91,9 @@
             });
             document.title = t('¡Vamos! En transporte público');
             renderLangUI();
+            // El botón de día/noche se pinta solo (su texto cambia con el
+            // tema, no con el HTML), así que hay que repasarlo al traducir.
+            if (typeof pintaBotonTema === 'function') pintaBotonTema();
         }
 
         function setLang(code) {
@@ -207,12 +210,48 @@
         // ahora estampa "API KEY REQUIRED" sobre cada tesela) ---
         const darkScheme = window.matchMedia('(prefers-color-scheme: dark)');
 
+        // --- DÍA / NOCHE -----------------------------------------------------
+        // Hasta que no se toca el botón, la app va con el sistema (es lo que
+        // espera cualquiera y de noche el móvil ya lo pide). En cuanto se
+        // pulsa, manda la persona y se recuerda. El <head> ya ha escrito
+        // data-tema antes de pintar: aquí solo se mantiene al día.
+        const TEMA_LLAVE = 'somhi_tema';
+        const esDeNoche = () => document.documentElement.dataset.tema === 'fosc';
+
+        function ponTema(cual, recordar) {
+            document.documentElement.dataset.tema = cual;
+            document.documentElement.dataset.temaModo = recordar ? cual : 'auto';
+            if (recordar) { try { localStorage.setItem(TEMA_LLAVE, cual); } catch {} }
+            const meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) meta.setAttribute('content', cual === 'fosc' ? '#0c0f13' : '#da291c');
+            pintaBotonTema();
+            applyMapTheme();
+        }
+
+        // El icono enseña a dónde vas, no dónde estás: es lo que se entiende
+        // sin pensar en un botón de un solo golpe.
+        function pintaBotonTema() {
+            const b = document.getElementById('temaBtn');
+            if (!b) return;
+            const noche = esDeNoche();
+            b.textContent = noche ? '☀️' : '🌙';
+            const txt = typeof t === 'function'
+                ? t(noche ? 'Pasar a modo claro' : 'Pasar a modo oscuro')
+                : (noche ? 'Pasar a modo claro' : 'Pasar a modo oscuro');
+            b.setAttribute('aria-label', txt);
+            b.title = txt;
+        }
+
+        function cambiaTema() {
+            ponTema(esDeNoche() ? 'clar' : 'fosc', true);
+        }
+
         const MAP_ATTRIB = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://openfreemap.org">OpenFreeMap</a>';
 
         // Positron/dark: estilos sin iconos de comercios ni POIs — solo calles,
         // para que el transporte público destaque sobre el mapa
         function mapStyleURL() {
-            return darkScheme.matches
+            return document.documentElement.dataset.tema === 'fosc'
                 ? 'https://tiles.openfreemap.org/styles/dark'
                 : 'https://tiles.openfreemap.org/styles/positron';
         }
@@ -259,7 +298,11 @@
             // Ya no cargamos todas las líneas de fondo por defecto para evitar saturación
             // loadBackgroundTransit();
             
-            darkScheme.addEventListener('change', applyMapTheme);
+            darkScheme.addEventListener('change', e => {
+                if (document.documentElement.dataset.temaModo === 'auto') ponTema(e.matches ? 'fosc' : 'clar', false);
+                else applyMapTheme();
+            });
+            pintaBotonTema();
             window.map = map;   // la hoja inferior lo necesita para centrar lo seleccionado
             window.markersLayer = markersLayer;   // y capas.js, para filtrar paradas por modo
 
@@ -669,7 +712,7 @@
             const trainLines = stop.type === 'train'
                 ? [...new Set(((stop.dirs || (renfeStation(stop.code) || {}).dirs) || []).map(d => d[0]))].join(' · ')
                 : '';
-            const sub = stop.type === 'bus' ? `Bus · ${t('Parada')} ${stop.code}`
+            const sub = stop.type === 'bus' ? `Bus ${stop.amb ? 'AMB' : 'TMB'} · ${t('Parada')} ${stop.code}`
                       : stop.type === 'metro' ? `Metro${stop.lines ? ' · ' + stop.lines : ''}`
                       : stop.type === 'train' ? `Rodalies · Renfe${trainLines ? ' · ' + trainLines : ''}`
                       : stop.type === 'fgc' ? 'FGC'
@@ -679,8 +722,11 @@
             // del metro con el color de su línea, el anagrama de FGC, el
             // isotipo de Renfe… el mismo que ves en la calle (logos.js).
             const lin1 = stop.type === 'metro' ? (String(stop.lines || '').match(/L\d+[NS]?|FM/) || [])[0] : null;
+            // TMB y AMB comparten el tipo 'bus', así que la marca sale de
+            // quién lleva la parada, no del tipo: si no, las dos enseñaban TMB.
+            const quien = stop.type === 'bus' ? (stop.amb ? 'amb' : 'tmb') : stop.type;
             const marca = window.Logos
-                ? window.Logos.insignia(stop.type, lin1 ? metroColor(lin1) : null, sub) : '';
+                ? window.Logos.insignia(quien, lin1 ? metroColor(lin1) : null, sub) : '';
             const subEl = document.getElementById('stopCodeLabel');
             subEl.classList.add('con-marca');
             subEl.innerHTML = marca + '<span>' + esc(sub) + '</span>';

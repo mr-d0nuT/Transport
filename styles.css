@@ -23,8 +23,11 @@
             --radius-lg: 20px;
             --ring: 0 0 0 3px color-mix(in srgb, var(--primary) 22%, transparent);
         }
-        @media (prefers-color-scheme: dark) {
-            :root {
+        /* El oscuro ya no lo decide solo el sistema: el botón de la cabecera
+           escribe data-tema en <html> (clar / fosc), y en modo automático lo
+           escribe un script del <head> antes de pintar, para que no haya
+           fogonazo blanco al arrancar de noche. */
+        :root[data-tema="fosc"] {
                 --bg: #0c0f13;
                 --bg-deep: #14181e;
                 --card: #171c23;
@@ -42,7 +45,7 @@
                 --shadow: 0 1px 2px rgba(0,0,0,.45), 0 8px 20px -8px rgba(0,0,0,.6);
                 --shadow-lg: 0 14px 38px -10px rgba(0,0,0,.75);
             }
-        }
+        
         @media (prefers-reduced-motion: reduce) {
             * { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
         }
@@ -126,14 +129,18 @@
         .lang-opt.active { font-weight: 800; }
         .lang-opt.active::after { content: '✓'; margin-left: auto; color: var(--green); font-weight: 900; }
 
-        .live-badge {
-            margin-left: 8px; flex-shrink: 0; font-size: .66rem; font-weight: 800; color: var(--green);
-            display: flex; align-items: center; gap: 6px; text-transform: uppercase; letter-spacing: .6px;
-            background: color-mix(in srgb, var(--green) 12%, transparent);
-            border: 1px solid color-mix(in srgb, var(--green) 25%, transparent);
-            padding: 5px 10px 5px 8px; border-radius: 999px; white-space: nowrap;
+        /* ---------- DÍA / NOCHE ---------- */
+        /* Donde estaba la cápsula de «En directo»: ocupaba sitio para decir
+           algo que ya se ve (los tiempos cambian solos). */
+        .tema-btn {
+            margin-left: 8px; flex-shrink: 0; width: 34px; height: 34px; padding: 0;
+            display: grid; place-items: center; cursor: pointer; font-size: 15px; line-height: 1;
+            background: var(--card); border: 1px solid var(--border); border-radius: 999px;
+            box-shadow: var(--shadow-sm); transition: transform .12s, background .15s;
+            -webkit-tap-highlight-color: transparent;
         }
-        .live-badge::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--green); animation: pulse 1.6s infinite; }
+        .tema-btn:hover { background: var(--bg-deep); }
+        .tema-btn:active { transform: scale(.9); }
 
         @media (max-width: 360px) {
             .topbar .subtitle { display: none; }
@@ -1394,7 +1401,7 @@ body:has(.bottom-sheet[data-lado="dreta"]) .leaflet-control-container .leaflet-r
     box-shadow: var(--shadow) !important; border: none !important;
 }
 .capa-btn {
-    width: 34px; height: 34px; padding: 0; cursor: pointer;
+    width: 34px; height: 31px; padding: 0; cursor: pointer;
     background: var(--card); color: var(--text-soft);
     border: none; border-bottom: 1px solid var(--border);
     font-size: 15px; line-height: 1; display: grid; place-items: center;
@@ -1410,6 +1417,11 @@ body:has(.bottom-sheet[data-lado="dreta"]) .leaflet-control-container .leaflet-r
 .capa-btn { position: relative; }
 .capa-btn:hover { background: var(--border); }
 .capa-btn.abierto { background: var(--border); box-shadow: inset 2px 0 0 var(--primary); }
+/* Dentro del botón va la marca del operador (logos.js), no un emoji:
+   la misma que se ve en la calle y en la señal de la parada. Apagada
+   queda en gris por el filter de .capa-btn. */
+.capa-btn .mk { width: 21px; height: 21px; }
+.capa-btn .mk-metro b { font-size: 13px; }
 
 /* --- La sublista de líneas, desplegada a la derecha del botón ----------
    Cada línea con su número y su color: se tocan para que aparezcan o
@@ -1527,6 +1539,9 @@ body:has(.bottom-sheet[data-lado="dreta"]) .leaflet-control-container .leaflet-r
 /* El dibujo se escala solo dentro del panel, sea cual sea su proporción */
 .pd .pd-panel .pd-svg { width: 94%; height: 92%; }
 .pd-panel .pd-svg.pd-bus { fill: #15181c; width: 92%; height: auto; }
+/* El anagrama del TRAM llega hasta el borde de su cuadro: si se encoge,
+   las cuñas dejan de tocar las esquinas y deja de ser el logo. */
+.pd .pd-panel .pd-svg.pd-mk-tram { width: 100%; height: 100%; }
 .pd-xxl .pd-panel { border-radius: 3px; }
 .pd-xl { width: 29px; height: 29px; }
 .pd-past.pd-xl { width: 25px; height: 31px; border-radius: 6px; }
@@ -1551,6 +1566,12 @@ body:has(.bottom-sheet[data-lado="dreta"]) .leaflet-control-container .leaflet-r
 .mk-train .mk-svg { width: 92%; height: 92%; }
 .mk-bus, .mk-hbus, .mk-cbus { background: #fff; box-shadow: inset 0 0 0 1.6px var(--mk, #888); }
 .mk-bus .mk-svg, .mk-hbus .mk-svg, .mk-cbus .mk-svg { fill: #15181c !important; width: 86%; }
+/* El TRAM y TMB traen su propio cuadro: el anagrama ocupa la marca entera */
+.mk-tram { border-radius: 3px; }
+.mk-tram .mk-svg { width: 100%; height: 100%; }
+.mk-tmb, .mk-amb { background: none; border-radius: 0; }
+.mk-tmb .mk-svg, .mk-amb .mk-svg { width: 100%; height: 100%; }
+.mk-amb .mk-svg { width: 92%; height: 92%; }
 /* El metro es el rombo de siempre: un hijo girado, con la M derecha */
 .mk-metro { background: none; border-radius: 0; position: relative; }
 .mk-metro .mk-svg { width: 100%; height: 100%; }

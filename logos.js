@@ -20,7 +20,7 @@
         fgc:   '#93d500',   // verde FGC
         train: '#5b064b',   // morado Renfe Operadora
         metro: '#CE1126',   // rojo TMB
-        tram:  '#007a33',   // verde TRAM
+        tram:  '#008e78',   // verde TRAM (anagrama de 2024)
         bus:   '#d42e12',   // rojo de los buses de TMB
         hbus:  '#0a7b3e',
         cbus:  '#0a7b3e'
@@ -64,10 +64,52 @@
              + ' paint-order="stroke"/></svg>';
     }
 
-    // --- Tranvía de frente ---------------------------------------------------
-    const TRAM = '<rect x="3" y="2" width="10" height="10" rx="2"/>'
-               + '<rect x="5" y="4" width="6" height="3" rx="1" fill="#fff" opacity=".85"/>'
-               + '<circle cx="5.5" cy="13" r="1.4"/><circle cx="10.5" cy="13" r="1.4"/>';
+    // --- TRAM: el anagrama de 2024 -------------------------------------------
+    // Tres cuñas blancas sobre el cuadro verde. Geometría del fichero oficial
+    // (la versión en negativo), trasladada al origen: el dibujo llega hasta el
+    // borde del cuadro, así que aquí no se deja margen.
+    const TRAM = '<path d="M0.3 0.2 L0 165.3 L102.9 62.6 L41.2 0 Z"/>'
+               + '<path d="M154.5 113.6 L50.1 217.7 L221.2 217.6 L221.2 179.3 Z"/>'
+               + '<path d="M125.4 0 L221.2 96.1 L221.3 0 Z"/>';
+
+    // --- TMB: la mancha roja con las tres letras -----------------------------
+    // Esta sí lleva sus dos colores dentro, porque la marca ES roja y blanca:
+    // no es un dibujo en blanco al que luego se le pone un fondo detrás.
+    const TMB_MANCHA = 'M.58 48.95s-5.86-20.36 19.65-37.92C35.99.18 60.77-3.25 76.19 3.37'
+                     + ' 90.3 9.44 97.09 20.96 92.4 36.38 87.72 51.8 63.85 70.99 39.64 70.99'
+                     + 'S7.66 57.97 7.66 46.43c0-21.93 26.27-33.8 26.27-33.8C.24 22.8.58 48.95.58 48.95';
+    const TMB_LETRAS = 'M23.41 30.87h4.62l-3.84 13.71h5.74l3.84-13.71h4.61l1.26-4.51H24.68zm13.04 13.71h5.46'
+                     + 'l3.13-11.18c.29-1.03.35-1.31.58-2.45-.1 1.9-.08 1.93-.1 3.4l-.05 10.23h4.27l6.04-10.79'
+                     + 'c.73-1.32.85-1.58 1.55-2.94-.54 1.54-.65 1.88-1.06 3.22l-2.94 10.51h5.47l5.09-18.19h-8.22'
+                     + 'l-4.24 7.8c-.9 1.76-1.14 2.22-2.1 4.46.2-1.65.24-2.06.34-3.86l.11-8.4h-8.22l-5.09 18.19Z'
+                     + 'm25.27 0h11.13c1.43-.05 3.33-.11 5.08-1.5 1.19-.93 2-2.34 2.37-3.71.25-.9.41-2.09-.34-3.09'
+                     + '-.52-.72-1.14-.9-1.83-1.11.67-.28 1.19-.49 1.82-.98.92-.72 1.8-1.85 2.18-3.19.33-1.16.25-2.37'
+                     + '-.36-3.14-.99-1.34-3.08-1.42-4.2-1.47H66.8l-5.09 18.19Zm13.06-14.35c.51.02 1.73.08 1.32 1.58'
+                     + '-.43 1.52-1.77 1.52-2.31 1.52h-3.2l.87-3.09h3.32Zm-1.77 6.91c.53.02 2.06.1 1.58 1.8-.13.46'
+                     + '-.43.9-.8 1.18-.57.49-1.12.51-1.65.55h-3.61l.99-3.53H73Z';
+
+    // --- AMB: el ángulo y el rombo -------------------------------------------
+    // También con su color dentro: la marca de AMB es roja sobre blanco, no
+    // un dibujo en blanco dentro de una caja de color.
+    const AMB_ANGULO = 'M18.88.33c-.45-.44-1.16-.44-1.61 0L.33 17.28c-.44.45-.44 1.16 0 1.61l4.58 4.58'
+                     + 'c.44.44 1.17.44 1.61 0L17.28 12.7c.45-.44 1.16-.44 1.61 0l10.77 10.76'
+                     + 'c.44.44 1.16.44 1.6 0l4.58-4.58c.43-.45.43-1.16 0-1.61L18.88.33';
+    const AMB_ROMBO = 'M24.06 28.92c.49.49.49 1.29 0 1.78l-5.09 5.09c-.49.49-1.29.49-1.79 0l-5.09-5.09'
+                    + 'a1.25 1.25 0 0 1-.01-1.77l5.1-5.1c.49-.49 1.29-.5 1.78 0l5.09 5.09';
+
+    function amb(clase) {
+        return '<svg viewBox="0 0 36.2 36.2" class="' + (clase || 'mk-svg') + '"'
+             + ' preserveAspectRatio="xMidYMid meet">'
+             + '<path style="fill:#da322a" d="' + AMB_ANGULO + '"/>'
+             + '<path style="fill:#da322a" d="' + AMB_ROMBO + '"/></svg>';
+    }
+
+    function tmb(clase) {
+        return '<svg viewBox="0 0 94 71" class="' + (clase || 'mk-svg') + '"'
+             + ' preserveAspectRatio="xMidYMid meet">'
+             + '<path style="fill:#e30613" d="' + TMB_MANCHA + '"/>'
+             + '<path style="fill:#fff" d="' + TMB_LETRAS + '"/></svg>';
+    }
 
     // Cada marca con su lienzo propio: así no se deforma ninguna.
     const CAJA = {
@@ -76,7 +118,7 @@
         bus:   { vb: '0 0 22 13',          d: BUS },
         hbus:  { vb: '0 0 22 13',          d: BUS },
         cbus:  { vb: '0 0 22 13',          d: BUS },
-        tram:  { vb: '0 0 16 16',          d: TRAM }
+        tram:  { vb: '0 0 221.3 217.8',    d: TRAM }
     };
 
     // El dibujo suelto, para meter dentro de un panel que ya tiene su fondo.
@@ -97,6 +139,12 @@
             return '<span class="mk mk-metro"' + tit + '>' + metro(color, 'mk-svg')
                  + '<b>M</b></span>';
         }
+        if (tipo === 'tmb') {
+            return '<span class="mk mk-tmb"' + tit + '>' + tmb('mk-svg') + '</span>';
+        }
+        if (tipo === 'amb') {
+            return '<span class="mk mk-amb"' + tit + '>' + amb('mk-svg') + '</span>';
+        }
         const fondo = tipo === 'bus' || tipo === 'hbus' || tipo === 'cbus'
             ? (color || COLOR[tipo] || COLOR.bus) : COLOR[tipo];
         if (!CAJA[tipo]) return '';
@@ -104,5 +152,5 @@
              + marca(tipo, '#fff', 'mk-svg') + '</span>';
     }
 
-    window.Logos = { marca, insignia, metro, COLOR };
+    window.Logos = { marca, insignia, metro, tmb, amb, COLOR };
 })();

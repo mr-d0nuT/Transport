@@ -345,12 +345,13 @@
     // Renfe), así que el botón del tren es el que apaga y enciende estos
     // iconos. Si algún día TMB o AMB publican las suyas, aquí no habrá que
     // tocar nada más que el modo que se les ponga.
-    const MODO_RED = { fgc: 'tren', renfe: 'tren' };
+    const MODO_RED = { fgc: 'fgc', renfe: 'renfe', amb: 'amb',
+                       tmb: 'bus', metro: 'metro', tram: 'tram' };
 
     function aplicaCapas() {
         if (!window.Capas) return;
         vivos.forEach(v => {
-            const modo = MODO_RED[v.datos.red] || 'tren';
+            const modo = MODO_RED[v.datos.red] || 'renfe';
             const ver = window.Capas.on(modo)
                 && (!window.Capas.lineaOn || window.Capas.lineaOn(modo, v.datos.linea));
             const el = v.marker.getElement();

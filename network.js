@@ -103,7 +103,8 @@
     const hayHueco = () => { const m = elMapa(); return !!m && m.getZoom() >= ZOOM_CARRIL; };
     const desvio = c => (c === 0 || !hayHueco() ? 0 : (c % 2 ? 1 : -1) * Math.ceil(c / 2) * CARRIL);
 
-    const MODO = { renfe: 'tren', fgc: 'tren', metro: 'metro', bus: 'bus', tram: 'tram' };
+    const MODO = { renfe: 'renfe', fgc: 'fgc', metro: 'metro',
+                   bus: 'bus', amb: 'amb', altres: 'altres', tram: 'tram' };
 
     // Donde una línea se dobla sobre sí misma (una cola de maniobras, un bucle
     // de inversión, un ramal que vuelve por donde vino) el desplazamiento del
@@ -167,7 +168,7 @@
             className: 'red-linea'
         });
         via.bindTooltip(`${nombre}`, { sticky: true, direction: 'top', className: 'red-tip' });
-        const modo = MODO[red] || 'tren';
+        const modo = MODO[red] || 'renfe';
         filo._modo = via._modo = modo;
         filo._carril = via._carril = carril;
         filo._nombre = via._nombre = String(nombre || '').toUpperCase();
@@ -196,7 +197,7 @@
         if (!r.ok) throw new Error('amb-lines.json ' + r.status);
         const d = await r.json();
         Object.entries(d).forEach(([nombre, l]) => {
-            (l.g || []).forEach(tramo => traza(tramo, l.color, l.c || 0, nombre, 'bus'));
+            (l.g || []).forEach(tramo => traza(tramo, l.color, l.c || 0, nombre, 'amb'));
         });
         return Object.keys(d).length;
     }
@@ -330,7 +331,10 @@
         aplicaZoom();
     }
 
-    window.Red = { pinta, aplicaCapas, destaca, get capa() { return capa; } };
+    // cargaBus se expone para el desplegable de líneas: hasta que TMB no
+    // contesta, su catálogo está vacío y el 47 no sale por ningún lado.
+    window.Red = { pinta, aplicaCapas, destaca, cargaBus: pintaBus,
+                   get capa() { return capa; } };
 
     const espera = setInterval(() => {
         if (elMapa() && window.L) {

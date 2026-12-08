@@ -559,7 +559,7 @@
     // sí da los minutos que faltan por parada. Su horario compilado (amb-bus/)
     // trae las mismas tablas que el de TMB, así que el cálculo es idéntico.
     async function deAmb(b, salida) {
-        if (!window.Capas || !window.Capas.on('bus')) return;
+        if (!window.Capas || !window.Capas.on('amb')) return;
         if (typeof ensureAmbStops !== 'function' || typeof ambLiveStop !== 'function') return;
         const todas = await ensureAmbStops().catch(() => []);
         const dentro = [];
@@ -580,7 +580,7 @@
                 const ya = vistoAntes(salida, clave);
                 if (ya && ya.seg <= seg) return;
                 const v = {
-                    clave, red: 'amb', modo: 'bus', linea: x.line || '',
+                    clave, red: 'amb', modo: 'amb', linea: x.line || '',
                     destino: x.dest || '', cod: String(sondas[i].id), seg
                 };
                 if (ya) Object.assign(ya, v); else salida.push(v);
