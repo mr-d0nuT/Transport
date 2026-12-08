@@ -130,12 +130,15 @@
         const visible = {};
         MODOS.forEach(m => m.paradas.forEach(t => { visible[t] = on(m.id); }));
         Object.entries(marcas).forEach(([clave, marca]) => {
-            // TMB y AMB comparten el tipo 'bus' pero son dos botones: quien
-            // sabe de qué capa es cada parada es la parada (paradas.js), y el
-            // tipo de la clave solo se usa si no lo trae.
-            const quiero = marca._modoCapa
-                ? on(marca._modoCapa)
+            const modo = marca._modoCapa || null;
+            let quiero = modo
+                ? on(modo)
                 : visible[clave.split(':')[0]] !== false;
+            if (quiero && modo && filtrando(modo) && marca._stop) {
+                const raw = marca._stop.lines;
+                const ls = Array.isArray(raw) ? raw : String(raw || '').split(/[^A-Za-z0-9.]+/).filter(Boolean);
+                quiero = ls.length ? ls.some(l => lineaOn(modo, l)) : false;
+            }
             const esta = capa.hasLayer(marca);
             if (quiero && !esta) capa.addLayer(marca);
             else if (!quiero && esta) capa.removeLayer(marca);

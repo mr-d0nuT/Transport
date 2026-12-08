@@ -1,62 +1,64 @@
 /* ============================================================================
    DÓNDE ESTÁ EL BUS Y EL METRO AHORA MISMO (calculado, no medido)
    ----------------------------------------------------------------------------
-   Ni TMB ni AMB publican la posición de sus vehículos: lo único que dan es
+   Ni TMB ni AMB publican la posición GPS de sus vehículos: lo único que dan es
    cuántos segundos faltan para que lleguen a una parada (iBus, iTransit,
-   iMetro). Pero con eso basta para saber dónde están.
+   iMetro). Pero con eso basta para situarlos sobre su recorrido real.
 
-   Si a la parada 23 de la L1 le quedan 5 minutos para que llegue el tren y la
-   app sabe que de la 21 a la 22 se tarda 2 minutos y de la 22 a la 23 otros 2,
-   ese tren está entre la 21 y la 22, a mitad de camino. Se retrocede el tiempo
-   que falta por el horario compilado (tmb-sched/lines.json, que trae los
-   minutos entre parada y parada de cada recorrido), se interpola entre las dos
-   paradas y el punto se pega al trazado real de la línea, que ya está dibujado
-   en el mapa. No corta por dentro de las manzanas.
-
-   El metro además regala la matrícula del tren (`codi_servei`), así que el
-   mismo tren visto desde cuatro estaciones es UN icono, no cuatro: se queda la
-   estación a la que llega antes, que es la que mejor lo sitúa.
-
-   Esto es una ESTIMACIÓN y se dice: el icono va con el borde punteado y un «≈»,
-   y la ficha lo deja claro. Los trenes de FGC y Renfe, que sí mandan su GPS,
-   los pinta vehicles.js y van con el borde entero.
+   Se retrocede el tiempo que falta por el horario compilado (tmb-sched/ y
+   amb-bus/), se reconstruye el camino continuo sobre la geometría real de la
+   línea dibujada en el mapa (cosiendo tramos de MultiLineString en cualquier
+   sentido) y el vehículo avanza por su vía a velocidad uniforme: nunca ataja
+   en línea recta campo a través ni salta entre dos buses distintos.
    ========================================================================== */
 (function () {
     'use strict';
 
-    const REFRESCO = 30000;   // cada 30 s: son peticiones a la API de TMB
-    const DESLIZA = 29000;    // y el icono se desliza hasta la siguiente
+    const REFRESCO = 30000;   // cada 30 s: peticiones a la API de TMB / AMB
+    const DESLIZA = 29500;    // avance continuo y lineal sobre el trazado
     const ZOOM_MIN = 13;      // más lejos no se distingue una parada de otra
-    const SONDAS_METRO = 5;   // cuántas estaciones se preguntan por vuelta
+    const SONDAS_METRO = 5;
     const SONDAS_BUS = 5;
-    const SONDAS_AMB = 5;    // de noche son los únicos que circulan
-    const CADUCA = 120000;    // sin noticias de un vehículo, se borra
-    const SALTO = 200;        // m: más lejos que esto del trazado, no se pega
+    const SONDAS_AMB = 5;
+    const CADUCA = 65000;     // 1 vuelta de margen si una petición falla, sin acumular fantasmas
+    const SALTO = 260;
 
     const elMapa = () => window.map || (typeof map !== 'undefined' ? map : null);
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
         ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const normTxt = s => String(s || '').toLowerCase().normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
     let capa = null, reloj = null, cuadro = null, pidiendo = false, encendido = false;
-    const vivos = new Map();          // clave → { marker, de, a, t0, datos }
+    let ultimoReparto = 0;
+    const vivos = new Map();
 
-    // --- el horario compilado, que es lo que permite retroceder en el tiempo --
-    // Ya lo tiene la app para las llegadas sin cobertura: no se baja nada nuevo.
-    // Dos redes con dos numeraciones de parada que no se pueden mezclar: la de
-    // TMB (metro y bus de Barcelona) y la de AMB (metropolitanos y, sobre todo,
-    // el NitBus, que a las dos de la mañana es lo único que circula).
     const TABLA = {
-        tmb: { rec: null, par: null },
-        amb: { rec: null, par: null }
+        tmb: { rec: null, lista: null, par: null },
+        amb: { rec: null, lista: null, par: null }
     };
 
     function indexa(lin, par) {
         const rec = new Map();
+        const lista = [];
         (lin.r || []).forEach(([linea, destino, stops, times]) => {
             if (!stops || stops.length < 2) return;
-            rec.set(linea + '|' + destino, { stops, times: times || [] });
+            const acum = [0];
+            for (let i = 0; i < stops.length - 1; i++) {
+                acum.push(acum[i] + Math.max(0.4, (times && times[i]) || 1));
+            }
+            const item = {
+                id: linea + '|' + destino,
+                lineaUp: String(linea || '').toUpperCase(),
+                destNorm: normTxt(destino),
+                stops,
+                times: times || [],
+                acum
+            };
+            rec.set(item.id, item);
+            lista.push(item);
         });
-        return { rec, par: new Map(par.map(x => [x[0], [x[1], x[2], x[3]]])) };
+        return { rec, lista, par: new Map(par.map(x => [x[0], [x[1], x[2], x[3]]])) };
     }
 
     async function cargaHorario() {
@@ -73,47 +75,48 @@
         return !!(TABLA.tmb.rec || TABLA.amb.rec);
     }
 
-    // El recorrido de esa línea hacia ese destino. Los nombres de destino de
-    // iMetro e iTransit son los mismos que los del GTFS, pero por si acaso, si
-    // no hay coincidencia exacta se coge el recorrido de la línea que contenga
-    // la parada y que no termine en ella.
+    // Empareja línea + destino ignorando mayúsculas/acentos ("CANYELLES" vs
+    // "Canyelles", "Passeig Marítim" vs "Pg. Marítim") para no elegir jamás el
+    // recorrido en sentido contrario.
     function recorrido(red, linea, destino, codigo) {
-        const REC = TABLA[red] && TABLA[red].rec;
-        if (!REC) return null;
-        let r = REC.get(linea + '|' + destino);
-        if (r && r.stops.indexOf(codigo) > 0) return r;
-        for (const [clave, cand] of REC) {
-            if (clave.split('|')[0] !== linea) continue;
-            if (cand.stops.indexOf(codigo) > 0) { r = cand; break; }
+        const T = TABLA[red];
+        if (!T || !T.rec) return null;
+        const exacto = T.rec.get(linea + '|' + destino);
+        if (exacto && exacto.stops.indexOf(codigo) > 0) return exacto;
+
+        const linUp = String(linea || '').toUpperCase();
+        const dNorm = normTxt(destino);
+        const cands = (T.lista || []).filter(r => r.lineaUp === linUp && r.stops.indexOf(codigo) > 0);
+        if (!cands.length) return null;
+        if (cands.length === 1 || !dNorm) return cands[0];
+
+        const hit = cands.find(r => r.destNorm === dNorm)
+            || cands.find(r => r.destNorm.includes(dNorm) || dNorm.includes(r.destNorm));
+        if (hit) return hit;
+
+        // Última pista: comparar palabras del destino con la última parada
+        const palabras = dNorm.split(' ').filter(w => w.length >= 3);
+        if (palabras.length && T.par) {
+            for (const r of cands) {
+                const ult = T.par.get(r.stops[r.stops.length - 1]);
+                const ultNorm = ult ? normTxt(ult[0]) : '';
+                if (palabras.some(w => r.destNorm.includes(w) || ultNorm.includes(w))) return r;
+            }
         }
-        return r && r.stops.indexOf(codigo) > 0 ? r : null;
+        return cands[0];
     }
 
-    // --- retroceder en el tiempo por el recorrido ---------------------------
-    // Devuelve el AVANCE del vehículo por el recorrido: un número `u` donde la
-    // parte entera es la parada por la que ya ha pasado y la decimal lo que
-    // lleva del tramo siguiente. 7,5 es «a mitad de camino entre la 7 y la 8».
-    // Trabajar con un solo número es lo que permite luego comprobar que no
-    // retrocede.
     function avance(r, k, faltan) {
         let j = k;
         while (j > 0) {
-            const tramo = Math.max(0.4, r.times[j - 1] || 1);   // el GTFS redondea a minutos
+            const tramo = Math.max(0.4, r.times[j - 1] || 1);
             if (faltan <= tramo) return (j - 1) + Math.max(0, Math.min(1, 1 - faltan / tramo));
             faltan -= tramo;
             j--;
         }
-        return 0;   // le falta más que todo lo que tiene por delante: en cabecera
+        return 0;
     }
 
-    // El punto del recorrido que corresponde a ese avance
-    // Entre una lectura y la siguiente el vehículo no se queda clavado. La API
-    // puede repetir el mismo tiempo varias veces seguidas (porque el «próximo
-    // tren» que contesta ya es otro), y entonces el avance calculado no sube y
-    // el icono se queda plantado diez minutos en mitad de la vía. Así que si la
-    // lectura nueva no lo adelanta, lo adelanta el reloj, al paso que marca el
-    // horario. Eso sí: puede acercarse a la siguiente parada, pero nunca
-    // llegar a ella. Que ha llegado solo lo dice la API, no el reloj.
     function conElReloj(r, u0, ms) {
         if (!(ms > 0)) return u0;
         const j = Math.floor(u0);
@@ -123,13 +126,9 @@
         return Math.min(tope, u0 + (ms / 60000) / tramo);
     }
 
-    // --- ir por la vía, no por el aire -------------------------------------
-    // Interpolar en línea recta entre dos paradas mete al metro por dentro de
-    // las manzanas: entre Catalunya y Liceu el túnel hace una curva que la
-    // recta se salta por cien metros. Lo que hay que hacer es andar por el
-    // trazado que está dibujado: se proyectan las dos paradas sobre la
-    // polilínea de la línea y se avanza por ella la fracción que toque.
-    const TRAZO = new Map();          // línea → trozos de trazado medidos
+    // --- reconstrucción continua del trazado de cada línea ------------------
+    const TRAZO = new Map();
+    const CAMINO_PAR = new Map();
     let trazoSello = -1;
 
     const mts = (a, b) => {
@@ -137,31 +136,71 @@
         return Math.hypot((b.lat - a.lat), (b.lng - a.lng) * cos) * 111320;
     };
 
-    function trazosDe(linea) {
+    const distCoords = (a, b) => {
+        const cos = Math.cos(a[0] * Math.PI / 180);
+        return Math.hypot(b[0] - a[0], (b[1] - a[1]) * cos) * 111320;
+    };
+
+    function mideTrozo(pts) {
+        const acum = [0];
+        for (let i = 1; i < pts.length; i++) acum.push(acum[i - 1] + mts(pts[i - 1], pts[i]));
+        return { pts, acum, largo: acum[acum.length - 1] };
+    }
+
+    // Cose segmentos adyacentes aunque en el GeoJSON vengan invertidos
+    function coseTrozos(crudos) {
+        const lista = crudos.map(pts => pts.slice());
+        let cosido = true;
+        while (cosido && lista.length > 1) {
+            cosido = false;
+            outer: for (let i = 0; i < lista.length; i++) {
+                for (let j = i + 1; j < lista.length; j++) {
+                    const A = lista[i], B = lista[j];
+                    const a0 = A[0], a1 = A[A.length - 1];
+                    const b0 = B[0], b1 = B[B.length - 1];
+                    if (mts(a1, b0) <= 35) {
+                        lista[i] = A.concat(B.slice(1));
+                    } else if (mts(b1, a0) <= 35) {
+                        lista[i] = B.concat(A.slice(1));
+                    } else if (mts(a1, b1) <= 35) {
+                        lista[i] = A.concat(B.slice().reverse().slice(1));
+                    } else if (mts(a0, b0) <= 35) {
+                        lista[i] = A.slice().reverse().concat(B.slice(1));
+                    } else {
+                        continue;
+                    }
+                    lista.splice(j, 1);
+                    cosido = true;
+                    break outer;
+                }
+            }
+        }
+        return lista.map(mideTrozo);
+    }
+
+    function trazosDe(linea, modo) {
         const red = window.Red && window.Red.capa;
         if (!red || !red.getLayers) return null;
         const n = red.getLayers().length;
-        if (n !== trazoSello) { TRAZO.clear(); trazoSello = n; }
-        if (TRAZO.has(linea)) return TRAZO.get(linea);
-        const trozos = [];
+        if (n !== trazoSello) { TRAZO.clear(); CAMINO_PAR.clear(); trazoSello = n; }
+        const nom = String(linea || '').toUpperCase();
+        const llave = (modo || '') + ':' + nom;
+        if (TRAZO.has(llave)) return TRAZO.get(llave);
+        const crudos = [];
         red.eachLayer(l => {
-            if (l._nombre !== linea || !l.getLatLngs) return;
+            if (l._nombre !== nom || !l.getLatLngs) return;
+            if (modo && l._modo && l._modo !== modo) return;
             const pts = l.getLatLngs();
             if (!Array.isArray(pts) || pts.length < 2 || typeof pts[0].lat !== 'number') return;
-            // Cada tramo está dibujado dos veces (el filo negro y el color):
-            // con una copia basta.
-            if (trozos.some(t => t.pts.length === pts.length
-                && t.pts[0].lat === pts[0].lat && t.pts[0].lng === pts[0].lng)) return;
-            const acum = [0];
-            for (let i = 1; i < pts.length; i++) acum.push(acum[i - 1] + mts(pts[i - 1], pts[i]));
-            trozos.push({ pts, acum, largo: acum[acum.length - 1] });
+            if (crudos.some(t => t.length === pts.length
+                && t[0].lat === pts[0].lat && t[0].lng === pts[0].lng)) return;
+            crudos.push(pts);
         });
-        TRAZO.set(linea, trozos.length ? trozos : null);
-        return TRAZO.get(linea);
+        const trozos = crudos.length ? coseTrozos(crudos) : null;
+        TRAZO.set(llave, trozos);
+        return trozos;
     }
 
-    // A cuántos metros del principio del trazado cae un punto, y a qué
-    // distancia se queda de él.
     function proyecta(tr, lat, lon) {
         const cos = Math.cos(lat * Math.PI / 180);
         let mejorD = Infinity, mejorS = 0;
@@ -189,63 +228,179 @@
         return [a.lat + (b.lat - a.lat) * t, a.lng + (b.lng - a.lng) * t];
     }
 
-    function porLaVia(linea, a, b, f) {
-        const trozos = trazosDe(linea);
-        if (!trozos) return null;
-        const recto = mts({ lat: a[1], lng: a[2] }, { lat: b[1], lng: b[2] });
-        let mejor = null;
-        for (const tr of trozos) {
-            const pa = proyecta(tr, a[1], a[2]);
-            const pb = proyecta(tr, b[1], b[2]);
-            // Las dos paradas tienen que caer encima de este trozo, y el
-            // camino entre ellas parecerse a la distancia que hay: si no, es
-            // que se ha proyectado sobre la otra punta de la línea.
-            if (pa.d > 170 || pb.d > 170) continue;
-            const tramo = Math.abs(pb.s - pa.s);
-            if (tramo < recto * 0.6 || tramo > recto * 2.4 + 200) continue;
-            const nota = pa.d + pb.d;
-            if (!mejor || nota < mejor.nota) mejor = { tr, pa, pb, nota };
+    function recortaTrozo(tr, s1, s2) {
+        const rev = s2 < s1;
+        const desde = Math.max(0, Math.min(s1, s2));
+        const hasta = Math.min(tr.largo, Math.max(s1, s2));
+        const pIni = enMetro(tr, desde), pFin = enMetro(tr, hasta);
+        const pts = [{ lat: pIni[0], lng: pIni[1] }];
+        for (let i = 1; i < tr.pts.length - 1; i++) {
+            if (tr.acum[i] > desde + 0.5 && tr.acum[i] < hasta - 0.5) pts.push(tr.pts[i]);
         }
-        if (!mejor) return null;
-        return enMetro(mejor.tr, mejor.pa.s + (mejor.pb.s - mejor.pa.s) * f);
+        pts.push({ lat: pFin[0], lng: pFin[1] });
+        if (rev) pts.reverse();
+        return pts;
     }
 
-    function puntoDe(PARADA, r, u, linea) {
+    // Camino mínimo sobre los segmentos reales de la línea entre dos paradas
+    // consecutivas `a` y `b` (resuelve curvas largas como V27 bordeando el
+    // Guinardó o líneas partidas en N tramos de MultiLineString).
+    function tramoVia(linea, modo, a, b) {
+        const llave = `${modo || ''}:${String(linea || '').toUpperCase()}:${a[1].toFixed(5)},${a[2].toFixed(5)}>${b[1].toFixed(5)},${b[2].toFixed(5)}`;
+        if (CAMINO_PAR.has(llave)) return CAMINO_PAR.get(llave);
+        const trozos = trazosDe(linea, modo);
+        if (!trozos) return null;
+
+        const recto = mts({ lat: a[1], lng: a[2] }, { lat: b[1], lng: b[2] });
+        const tope = recto * 3.6 + 450;
+
+        // 1. Camino directo dentro de un mismo trozo cosido
+        let mejorDir = null;
+        const proyA = [], proyB = [];
+        for (let i = 0; i < trozos.length; i++) {
+            const tr = trozos[i];
+            const pa = proyecta(tr, a[1], a[2]);
+            const pb = proyecta(tr, b[1], b[2]);
+            if (pa.d <= 220) proyA.push({ idx: i, tr, p: pa });
+            if (pb.d <= 220) proyB.push({ idx: i, tr, p: pb });
+            if (pa.d <= 200 && pb.d <= 200) {
+                const tramo = Math.abs(pb.s - pa.s);
+                if (tramo >= recto * 0.5 && tramo <= tope) {
+                    const nota = tramo + (pa.d + pb.d) * 2.5;
+                    if (!mejorDir || nota < mejorDir.nota) mejorDir = { tr, pa, pb, nota };
+                }
+            }
+        }
+        if (mejorDir) {
+            const medido = mideTrozo(recortaTrozo(mejorDir.tr, mejorDir.pa.s, mejorDir.pb.s));
+            CAMINO_PAR.set(llave, medido);
+            return medido;
+        }
+
+        // 2. Dijkstra sobre extremos de todos los trozos de la línea (2*M + 2 nodos)
+        if (proyA.length && proyB.length && trozos.length <= 80) {
+            const M = trozos.length;
+            const SRC = 2 * M, DST = 2 * M + 1, N = 2 * M + 2;
+            const adj = Array.from({ length: N }, () => []);
+            const endPt = u => {
+                const tr = trozos[u >> 1];
+                return (u & 1) ? tr.pts[tr.pts.length - 1] : tr.pts[0];
+            };
+            const endS = u => ((u & 1) ? trozos[u >> 1].largo : 0);
+
+            for (let i = 0; i < M; i++) {
+                const w = trozos[i].largo;
+                adj[2 * i].push({ to: 2 * i + 1, w, seg: i, s1: 0, s2: w });
+                adj[2 * i + 1].push({ to: 2 * i, w, seg: i, s1: w, s2: 0 });
+            }
+            for (let u = 0; u < 2 * M; u++) {
+                const pu = endPt(u);
+                for (let v = u + 1; v < 2 * M; v++) {
+                    if ((u >> 1) === (v >> 1)) continue;
+                    const d = mts(pu, endPt(v));
+                    if (d <= 200) {
+                        adj[u].push({ to: v, w: d * 1.4 });
+                        adj[v].push({ to: u, w: d * 1.4 });
+                    }
+                }
+            }
+            for (const ca of proyA) {
+                const u0 = 2 * ca.idx, u1 = u0 + 1;
+                adj[SRC].push({ to: u0, w: ca.p.s + ca.p.d * 2, seg: ca.idx, s1: ca.p.s, s2: 0 });
+                adj[SRC].push({ to: u1, w: (ca.tr.largo - ca.p.s) + ca.p.d * 2, seg: ca.idx, s1: ca.p.s, s2: ca.tr.largo });
+            }
+            for (const cb of proyB) {
+                const v0 = 2 * cb.idx, v1 = v0 + 1;
+                adj[v0].push({ to: DST, w: cb.p.s + cb.p.d * 2, seg: cb.idx, s1: 0, s2: cb.p.s });
+                adj[v1].push({ to: DST, w: (cb.tr.largo - cb.p.s) + cb.p.d * 2, seg: cb.idx, s1: cb.tr.largo, s2: cb.p.s });
+            }
+
+            const dist = new Float64Array(N).fill(Infinity);
+            const vis = new Uint8Array(N);
+            const prev = new Array(N).fill(null);
+            dist[SRC] = 0;
+            for (let step = 0; step < N; step++) {
+                let u = -1, best = Infinity;
+                for (let i = 0; i < N; i++) if (!vis[i] && dist[i] < best) { best = dist[i]; u = i; }
+                if (u < 0 || u === DST || best > tope + 500) break;
+                vis[u] = 1;
+                for (const e of adj[u]) {
+                    const nd = best + e.w;
+                    if (nd < dist[e.to]) { dist[e.to] = nd; prev[e.to] = { from: u, e }; }
+                }
+            }
+            if (dist[DST] < tope + 400) {
+                const pasos = [];
+                for (let cur = DST; cur !== SRC && prev[cur]; cur = prev[cur].from) {
+                    if (prev[cur].e.seg !== undefined) pasos.push(prev[cur].e);
+                }
+                pasos.reverse();
+                // Compactar aristas consecutivas del mismo segmento (p. ej. SRC->end->DST)
+                const limpios = [];
+                for (const p of pasos) {
+                    const ult = limpios[limpios.length - 1];
+                    if (ult && ult.seg === p.seg && Math.abs(ult.s2 - p.s1) < 1) ult.s2 = p.s2;
+                    else if (Math.abs(p.s2 - p.s1) > 0.5) limpios.push({ ...p });
+                }
+                const pts = [];
+                for (const p of limpios) {
+                    const sub = recortaTrozo(trozos[p.seg], p.s1, p.s2);
+                    pts.push(...(pts.length ? sub.slice(1) : sub));
+                }
+                if (pts.length >= 2) {
+                    const medido = mideTrozo(pts);
+                    if (medido.largo >= recto * 0.5 && medido.largo <= tope) {
+                        CAMINO_PAR.set(llave, medido);
+                        return medido;
+                    }
+                }
+            }
+        }
+
+        CAMINO_PAR.set(llave, null);
+        return null;
+    }
+
+    function porLaVia(linea, modo, a, b, f) {
+        const cam = tramoVia(linea, modo, a, b);
+        if (!cam || !(cam.largo > 0)) return null;
+        return enMetro(cam, cam.largo * Math.max(0, Math.min(1, f)));
+    }
+
+    function puntoDe(PARADA, r, u, linea, modo) {
         const j = Math.max(0, Math.min(r.stops.length - 2, Math.floor(u)));
         const f = Math.max(0, Math.min(1, u - j));
         const a = PARADA.get(r.stops[j]), b = PARADA.get(r.stops[j + 1]);
         if (!a) return null;
         if (!b) return [a[1], a[2]];
-        const via = porLaVia(linea, a, b, f);
+        const via = porLaVia(linea, modo, a, b, f);
         if (via) return via;
         const recto = [a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
-        // Último recurso: si sabemos por dónde va la línea, el vehículo va por
-        // ahí aunque las cuentas no cuadren. Un metro nunca va por dentro de
-        // una manzana; que esté en el sitio equivocado de su vía ya es otra
-        // cosa, pero al menos está en su vía.
-        const trozos = trazosDe(linea);
+        const trozos = trazosDe(linea, modo);
         if (trozos) {
             let mejor = null;
             for (const tr of trozos) {
                 const pr = proyecta(tr, recto[0], recto[1]);
-                if (!mejor || pr.d < mejor.d) mejor = { tr, s: pr.s };
+                if (!mejor || pr.d < mejor.d) mejor = { tr, s: pr.s, d: pr.d };
             }
-            if (mejor) return enMetro(mejor.tr, mejor.s);
+            if (mejor && mejor.d <= 450) return enMetro(mejor.tr, mejor.s);
+            // Si el punto recto cae en mitad de un parque lejos de la línea,
+            // preferimos la parada anterior/siguiente antes que cruzar el campo.
+            const cerca = f < 0.5 ? a : b;
+            return pegaAlTrazado([cerca[1], cerca[2]], linea, modo);
         }
         return recto;
     }
 
-    // --- pegar el punto al trazado -----------------------------------------
-    // El trazado ya está dibujado (network.js). Se busca el punto más cercano
-    // de esa línea y, si está a tiro, el vehículo se pone ahí: así va por la
-    // calle por la que va de verdad y no en línea recta entre dos paradas.
-    function pegaAlTrazado(p, linea) {
+    function pegaAlTrazado(p, linea, modo) {
         const red = window.Red && window.Red.capa;
         if (!red) return p;
+        const nom = String(linea || '').toUpperCase();
         let mejor = null, mejorD = Infinity;
         const cos = Math.cos(p[0] * Math.PI / 180);
         red.eachLayer(l => {
-            if (l._nombre !== linea || !l.getLatLngs) return;
+            if (l._nombre !== nom || !l.getLatLngs) return;
+            if (modo && l._modo && l._modo !== modo) return;
             const pts = l.getLatLngs();
             for (let i = 1; i < pts.length; i++) {
                 const q = cercaDelSegmento(p, pts[i - 1], pts[i], cos);
@@ -257,7 +412,6 @@
         return metros <= SALTO ? mejor : p;
     }
 
-    // Punto del segmento a-b más próximo a p, en grados corregidos por latitud
     function cercaDelSegmento(p, a, b, cos) {
         const ax = a.lng * cos, ay = a.lat, bx = b.lng * cos, by = b.lat;
         const px = p[1] * cos, py = p[0];
@@ -275,7 +429,6 @@
     function colorDe(v) {
         if (v.modo === 'metro' && typeof METRO_COLORS !== 'undefined' && METRO_COLORS[v.linea])
             return METRO_COLORS[v.linea];
-        // el NitBus va de azul noche; el resto del metropolitano, ámbar
         if (v.red === 'amb') return /^N/i.test(v.linea) ? '#1D3C78' : '#FFAA00';
         if (v.modo === 'bus' && typeof busColor === 'function') return busColor(v.linea);
         return v.modo === 'metro' ? '#CE1126' : '#DA291C';
@@ -288,13 +441,6 @@
 
     const T = (s, v) => (typeof window.t === 'function' ? window.t(s, v) : s);
 
-
-    // Al abrir la ficha, la cápsula del vehículo quedaba justo debajo y se veían
-    // las dos cosas encima. Mientras la ficha está abierta la cápsula se esconde;
-    // al cerrarla (tocando fuera, o el mismo vehículo otra vez) vuelve.
-    // Dentro del propio 'popupclose', Leaflet todavía contesta que la ficha
-    // está abierta (la quita del mapa después de avisar), así que el evento
-    // dice lo que pasa y isPopupOpen() solo se consulta fuera de él.
     function tapa(mk, oculta) {
         const el = mk.getElement();
         if (el) el.classList.toggle('veh-tapado',
@@ -307,15 +453,11 @@
 
     function icono(v) {
         const c = colorDe(v);
-        // El dibujo lo decide el mismo criterio que en vehicles.js (y el
-        // nombre de la línea manda: un funicular no es un tren).
         const tipo = typeof window.VehiculoTipo === 'function'
             ? window.VehiculoTipo(v.modo === 'amb' ? 'bus' : v.modo, v.linea)
             : (v.modo === 'amb' ? 'bus' : v.modo);
         const dibujo = (DIBUJO()[tipo] || '');
         const reloj = min => min < 1 ? Math.max(0, Math.round(min * 60)) + ' s' : Math.round(min) + ' min';
-        // Abajo: a dónde va y cuánto le falta para la siguiente parada. Si
-        // está parado en ella, las barritas de pausa en vez del tiempo.
         const cola = v.parado
             ? `<i class="veh-stop" title="${esc(T('parado en la parada'))}"></i>`
             : `<span class="veh-t">${reloj(v.faltanSig)}</span>`;
@@ -326,7 +468,7 @@
                      <span class="veh-r2">
                        ${dest ? `<span class="veh-d">${esc(dest)}</span>` : ''}${cola}
                      </span>
-                     <b class="veh-l">${esc(v.linea)}<i class="veh-aprox" title="${esc(T('posición calculada'))}">≈</i></b>
+                     <b class="veh-l">${esc(v.linea)}</b>
                      <span class="veh-chapa">
                        <svg class="veh-ico" viewBox="0 0 20 20" aria-hidden="true">${dibujo}</svg>
                      </span>
@@ -335,8 +477,6 @@
         });
     }
 
-
-    // Texto legible encima del color de la línea (hay líneas amarillas)
     function tinta(c) {
         const m = /^#?([0-9a-f]{6})$/i.exec(String(c || ''));
         if (!m) return '#fff';
@@ -345,17 +485,12 @@
         return l > 0.62 ? '#12161c' : '#fff';
     }
 
-    // La ficha. Cada dato con su etiqueta delante: sin eso, tres nombres
-    // uno debajo de otro no dicen cuál es el destino, cuál la parada que
-    // viene y cuál la de después.
     function ficha(v) {
         const reloj = min => min < 1 ? Math.max(0, Math.round(min * 60)) + ' s' : Math.round(min) + ' min';
         const limpia = n => String(n || '').replace(/^(Barcelona|BCN)\s*[-–]\s*/i, '').trim();
         const c = colorDe(v);
-        // El ≈ solo no lo entiende nadie, y ocupaba una fila entera para un
-        // carácter. Ahora lleva al lado lo que quiere decir, en la misma fila.
         const linea = `<div class="vp-h"><span class="vp-l">${esc(v.linea)}</span>`
-            + `<span class="vp-aprox">≈ <em>${esc(T('posición calculada'))}</em></span></div>`;
+            + `<span class="vp-aprox"><em>${esc(T('posición calculada'))}</em></span></div>`;
 
         const pares = [];
         if (v.origen) pares.push([T('Origen'), esc(limpia(v.origen)), '']);
@@ -376,8 +511,8 @@
         return `<div class="veh-pop" style="--c:${c};--ct:${tinta(c)};--cg:${window.VehiculoSobreBlanco ? window.VehiculoSobreBlanco(c) : c}">${h}</div>`;
     }
 
-    // --- pintar y deslizar ---------------------------------------------------
-    function coloca(v) {
+    // --- pintar y deslizar por la vía a velocidad uniforme ------------------
+    function coloca(v, r) {
         const m = elMapa();
         if (!m || !v.pos) return;
         if (!capa) capa = L.layerGroup().addTo(m);
@@ -387,27 +522,41 @@
                 .bindPopup(ficha(v), { className: 'veh-popup', closeButton: false, autoPan: false, maxWidth: 250, offset: [0, -4] });
             enganchaTapa(mk);
             mk.addTo(capa);
-            vivos.set(v.clave, { marker: mk, de: v.pos, a: v.pos, t0: 0, llegado: true, datos: v, u: v.u, uSello: Date.now() });
+            vivos.set(v.clave, {
+                marker: mk, de: v.pos, a: v.pos, uDe: v.u, uA: v.u, uActual: v.u, r, red: v.red,
+                t0: 0, llegado: true, datos: v, u: v.u, uSello: Date.now()
+            });
             return;
         }
         const antes = ya.marker.getLatLng();
+        const uAntes = ya.uActual != null ? ya.uActual : (ya.u != null ? ya.u : v.u);
         const quieto = Math.abs(antes.lat - v.pos[0]) < 1e-6 && Math.abs(antes.lng - v.pos[1]) < 1e-6;
         const eraParado = !!(ya.datos && ya.datos.parado);
+        const cambiaRuta = ya.r !== r;
+        const saltoBrusco = cambiaRuta
+            || distCoords([antes.lat, antes.lng], v.pos) > 650
+            || Math.abs(v.u - uAntes) > 2.8;
+
         ya.datos = v;
+        ya.r = r;
+        ya.red = v.red;
         ya.u = v.u;
         ya.uSello = Date.now();
         ya.marker.setPopupContent(ficha(v));
         if (eraParado !== !!v.parado) { ya.marker.setIcon(icono(v)); tapa(ya.marker); }
         if (quieto) return;
-        // Parado quiere decir parado: se planta en la parada de un salto y se
-        // queda ahí. Deslizarlo sería contradecir lo que dice su propia ficha.
-        if (v.parado) {
+
+        if (v.parado || saltoBrusco) {
             ya.marker.setLatLng(v.pos);
-            ya.de = v.pos; ya.a = v.pos; ya.t0 = 0; ya.llegado = true;
+            ya.de = v.pos; ya.a = v.pos;
+            ya.uDe = v.u; ya.uA = v.u; ya.uActual = v.u;
+            ya.t0 = 0; ya.llegado = true;
             return;
         }
         ya.de = [antes.lat, antes.lng];
         ya.a = v.pos;
+        ya.uDe = uAntes;
+        ya.uA = Math.max(uAntes, v.u);
         ya.t0 = Date.now();
         ya.llegado = false;
         arrancaDesliza();
@@ -427,41 +576,57 @@
             if (x.llegado) return;
             if (window.Capas && !window.Capas.on(x.datos.modo)) return;
             const k = Math.min(1, (ahora - x.t0) / DESLIZA);
-            const e = 1 - Math.pow(1 - k, 3);     // frena al llegar
-            x.marker.setLatLng([
-                x.de[0] + (x.a[0] - x.de[0]) * e,
-                x.de[1] + (x.a[1] - x.de[1]) * e
-            ]);
-            if (k >= 1) x.llegado = true;
+            let pos = null;
+            const tabla = TABLA[x.red];
+            if (tabla && tabla.par && x.r && x.uDe != null && x.uA != null && x.uA >= x.uDe) {
+                const uAct = x.uDe + (x.uA - x.uDe) * k;
+                x.uActual = uAct;
+                const p = puntoDe(tabla.par, x.r, uAct, x.datos.linea, x.datos.modo);
+                if (p) pos = pegaAlTrazado(p, x.datos.linea, x.datos.modo);
+            }
+            if (!pos) {
+                pos = [
+                    x.de[0] + (x.a[0] - x.de[0]) * k,
+                    x.de[1] + (x.a[1] - x.de[1]) * k
+                ];
+            }
+            x.marker.setLatLng(pos);
+            if (k >= 1) { x.llegado = true; x.uActual = x.uA; }
             else moviendo = true;
         });
+        if (ahora - ultimoReparto > 320 && typeof window.reparteVehiculos === 'function') {
+            ultimoReparto = ahora;
+            window.reparteVehiculos();
+        }
         if (moviendo) cuadro = requestAnimationFrame(desliza);
     }
 
-    function barre(vistos) {
+    function barre(vistos, frescos) {
         const ahora = Date.now();
         vivos.forEach((x, clave) => {
             if (vistos.has(clave)) { x.visto = ahora; return; }
             if (!x.visto) x.visto = ahora;
-            // Un vehículo con la ficha abierta no se quita de debajo del dedo.
             if (x.marker.isPopupOpen && x.marker.isPopupOpen()) { x.visto = ahora; return; }
-            if (ahora - x.visto > CADUCA) {
+            // Si en esta misma vuelta ya hemos situado un vehículo fresco de la
+            // misma línea y recorrido a menos de 1,6 km (y no tiene matrícula
+            // distinta), este marcador viejo era una estimación anterior del
+            // mismo autobús: se retira al instante para no dejar 4 clones detrás.
+            const sustituido = !x.datos.matricula && Array.isArray(frescos) && frescos.some(f =>
+                f.v.red === x.datos.red
+                && f.v.linea === x.datos.linea
+                && f.r === x.r
+                && f.v.pos && x.a
+                && distCoords(f.v.pos, x.a) <= 1600
+            );
+            if (sustituido || ahora - x.visto > CADUCA) {
                 if (capa) capa.removeLayer(x.marker);
                 vivos.delete(clave);
             }
         });
     }
 
-    // --- las sondas: a qué paradas se les pregunta --------------------------
-    // Repartidas por la pantalla, no las cinco de la misma esquina: una sola
-    // parada ya dice lo que pasa en todas las líneas que paran en ella.
     function reparte(lista, cuantas, b) {
         if (lista.length <= cuantas) return lista;
-        // Antes de repartir, quedarse con las paradas que más dicen. En Pl.
-        // Universitat paran dieciocho líneas y en la esquina de al lado, una:
-        // preguntando a la primera salen dieciocho vehículos y a la segunda,
-        // ninguno. De madrugada esto es la diferencia entre ver el NitBus y no
-        // ver nada, porque las líneas de noche pasan por los nudos.
         if (lista.some(x => x.peso)) {
             lista = lista.slice().sort((p, q) => (q.peso || 0) - (p.peso || 0))
                 .slice(0, Math.max(cuantas * 8, 24));
@@ -470,7 +635,6 @@
         const elegidas = [];
         const lejos = (c) => elegidas.reduce((min, e) =>
             Math.min(min, Math.abs(e.lat - c.lat) + Math.abs(e.lon - c.lon)), Infinity);
-        // la primera, la del medio; las demás, la más lejana de las ya elegidas
         lista.sort((p, q) => (Math.abs(p.lat - centro.lat) + Math.abs(p.lon - centro.lng))
             - (Math.abs(q.lat - centro.lat) + Math.abs(q.lon - centro.lng)));
         elegidas.push(lista[0]);
@@ -486,6 +650,11 @@
         }
         return elegidas;
     }
+
+    const matriculaValida = raw => {
+        const s = String(raw == null ? '' : raw).trim();
+        return /^[1-9]\d{1,6}$/.test(s) ? s : '';
+    };
 
     // --- metro ---------------------------------------------------------------
     async function deMetro(b, salida) {
@@ -510,37 +679,43 @@
             fetch(`https://api.tmb.cat/v1/imetro/estacions/${s.id}?${TMB_AUTH}`, { cache: 'no-store' })
                 .then(r => r.ok ? r.json() : null).catch(() => null)));
 
-        // Un tren se ve desde varias estaciones: se queda la que lo tiene más
-        // cerca, que es la que mejor lo sitúa.
         const porTren = new Map();
         res.forEach(d => (d || []).forEach(via => {
             const cod = 'm' + via.codi_estacio;
             (via.propers_trens || []).forEach(tr => {
                 const seg = tr.temps_restant;
                 if (seg == null || seg < 0 || seg > 1800) return;
-                const clave = 'M' + (tr.nom_linia || '') + ':' + (tr.codi_servei || (cod + tr.codi_trajecte));
-                const ya = porTren.get(clave);
+                const mat = tr.codi_servei && String(tr.codi_servei).trim() !== '0'
+                    ? String(tr.codi_servei).trim() : '';
+                const dedup = mat
+                    ? 'M' + (tr.nom_linia || '') + ':' + (tr.codi_trajecte || '') + ':' + mat
+                    : 'M' + (tr.nom_linia || '') + ':' + cod + ':' + (tr.codi_trajecte || '') + ':' + Math.round(seg / 30);
+                const ya = porTren.get(dedup);
                 if (ya && ya.seg <= seg) return;
-                porTren.set(clave, {
-                    clave, red: 'tmb', modo: 'metro', linea: tr.nom_linia || '',
-                    destino: tr.desti_trajecte || '', cod, seg
+                porTren.set(dedup, {
+                    clave: mat ? dedup : '',
+                    matricula: !!mat,
+                    red: 'tmb', modo: 'metro', linea: tr.nom_linia || '',
+                    destino: tr.desti_trajecte || '', cod, seg,
+                    at: Date.now() + seg * 1000
                 });
             });
         }));
         porTren.forEach(v => salida.push(v));
     }
 
-    // --- bus -----------------------------------------------------------------
+    // --- bus TMB -------------------------------------------------------------
     async function deBus(b, salida) {
         if (!window.Capas || !window.Capas.on('bus')) return;
         if (typeof TMB_AUTH === 'undefined') return;
-        // La lista con las líneas de cada parada es la del horario compilado,
-        // que es la que permite elegir las paradas que más dicen.
+        if (window.Red && typeof window.Red.cargaBus === 'function') {
+            await window.Red.cargaBus().catch(() => 0);
+        }
         const todas = TABLA.tmb.par && typeof ensureTmbStops === 'function'
             ? await ensureTmbStops().catch(() => []) : [];
         const dentro = [];
         for (const x of todas) {
-            if (String(x[0]).startsWith('m')) continue;          // eso es metro
+            if (String(x[0]).startsWith('m')) continue;
             if (b.contains([x[2], x[3]])) dentro.push({ id: String(x[0]), lat: x[2], lon: x[3], peso: (x[5] || []).length });
             if (dentro.length > 600) break;
         }
@@ -556,32 +731,28 @@
             const parada = (((d || {}).parades || [])[0]) || {};
             const cod = String(sondas[i].id);
             (parada.linies_trajectes || []).forEach(l => {
+                const sentit = String(l.id_sentit || l.desti_trajecte || '');
                 (l.propers_busos || []).slice(0, 2).forEach(bus => {
                     if (!bus.temps_arribada) return;
                     const seg = (bus.temps_arribada - ahora) / 1000;
                     if (seg < -60 || seg > 1800) return;
-                    // sin matrícula, el bus se identifica por línea, destino y
-                    // la hora a la que llega: dos sondas de la misma línea dan
-                    // la misma hora para el mismo bus
-                    const clave = 'B' + (bus.id_bus || `${l.nom_linia}|${l.desti_trajecte}|`
-                        + Math.round(bus.temps_arribada / 60000));
-                    const ya = vistoAntes(salida, clave);
-                    if (ya && ya.seg <= seg) return;
-                    const v = {
-                        clave, red: 'tmb', modo: 'bus', linea: l.nom_linia || '',
-                        destino: l.desti_trajecte || '', cod, seg
-                    };
-                    if (ya) Object.assign(ya, v); else salida.push(v);
+                    // En iTransit los viajes aún no asignados traen id_bus="0":
+                    // jamás usar "0" como matrícula o todos los buses sin asignar
+                    // de V27 colisionan en un único icono que cruza la ciudad.
+                    const idBus = matriculaValida(bus.id_bus);
+                    salida.push({
+                        clave: idBus ? (`B${l.nom_linia || ''}:${sentit}:${idBus}`) : '',
+                        matricula: !!idBus,
+                        red: 'tmb', modo: 'bus', linea: l.nom_linia || '',
+                        destino: l.desti_trajecte || '', cod, seg,
+                        at: bus.temps_arribada
+                    });
                 });
             });
         });
     }
 
-    // --- AMB: los metropolitanos y, de madrugada, el NitBus ------------------
-    // A partir de las once y media TMB apaga iBus y en el mapa no quedaba ni un
-    // autobús. Pero lo que circula de noche es el NitBus, que es de AMB, y AMB
-    // sí da los minutos que faltan por parada. Su horario compilado (amb-bus/)
-    // trae las mismas tablas que el de TMB, así que el cálculo es idéntico.
+    // --- AMB: metropolitanos y NitBus ---------------------------------------
     async function deAmb(b, salida) {
         if (!window.Capas || !window.Capas.on('amb')) return;
         if (typeof ensureAmbStops !== 'function' || typeof ambLiveStop !== 'function') return;
@@ -600,21 +771,88 @@
             (lista || []).forEach(x => {
                 const seg = (x.at - ahora) / 1000;
                 if (!x.at || seg < -60 || seg > 1800) return;
-                const clave = 'A' + x.line + '|' + (x.dest || '') + '|' + Math.round(x.at / 60000);
-                const ya = vistoAntes(salida, clave);
-                if (ya && ya.seg <= seg) return;
-                const v = {
-                    clave, red: 'amb', modo: 'amb', linea: x.line || '',
-                    destino: x.dest || '', cod: String(sondas[i].id), seg
-                };
-                if (ya) Object.assign(ya, v); else salida.push(v);
+                salida.push({
+                    clave: '',
+                    matricula: false,
+                    red: 'amb', modo: 'amb', linea: x.line || '',
+                    destino: x.dest || '', cod: String(sondas[i].id), seg,
+                    at: x.at
+                });
             });
         });
     }
 
-    const vistoAntes = (lista, clave) => lista.find(x => x.clave === clave);
+    let seqAuto = 1;
+    function resuelveIdentidades(crudos) {
+        const candidatos = [];
+        for (const v of crudos) {
+            const tabla = TABLA[v.red];
+            if (!tabla || !tabla.rec) continue;
+            const r = recorrido(v.red, v.linea, v.destino, v.cod);
+            if (!r) continue;
+            const k = r.stops.indexOf(v.cod);
+            const u = avance(r, k, v.seg / 60);
+            const salida0 = (v.at / 60000) - ((r.acum && r.acum[k]) || 0);
+            candidatos.push({ v, r, tabla, u, salida0 });
+        }
 
-    // --- la vuelta completa --------------------------------------------------
+        candidatos.sort((a, b) => a.v.seg - b.v.seg);
+
+        // 1. Deduplicar dentro de la misma vuelta: sin matrícula (como en AMB
+        // L80), cinco paradas seguidas ven el MISMO autobús con ligeras
+        // diferencias entre el horario GTFS y el tráfico real del día.
+        const unicos = [];
+        for (const c of candidatos) {
+            if (c.v.matricula && c.v.clave) {
+                if (unicos.some(x => x.v.clave === c.v.clave)) continue;
+                unicos.push(c);
+                continue;
+            }
+            const pC = puntoDe(c.tabla.par, c.r, c.u, c.v.linea, c.v.modo);
+            c.posPrelim = pC;
+            const dup = unicos.find(x => {
+                if (x.v.matricula || x.v.red !== c.v.red || x.v.linea !== c.v.linea || x.r !== c.r) return false;
+                const margenMin = 3.6 + Math.abs(c.v.seg - x.v.seg) / 180;
+                if (Math.abs(x.u - c.u) <= 3.2 || Math.abs(x.salida0 - c.salida0) <= margenMin) return true;
+                if (x.posPrelim && pC && distCoords(x.posPrelim, pC) <= 1150) return true;
+                return false;
+            });
+            if (!dup) unicos.push(c);
+        }
+
+        // 2. Emparejar con vehículos vivos por continuidad física en la ruta
+        const usados = new Set();
+        const ahora = Date.now();
+        for (const c of unicos) {
+            if (c.v.matricula && c.v.clave) {
+                usados.add(c.v.clave);
+                continue;
+            }
+            let mejorClave = null, mejorDiff = Infinity;
+            vivos.forEach((ya, clave) => {
+                if (usados.has(clave)) return;
+                if (!ya.datos || ya.datos.red !== c.v.red || ya.datos.linea !== c.v.linea) return;
+                if (ya.r !== c.r || ya.u == null) return;
+                const uEsp = conElReloj(c.r, ya.u, ahora - (ya.uSello || ahora));
+                const diff = c.u - uEsp;
+                const cercaGeo = c.posPrelim && ya.a && distCoords(c.posPrelim, ya.a) <= 1200;
+                if ((diff < -1.8 || diff > 3.5) && !cercaGeo) return;
+                if (Math.abs(diff) < mejorDiff) {
+                    mejorDiff = Math.abs(diff);
+                    mejorClave = clave;
+                }
+            });
+            if (mejorClave) {
+                c.v.clave = mejorClave;
+                usados.add(mejorClave);
+            } else {
+                c.v.clave = `${c.v.red}:${c.v.linea}:${Math.round(c.salida0 * 2)}:${seqAuto++}`;
+                usados.add(c.v.clave);
+            }
+        }
+        return unicos;
+    }
+
     async function refresca() {
         const m = elMapa();
         if (!m || pidiendo) return;
@@ -626,50 +864,28 @@
             const crudos = [];
             await Promise.all([deMetro(b, crudos), deBus(b, crudos), deAmb(b, crudos)]);
 
+            const unicos = resuelveIdentidades(crudos);
             const vistos = new Set();
-            crudos.forEach(v => {
-                const tabla = TABLA[v.red];
-                if (!tabla || !tabla.rec) return;
-                const r = recorrido(v.red, v.linea, v.destino, v.cod);
-                if (!r) return;
-                const k = r.stops.indexOf(v.cod);
-                let u = avance(r, k, v.seg / 60);
 
-                // NADA DE IR HACIA ATRÁS. La referencia cambia de parada entre
-                // vuelta y vuelta (el tren «pasa» de la estación A a la B) y los
-                // minutos del GTFS están redondeados, así que el cálculo nuevo
-                // puede salir unos metros por detrás del anterior y el icono
-                // daba un salto para atrás. Un tren solo retrocede de verdad
-                // cuando llega a la punta y se da la vuelta, y eso se nota
-                // porque cambia el destino: mientras sea el mismo recorrido, el
-                // avance no baja.
+            unicos.forEach(({ v, r, tabla, u: uCrudo }) => {
+                let u = uCrudo;
                 const ya = vivos.get(v.clave);
-                const mismaRuta = ya && ya.datos && ya.datos.linea === v.linea
-                    && ya.datos.destino === v.destino;
-                if (mismaRuta && ya.u != null) {
-                    u = Math.max(u, conElReloj(r, ya.u, Date.now() - (ya.uSello || Date.now())));
+                const mismaRuta = ya && ya.r === r && ya.u != null;
+                if (mismaRuta) {
+                    const uReloj = conElReloj(r, ya.u, Date.now() - (ya.uSello || Date.now()));
+                    if (u < uReloj && (uReloj - u) <= 1.4) u = uReloj;
                 }
                 v.u = u;
 
-                const pos = puntoDe(tabla.par, r, u, v.linea);
+                const pos = puntoDe(tabla.par, r, u, v.linea, v.modo);
                 if (!pos) return;
-                v.pos = pegaAlTrazado(pos, v.linea);
+                v.pos = pegaAlTrazado(pos, v.linea, v.modo);
                 v.faltan = v.seg / 60;
-                // LA SIGUIENTE PARADA ES LA SIGUIENTE, no la que se preguntó.
-                // A la API se le pregunta por una parada cualquiera del tramo
-                // que estás mirando, y esa puede estar cuatro estaciones más
-                // allá: decir «llega a X en 7 min» cuando antes pasa por otras
-                // tres es mentir. La siguiente sale del avance: si el tren va
-                // por el 7,4, su próxima parada es la 8, y le falta el 60 % de
-                // lo que dura ese tramo.
+
                 const j = Math.max(0, Math.min(r.stops.length - 2, Math.floor(u)));
                 const resto = 1 - Math.max(0, Math.min(1, u - j));
                 v.siguiente = (tabla.par.get(r.stops[j + 1]) || ['?'])[0];
                 v.faltanSig = resto * Math.max(0.4, r.times[j] || 1);
-                // De dónde salió y las que le quedan por delante. Las tres
-                // siguientes con su hora acumulada, que es lo que de verdad se
-                // mira: no una parada suelta que resulta ser por la que se
-                // preguntó y que nadie entiende por qué está ahí.
                 v.origen = (tabla.par.get(r.stops[0]) || [''])[0];
                 const proximas = [];
                 let acum = v.faltanSig;
@@ -679,26 +895,19 @@
                     acum += Math.max(0.4, r.times[k] || 1);
                 }
                 v.proximas = proximas;
-                // Parado en la parada: le quedan segundos para la SIGUIENTE, no
-                // para la que se preguntó. Veinte segundos es el tiempo que
-                // tarda la gente en subir y bajar: por debajo de eso el
-                // vehículo está en la parada, no yendo hacia ella.
                 v.parado = v.faltanSig * 60 <= 20;
                 if (v.parado) {
                     const par = tabla.par.get(r.stops[Math.min(r.stops.length - 1, j + 1)]);
                     v.enParada = (par || [v.siguiente])[0];
-                    // Y se pone EXACTAMENTE encima de ella. Si dice que está
-                    // parado en una parada, tiene que estar en la parada: antes
-                    // seguía en el punto interpolado y el icono se deslizaba
-                    // mientras la ficha decía que estaba quieto.
-                    if (par) v.pos = [par[1], par[2]];
+                    if (par) v.pos = pegaAlTrazado([par[1], par[2]], v.linea, v.modo);
                 }
                 vistos.add(v.clave);
-                coloca(v);
+                coloca(v, r);
             });
-            barre(vistos);
+            barre(vistos, unicos);
             destaca();
             aplicaCapas();
+            if (typeof window.reparteVehiculos === 'function') window.reparteVehiculos();
         } finally {
             pidiendo = false;
         }
@@ -710,8 +919,6 @@
         vivos.clear();
     }
 
-    // Si hay una parada abierta, destacan los buses o metros de SUS líneas y
-    // el resto se atenúa con .veh-off, igual que hace vehicles.js con el tren.
     function destaca() {
         const sel = (typeof currentStop !== 'undefined' && currentStop) ? currentStop : null;
         const suyas = new Set();
@@ -737,6 +944,17 @@
                 && (!window.Capas.lineaOn || window.Capas.lineaOn(x.datos.modo, x.datos.linea));
             el.style.display = ver ? '' : 'none';
         });
+        if (typeof window.reparteVehiculos === 'function') window.reparteVehiculos();
+    }
+
+    function marcadoresVisibles() {
+        const out = [];
+        vivos.forEach((x, clave) => {
+            const el = x.marker.getElement && x.marker.getElement();
+            if (!el || el.style.display === 'none') return;
+            out.push({ clave: 'e:' + clave, marker: x.marker, el });
+        });
+        return out;
     }
 
     function enciende() {
@@ -748,8 +966,7 @@
         reloj = setInterval(refresca, REFRESCO);
         let espera = null;
         m.on('moveend zoomend', () => {
-            // Si el mapa se mueve porque va siguiendo a un vehículo, no es que
-            // el usuario esté explorando otra zona: no hay nada que recargar.
+            if (typeof window.reparteVehiculos === 'function') window.reparteVehiculos();
             if (window.Encuadre && window.Encuadre.siguiendo) return;
             clearTimeout(espera); espera = setTimeout(refresca, 700);
         });
@@ -772,7 +989,10 @@
         limpia();
     }
 
-    window.Estimados = { refresca, apaga, aplicaCapas, destaca, get cuantos() { return vivos.size; } };
+    window.Estimados = {
+        refresca, apaga, aplicaCapas, destaca, marcadoresVisibles,
+        get cuantos() { return vivos.size; }
+    };
 
     const espera = setInterval(() => {
         if (elMapa() && window.L) { clearInterval(espera); enciende(); }

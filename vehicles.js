@@ -345,13 +345,15 @@
             // De donde está ahora mismo (no de donde dijo el origen la vez
             // pasada) hacia la nueva: si no, un refresco perdido da un salto.
             const p = vivo.marker.getLatLng();
+            const cos = Math.cos(v.lat * Math.PI / 180);
+            const salto = Math.hypot(v.lat - p.lat, (v.lon - p.lng) * cos) * 111320 > 1800;
             vivo.de = [p.lat, p.lng];
             vivo.a = [v.lat, v.lon];
-            // Un tren parado en la estación no se desliza: salta a su sitio y
-            // se queda, que si no la ficha dice «parado» y el icono anda.
-            vivo.t0 = v.parado ? ahora - DESLIZA : ahora;
-            vivo.llegado = !!v.parado;
-            if (v.parado) vivo.marker.setLatLng(vivo.a);
+            // Un tren parado en la estación (o tras un salto grande) no se desliza.
+            const directo = !!v.parado || salto;
+            vivo.t0 = directo ? ahora - DESLIZA : ahora;
+            vivo.llegado = directo;
+            if (directo) vivo.marker.setLatLng(vivo.a);
             else arrancaDesliza();
             const cambiaIcono = vivo.datos.linea !== v.linea
                 || (vivo.datos.retraso >= 5) !== (v.retraso >= 5)
@@ -389,15 +391,16 @@
             if (window.Capas && (!window.Capas.on(modo)
                 || (window.Capas.lineaOn && !window.Capas.lineaOn(modo, v.datos.linea)))) return;
             const k = Math.min(1, (ahora - v.t0) / DESLIZA);
-            // Suavizado en la salida: arranca a su ritmo y se posa, que es como
-            // se mueve un tren y no como se mueve una animación lineal.
-            const e = 1 - Math.pow(1 - k, 2);
-            const lat = v.de[0] + (v.a[0] - v.de[0]) * e;
-            const lon = v.de[1] + (v.a[1] - v.de[1]) * e;
+            const lat = v.de[0] + (v.a[0] - v.de[0]) * k;
+            const lon = v.de[1] + (v.a[1] - v.de[1]) * k;
             v.marker.setLatLng([lat, lon]);
             if (k >= 1) v.llegado = true;
             else moviendo = true;
         });
+        if (ahora - ultimoRepartoVeh > 320) {
+            ultimoRepartoVeh = ahora;
+            reparteVehiculos();
+        }
         if (moviendo) cuadro = requestAnimationFrame(desliza);
     }
 
@@ -425,6 +428,7 @@
             const el = v.marker.getElement();
             if (el) el.style.display = ver ? '' : 'none';
         });
+        reparteVehiculos();
     }
 
     // Si hay una parada abierta, sus líneas mandan: el resto de trenes se
@@ -468,6 +472,7 @@
             barreLosIdos();
             destaca();
             aplicaCapas();
+            reparteVehiculos();
         } finally { pidiendo = false; }
     }
 
@@ -493,6 +498,7 @@
         // Al arrastrar el mapa se pide lo nuevo, pero una sola vez al parar.
         let espera2 = null;
         m.on('moveend zoomend', () => {
+            reparteVehiculos();
             if (window.Encuadre && window.Encuadre.siguiendo) { marcaZoom(); return; }
             clearTimeout(espera2);
             espera2 = setTimeout(() => { marcaZoom(); tira(); }, 350);
@@ -512,16 +518,108 @@
         window.addEventListener('capaschange', () => { aplicaCapas(); arrancaDesliza(); tira(); });
     }
 
+    let ultimoRepartoVeh = 0;
+    function marcadoresVisibles() {
+        const out = [];
+        vivos.forEach((v, id) => {
+            const el = v.marker.getElement && v.marker.getElement();
+            if (!el || el.style.display === 'none') return;
+            out.push({ clave: 'v:' + id, marker: v.marker, el });
+        });
+        return out;
+    }
+
+    // --- Antisolape en pantalla de todos los vehículos ----------------------
+    // En intercambiadores como La Sagrera o Catalunya coinciden varios trenes y
+    // metros encima del rombo de la estación. Aquí los proyectamos a píxeles y,
+    // cuando caen a menos de 40 px entre sí o a menos de 28 px de una estación,
+    // los abrimos en abanico alrededor para que se lean todos sin hacer zoom.
+    function reparteVehiculos() {
+        const m = elMapa();
+        if (!m || !m.latLngToContainerPoint) return;
+        const todos = [
+            ...marcadoresVisibles(),
+            ...((window.Estimados && window.Estimados.marcadoresVisibles) ? window.Estimados.marcadoresVisibles() : [])
+        ];
+        if (!todos.length) return;
+        const estaciones = (window.Paradas && window.Paradas.puntosPantalla)
+            ? window.Paradas.puntosPantalla() : [];
+
+        const pts = todos.map(item => {
+            const p = m.latLngToContainerPoint(item.marker.getLatLng());
+            return { ...item, x: p.x, y: p.y };
+        });
+
+        const RADIO = 42;
+        const usado = new Uint8Array(pts.length);
+        for (let i = 0; i < pts.length; i++) {
+            if (usado[i]) continue;
+            const grupo = [pts[i]];
+            usado[i] = 1;
+            for (let g = 0; g < grupo.length; g++) {
+                const base = grupo[g];
+                for (let j = i + 1; j < pts.length; j++) {
+                    if (usado[j]) continue;
+                    if (Math.hypot(pts[j].x - base.x, pts[j].y - base.y) <= RADIO) {
+                        usado[j] = 1;
+                        grupo.push(pts[j]);
+                    }
+                }
+            }
+            const cx = grupo.reduce((s, p) => s + p.x, 0) / grupo.length;
+            const cy = grupo.reduce((s, p) => s + p.y, 0) / grupo.length;
+            const pisaEstacion = estaciones.some(e => Math.hypot(e.x - cx, e.y - cy) <= 30);
+
+            if (grupo.length === 1 && !pisaEstacion) {
+                const veh = grupo[0].el.querySelector('.veh');
+                if (veh) {
+                    veh.classList.remove('veh-apinado');
+                    veh.style.removeProperty('--vdx');
+                    veh.style.removeProperty('--vdy');
+                }
+                continue;
+            }
+
+            // Orden estable por clave para que los iconos no bailen entre sí
+            grupo.sort((a, b) => a.clave.localeCompare(b.clave));
+            const n = grupo.length;
+            grupo.forEach((item, idx) => {
+                const veh = item.el.querySelector('.veh');
+                if (!veh) return;
+                let dx = 0, dy = 0;
+                if (n === 1 && pisaEstacion) {
+                    // Un solo vehículo sobre la estación: lo desplazamos arriba-derecha
+                    dx = 26; dy = -16;
+                } else if (n === 2 && !pisaEstacion) {
+                    dx = idx === 0 ? -21 : 21; dy = 0;
+                } else {
+                    // Arco superior / corona alrededor de la estación para no taparla
+                    const radio = pisaEstacion ? (n <= 3 ? 34 : 42) : (n <= 3 ? 26 : 34);
+                    const ang = n <= 4
+                        ? (-Math.PI + (Math.PI * (idx + 0.5)) / n) // semicírculo superior
+                        : (-Math.PI / 2 + (2 * Math.PI * idx) / n);
+                    dx = Math.round(Math.cos(ang) * radio);
+                    dy = Math.round(Math.sin(ang) * radio) - (pisaEstacion ? 8 : 0);
+                }
+                veh.classList.toggle('veh-apinado', n > 1 || pisaEstacion);
+                veh.style.setProperty('--vdx', dx + 'px');
+                veh.style.setProperty('--vdy', dy + 'px');
+            });
+        }
+    }
+
     // Las siluetas las usa también estimados.js, que pinta los buses y metros
     // calculados a partir de los tiempos de paso.
     window.VehiculoDibujo = DIBUJO;
     window.VehiculoTipo = tipoDe;
     window.VehiculoSobreBlanco = sobreBlanco;
+    window.reparteVehiculos = reparteVehiculos;
     window.Vehiculos = {
         enciende,
         aplicaCapas,
         refresca: tira,
         destaca,
+        marcadoresVisibles,
         get cuantos() { return vivos.size; },
         apaga() {
             encendido = false;

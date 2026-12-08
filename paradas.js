@@ -418,7 +418,7 @@
         const fijo = z >= ZOOM_NOMBRE;
         puestas.forEach(mk => {
             const esBus = !!ES_BUS[mk._tipo];
-            const quiero = mk._boca ? true : (fijo && (!esBus || z >= ZOOM_NOMBRE + 1));
+            const quiero = mk._boca ? (z >= ZOOM_BOCA + 1) : (fijo && (!esBus || z >= ZOOM_NOMBRE + 1));
             const tt = mk.getTooltip();
             if (!tt || !mk._nombre) return;
             if (!!tt.options.permanent === quiero) return;
@@ -519,6 +519,8 @@
         });
         aplicaLineas();
         nombresFijos(z);
+        separaSolapadas();
+        if (typeof window.reparteVehiculos === 'function') window.reparteVehiculos();
         // app.js esconde su pin antiguo donde ya hay señal: necesita saber
         // cuándo cambia lo que hay puesto.
         window.dispatchEvent(new CustomEvent('paradaspintadas'));
@@ -549,19 +551,105 @@
     // el 47» y que sigan ahí es justo lo contrario de lo que ha pedido: no se
     // puede demostrar que pase el 47 por ellas, así que se van.
     function aplicaLineas() {
-        if (!window.Capas || !window.Capas.lineaOn) return;
+        if (!window.Capas) return;
         const filtra = {};
         const filtrando = m => (filtra[m] !== undefined ? filtra[m]
             : (filtra[m] = !!(window.Capas.filtrando && window.Capas.filtrando(m))));
         puestas.forEach(mk => {
             const el = mk.getElement && mk.getElement();
             if (!el) return;
+            if (!activo(mk._modoCapa)) {
+                el.style.display = 'none';
+                return;
+            }
+            if (!window.Capas.lineaOn) {
+                el.style.display = '';
+                return;
+            }
             const ls = mk._lineas || [];
             const ver = ls.length
                 ? ls.some(l => window.Capas.lineaOn(mk._modoCapa, l))
                 : !filtrando(mk._modoCapa);
             el.style.display = ver ? '' : 'none';
         });
+        separaSolapadas();
+        if (typeof window.reparteVehiculos === 'function') window.reparteVehiculos();
+    }
+
+    // Separa en pantalla las señales de estaciones/paradas que caen una encima
+    // de otra (como Metro La Sagrera y Renfe La Sagrera-Meridiana, o Catalunya)
+    const ORDEN_TIPO = { metro: 0, train: 1, fgc: 2, tram: 3, bus: 4, hbus: 5, cbus: 6 };
+    function separaSolapadas() {
+        const m = elMapa();
+        if (!m || !m.latLngToContainerPoint || !puestas.size) return;
+        const z = m.getZoom();
+        const grande = talla(z);
+        const radio = grande >= 2 ? 36 : grande >= 1 ? 30 : 24;
+        const paso = grande >= 2 ? 36 : grande >= 1 ? 30 : 25;
+
+        const items = [];
+        puestas.forEach((mk, k) => {
+            const el = mk.getElement && mk.getElement();
+            if (!el || el.style.display === 'none') return;
+            const pd = el.querySelector('.pd');
+            if (!pd) return;
+            const p = m.latLngToContainerPoint(mk.getLatLng());
+            items.push({ k, mk, pd, x: p.x, y: p.y, prio: ORDEN_TIPO[mk._tipo] ?? 9 });
+        });
+
+        const usado = new Uint8Array(items.length);
+        for (let i = 0; i < items.length; i++) {
+            if (usado[i]) continue;
+            const grupo = [items[i]];
+            usado[i] = 1;
+            for (let g = 0; g < grupo.length; g++) {
+                const base = grupo[g];
+                for (let j = i + 1; j < items.length; j++) {
+                    if (usado[j]) continue;
+                    if (Math.hypot(items[j].x - base.x, items[j].y - base.y) <= radio) {
+                        usado[j] = 1;
+                        grupo.push(items[j]);
+                    }
+                }
+            }
+            if (grupo.length === 1) {
+                grupo[0].pd.classList.remove('pd-desplazada');
+                grupo[0].pd.style.removeProperty('--dx');
+                grupo[0].pd.style.removeProperty('--dy');
+                continue;
+            }
+            grupo.sort((a, b) => (a.prio - b.prio) || a.k.localeCompare(b.k));
+            const n = grupo.length;
+            grupo.forEach((it, idx) => {
+                let dx = 0, dy = 0;
+                if (n <= 3) {
+                    dx = Math.round((idx - (n - 1) / 2) * paso);
+                    dy = (n === 3 && idx === 1) ? -6 : 0;
+                } else {
+                    const ang = -Math.PI / 2 + (2 * Math.PI * idx) / n;
+                    const r = Math.round(paso * 0.78);
+                    dx = Math.round(Math.cos(ang) * r);
+                    dy = Math.round(Math.sin(ang) * r * 0.8);
+                }
+                it.pd.classList.toggle('pd-desplazada', dx !== 0 || dy !== 0);
+                it.pd.style.setProperty('--dx', dx + 'px');
+                it.pd.style.setProperty('--dy', dy + 'px');
+            });
+        }
+    }
+
+    function puntosPantalla() {
+        const m = elMapa();
+        if (!m || !m.latLngToContainerPoint || !puestas.size) return [];
+        const out = [];
+        puestas.forEach(mk => {
+            if (ES_BUS[mk._tipo]) return;
+            const el = mk.getElement && mk.getElement();
+            if (!el || el.style.display === 'none') return;
+            const p = m.latLngToContainerPoint(mk.getLatLng());
+            out.push({ x: p.x, y: p.y });
+        });
+        return out;
     }
 
     // ¿Está esta parada dibujada ahora mismo? app.js lo pregunta para no
@@ -598,6 +686,7 @@
     const desde = tipo => DESDE[tipo] || 14;
 
     window.Paradas = { pinta, refresca: luego, aplicaLineas, pintada, icono, grandor, desde,
+                       puntosPantalla, separaSolapadas,
                        get cuantas() { return puestas.size; } };
 
     const espera = setInterval(() => {

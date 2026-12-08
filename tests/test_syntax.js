@@ -49,7 +49,8 @@ for (const code of ['ca', 'es', 'en']) {
 for (const key of [
     'Origen', 'Destino', 'Próximas paradas', 'posición calculada', 'parado',
     'Todos', 'Ninguno', 'Con ascensor', 'Cerrar parada', '{n} operadores',
-    'Pasar a modo claro', 'Pasar a modo oscuro', 'Modo claro u oscuro'
+    'Pasar a modo claro', 'Pasar a modo oscuro', 'Modo claro u oscuro',
+    'Cambiar capa del mapa', '🚇 Plano de transporte', '🗺️ Mapa callejero', '🛰️ Vista satélite'
 ]) {
     assert(I18N.ca[key], `Falta '${key}' en I18N.ca`);
     assert(I18N.en[key], `Falta '${key}' en I18N.en`);
@@ -66,9 +67,14 @@ const netSrc = fs.readFileSync(path.join(ROOT, 'network.js'), 'utf8');
 assert(netSrc.includes("=== 'amb'"), "network.js debe tratar 'amb' con trazo fino de autobús");
 const estSrc = fs.readFileSync(path.join(ROOT, 'estimados.js'), 'utf8');
 assert(estSrc.includes('destaca'), 'estimados.js debe exponer destaca() para atenuar líneas ajenas');
+assert(!estSrc.includes('class="veh-aprox"'), 'estimados.js no debe pintar el símbolo ≈ en la píldora del vehículo');
+assert(estSrc.includes('tramoVia'), 'estimados.js debe coser y seguir el trazado real entre paradas');
+assert(vehSrc.includes('reparteVehiculos'), 'vehicles.js debe exponer reparteVehiculos para evitar solapes');
+assert(parSrc.includes('separaSolapadas'), 'paradas.js debe separar iconos de estaciones solapadas');
 const sheetSrc = fs.readFileSync(path.join(ROOT, 'bottom_sheet.js'), 'utf8');
 assert(!sheetSrc.includes('offsetParent'), 'bottom_sheet.js no debe depender de offsetParent bajo .vacia');
 assert(html.includes('cierraFicha()'), 'index.html debe incluir botón para cerrar la parada seleccionada');
+assert(html.includes('cambiaCapaMapa()'), 'index.html debe incluir botón para cambiar la capa del mapa');
 console.log('✓ Invariantes de capas, paradas, red, vehículos y panel lateral verificados');
 
 // 4. Pruebas unitarias del Cloudflare Worker (relay/worker.js)

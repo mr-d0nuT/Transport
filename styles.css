@@ -896,9 +896,10 @@
         }
         .trip-start-btn:active { transform: scale(.97); }
 
-        /* Segundo FAB (AR) apilado sobre el de GPS */
+        /* Segundo FAB (AR), capa de mapa y lupa apilados sobre el de GPS */
         .map-fab.ar { bottom: 68px; font-size: 20px; }
-        .map-fab.lupa { bottom: 124px; font-size: 19px; }
+        .map-fab.capas-mapa { bottom: 124px; font-size: 19px; }
+        .map-fab.lupa { bottom: 180px; font-size: 19px; }
 
         /* FAB de recentrar durante navegación */
         #tripRecenter {
@@ -1106,8 +1107,9 @@
         
         .map-fab { position: fixed !important; z-index: 50 !important; top: 80px !important; right: 20px !important; }
         .map-fab.ar { top: 130px !important; }
-        .map-fab.lupa { top: 180px !important; }
-        #tripRecenter { position: fixed !important; z-index: 50 !important; top: 230px !important; right: 20px !important; }
+        .map-fab.capas-mapa { top: 180px !important; }
+        .map-fab.lupa { top: 230px !important; }
+        #tripRecenter { position: fixed !important; z-index: 50 !important; top: 280px !important; right: 20px !important; }
         .map-hint-pill { position: fixed !important; z-index: 50 !important; top: 20px !important; bottom: auto !important; left: 50% !important; transform: translateX(-50%) !important; }
 
         .bottom-sheet {
@@ -1338,11 +1340,11 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
    no hay manera de confundirlos. */
 .veh {
     position: absolute; left: 0; top: 0;
-    transform: translate(-50%, calc(-100% - 11px));
+    transform: translate(calc(-50% + var(--vdx, 0px)), calc(-100% - 11px + var(--vdy, 0px)));
     display: flex; flex-direction: column; align-items: center;
     font: 800 11px/1.22 system-ui, -apple-system, sans-serif; letter-spacing: .01em;
     white-space: nowrap;
-    transition: opacity .25s ease, filter .25s ease;
+    transition: transform .22s ease, opacity .25s ease, filter .25s ease;
 }
 /* La punta, que baja desde la chapa hasta el punto exacto */
 .veh::after {
@@ -1367,17 +1369,19 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
     display: grid; place-items: center; flex: none;
 }
 .veh-ico { width: 20px; height: 20px; fill: var(--cg, var(--c)); }
-/* La pestaña de la línea, montada sobre la chapa */
+/* La pestaña de la línea, montada sobre la chapa: más grande y legible */
 .veh-l {
     position: relative; z-index: 2; margin-bottom: -5px;
     background: var(--c); color: var(--ct, #fff);
-    font-weight: 900; font-size: 10px; line-height: 1.35;
-    border-radius: 6px; padding: 0 5px;
-    border: 1.5px solid rgba(255,255,255,.92);
-    box-shadow: 0 2px 5px rgba(0,0,0,.4);
-    display: inline-flex; align-items: center; gap: 2px;
-    max-width: 86px; overflow: hidden; text-overflow: ellipsis;
+    font-weight: 900; font-size: 12.5px; line-height: 1.32;
+    border-radius: 8px; padding: 1.5px 8px; min-width: 26px;
+    border: 1.6px solid rgba(255,255,255,.94);
+    box-shadow: 0 2px 6px rgba(0,0,0,.45);
+    display: inline-flex; align-items: center; justify-content: center; gap: 2px;
+    max-width: 108px; overflow: hidden; text-overflow: ellipsis;
 }
+.veh.veh-apinado .veh-r2 { display: none; }
+.veh.veh-apinado::before { display: none; }
 /* A dónde va y cuánto le falta: encima de todo y solo de cerca (ver
    .veh-lejos), que de lejos son veinte carteles tapando el mapa. */
 .veh-r2 {
@@ -1578,13 +1582,14 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
    hasta el punto exacto. Así no se confunde con un vehículo, que flota
    centrado en su posición, y se ve a qué acera pertenece. */
 .pd {
-    position: absolute; transform: translate(-50%, calc(-100% - 9px));
+    position: absolute; transform: translate(calc(-50% + var(--dx, 0px)), calc(-100% - 9px + var(--dy, 0px)));
     width: 22px; height: 22px; display: grid; place-items: center;
     background: var(--c); color: #fff; cursor: pointer;
     border: 1.6px solid rgba(255,255,255,.92);
     box-shadow: 0 1px 4px rgba(0,0,0,.5);
-    transition: width .14s ease, height .14s ease;
+    transition: transform .2s ease, width .14s ease, height .14s ease;
 }
+.pd.pd-desplazada::before { display: none; }
 .pd-cuad { border-radius: 4px; }
 /* El metro con su rombo de siempre, pero del color de su línea. El rombo es
    un hijo girado 45°: así el palito de abajo y la M de dentro no giran. */
@@ -1778,7 +1783,7 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
 .veh-parado { animation: vehParado 2.2s ease-in-out infinite; }
 @keyframes vehParado { 0%, 100% { filter: none; } 50% { filter: brightness(1.22); } }
 .veh-lejos .veh-stop { display: none; }
-.veh-lejos .veh-l { text-shadow: none; }
+.veh-lejos .veh-l { text-shadow: none; font-size: 11px; padding: 1px 6px; min-width: 22px; }
 @media (prefers-reduced-motion: reduce) { .veh-parado { animation: none; } }
 
 

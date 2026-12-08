@@ -61,6 +61,7 @@
 
     function callaElFondo(gl) {
         if (!gl || !gl.getStyle) return;
+        if (window.mapaBaseActual && window.mapaBaseActual !== 'plano') return;
         let s;
         try { s = gl.getStyle(); } catch { return; }
         if (!s || !s.layers) return;
@@ -333,7 +334,7 @@
 
     // cargaBus se expone para el desplegable de líneas: hasta que TMB no
     // contesta, su catálogo está vacío y el 47 no sale por ningún lado.
-    window.Red = { pinta, aplicaCapas, destaca, cargaBus: pintaBus,
+    window.Red = { pinta, aplicaCapas, destaca, cargaBus: pintaBus, enganchaFondo,
                    get capa() { return capa; } };
 
     const espera = setInterval(() => {
