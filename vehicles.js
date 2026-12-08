@@ -232,6 +232,9 @@
         if (pares.length) h += `<dl class="vp-dl">${pares.map(
             ([k, val]) => `<dt>${esc(k)}</dt><dd>${val}</dd>`).join('')}</dl>`;
 
+        if (v.saliendoDe && !v.parado)
+            h += `<div class="vp-de">${esc(T('ha salido de {x}', { x: limpia(v.saliendoDe) }))}</div>`;
+
         if (v.parado || v.siguiente) {
             h += `<div class="vp-tit">${esc(T('Próximas paradas'))}</div>`;
             const hora = () => {
@@ -303,10 +306,30 @@
             siguiente: nombreRenfe(t.sig) || '',
             eta: t.eta || '', via: t.via || '', accesible: !!t.acc,
             retraso: t.r || 0, enHora: (t.r || 0) < 3, ocupacion: null,
-            // `act` lo manda el relé cuando el visor dice en qué estación está;
-            // si el relé aún es el viejo, se deduce de la posición
-            parado: (t.act && nombreRenfe(t.act)) || enEstacion(t.lat, t.lon)
+            ...situacion(t)
         }));
+    }
+
+    // DÓNDE ESTÁ ES DONDE SE LE VE, no lo que diga el visor.
+    // Renfe manda `codEstAct`, su «estación actual», pero no la borra al
+    // arrancar: el tren sale de Altafulla, recorre un kilómetro y el visor
+    // sigue diciendo que está en Altafulla. La ficha decía «parado en
+    // Altafulla-Tamarit» con el icono a mil metros de la estación, que es la
+    // forma más rápida de que nadie se vuelva a fiar del mapa.
+    // Así que manda la posición: si el tren no está encima de una estación no
+    // está parado en ninguna; viene de la que el visor nombra.
+    function situacion(t) {
+        const aqui = enEstacion(t.lat, t.lon);
+        const dice = (t.act && nombreRenfe(t.act)) || '';
+        if (aqui) return { parado: mismoNombre(aqui, dice) ? dice : aqui, saliendoDe: '' };
+        return { parado: '', saliendoDe: dice };
+    }
+
+    const pelado = s => String(s || '').toUpperCase().normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '').replace(/[^A-Z0-9]/g, '');
+    function mismoNombre(a, b) {
+        const x = pelado(a), y = pelado(b);
+        return !!x && !!y && (x === y || x.includes(y) || y.includes(x));
     }
 
     // Parado en una estación: el visor de Renfe no manda cuál es la estación

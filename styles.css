@@ -1484,6 +1484,9 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
 }
 .veh-pop .vp-dl dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
 /* Las paradas que vienen, numeradas, con su tiempo a la derecha */
+.veh-pop .vp-de {
+    margin: 2px 0 0; font-size: 10.5px; font-weight: 700; opacity: .72;
+}
 .veh-pop .vp-tit {
     color: var(--text-faint); font-size: .66rem; font-weight: 800;
     text-transform: uppercase; letter-spacing: .05em;
