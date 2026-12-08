@@ -55,14 +55,33 @@
     // dibujo y el número, que si no el mapa es una pared de texto. El puntito
     // que late dice que ese dato acaba de llegar, no es un adorno.
     const DIBUJO = {
-        tren: '<path d="M5 2h10a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V5a3 3 0 0 1 3-3z"/>'
-            + '<rect x="4.2" y="4.2" width="11.6" height="4.6" rx="1.2" fill="#fff" opacity=".9"/>'
-            + '<circle cx="6.3" cy="12" r="1.25" fill="#fff"/><circle cx="13.7" cy="12" r="1.25" fill="#fff"/>'
-            + '<path d="M4 15.4l-1.6 2.6h3.1l1-2.6zM16 15.4l1.6 2.6h-3.1l-1-2.6z"/>',
-        bus: '<path d="M4 2h12a2.5 2.5 0 0 1 2.5 2.5V13a2 2 0 0 1-2 2H3.5a2 2 0 0 1-2-2V4.5A2.5 2.5 0 0 1 4 2z"/>'
-            + '<rect x="3.4" y="4.2" width="13.2" height="4.4" rx="1.1" fill="#fff" opacity=".9"/>'
-            + '<circle cx="5.6" cy="16" r="1.9"/><circle cx="14.4" cy="16" r="1.9"/>'
-            + '<circle cx="5.6" cy="16" r=".7" fill="#fff"/><circle cx="14.4" cy="16" r=".7" fill="#fff"/>',
+        // El tren de perfil, con su morro inclinado, las ventanas y las
+        // puertas en hueco. Los huecos dejan ver el color de la línea.
+        tren: '<path fill-rule="evenodd" d="M2.4 4.4h9.8c2.2 0 4 .9 5.3 2.6l1.5 2c.3.4.5.9.5 1.4v2.4c0 .7-.5 1.2-1.2 1.2H2.4c-.7 0-1.2-.5-1.2-1.2V5.6c0-.7.5-1.2 1.2-1.2Z'
+            + 'M2.6 5.8h2.9v3.1H2.6Z'
+            + 'M6.3 5.8h2.9v3.1H6.3Z'
+            + 'M10 5.8h2.4v3.1H10Z'
+            + 'M13.2 5.8h.6c1 0 1.8.4 2.4 1.2l1.4 1.9h-4.4Z'
+            + 'M2.6 11.4h14.9v.9H2.6Z"/>'
+            // Las ruedas, en su propio trazo, que si no el solape se agujerea.
+            + '<path fill-rule="evenodd" d="M5.6 12.6a2.1 2.1 0 1 1 0 4.2 2.1 2.1 0 0 1 0-4.2Z'
+            + 'M5.6 13.9a.8.8 0 1 1 0 1.6.8.8 0 0 1 0-1.6Z'
+            + 'M14.4 12.6a2.1 2.1 0 1 1 0 4.2 2.1 2.1 0 0 1 0-4.2Z'
+            + 'M14.4 13.9a.8.8 0 1 1 0 1.6.8.8 0 0 1 0-1.6Z"/>'
+            // El pantógrafo, que es lo que hace que un tren parezca un tren
+            + '<path d="M7.6 4.3 9.9 1.6l2.3 2.7h-1.2L9.9 3l-1.1 1.3Z"/>',
+        bus: '<path fill-rule="evenodd" d="M2.7 4.6h11.5c1.7 0 2.9.9 3.6 2.2l1.1 2.1c.2.4.3.8.3 1.3v2c0 .7-.5 1.2-1.2 1.2H2.7c-.7 0-1.2-.5-1.2-1.2V5.8c0-.7.5-1.2 1.2-1.2Z'
+            + 'M2.9 6h3.4v3H2.9Z'
+            + 'M7.1 6h3.4v3H7.1Z'
+            + 'M11.3 6h3.4v3h-3.4Z'
+            + 'M15.5 6h1c.8 0 1.4.4 1.8 1.2l.6 1.2V9h-3.4Z'
+            + '"/>'
+            // Las ruedas, en su propio trazo: si fueran del mismo que la
+            // carrocería, el trozo donde se solapan saldría agujereado.
+            + '<path fill-rule="evenodd" d="M6 11.6a2.2 2.2 0 1 1 0 4.4 2.2 2.2 0 0 1 0-4.4Z'
+            + 'M6 12.9a.9.9 0 1 1 0 1.8.9.9 0 0 1 0-1.8Z'
+            + 'M15 11.6a2.2 2.2 0 1 1 0 4.4 2.2 2.2 0 0 1 0-4.4Z'
+            + 'M15 12.9a.9.9 0 1 1 0 1.8.9.9 0 0 1 0-1.8Z"/>',
         tram: '<path d="M5.5 2.5h9a2.6 2.6 0 0 1 2.6 2.6v8.3a2.3 2.3 0 0 1-2.3 2.3H5.2a2.3 2.3 0 0 1-2.3-2.3V5.1A2.6 2.6 0 0 1 5.5 2.5z"/>'
             + '<rect x="4.6" y="4.6" width="10.8" height="4.2" rx="1.1" fill="#fff" opacity=".9"/>'
             + '<circle cx="6.6" cy="12.4" r="1.2" fill="#fff"/><circle cx="13.4" cy="12.4" r="1.2" fill="#fff"/>'

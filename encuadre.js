@@ -38,7 +38,13 @@
         const visible = franja(m);
         const minima = ARRIBA + MARGEN + altoFicha + 14;
         const maxima = Math.max(ARRIBA + 60, visible - MARGEN - 20);
-        return { x: m.getSize().x / 2, y: Math.max(ARRIBA + 60, Math.min(maxima, minima)) };
+        // En horizontal, el centro del mapa que queda libre: con la ficha de
+        // una parada abierta a la derecha, el medio de la pantalla está
+        // debajo del panel.
+        const centro = window.Sheet && typeof window.Sheet.centro === 'function'
+            ? window.Sheet.centro() : null;
+        const x = centro && centro.x > 40 ? centro.x : m.getSize().x / 2;
+        return { x, y: Math.max(ARRIBA + 60, Math.min(maxima, minima)) };
     }
 
     function coloca(popup, animado) {
@@ -59,7 +65,12 @@
         const el = popup.getElement();
         if (!el) return;
         const dentro = el.querySelector('.leaflet-popup-content');
-        if (dentro) dentro.style.maxWidth = Math.max(150, m.getSize().x - 2 * MARGEN - 16) + 'px';
+        // Ancho del mapa que queda libre: con el panel de una parada abierto
+        // a la derecha, la ficha tiene menos sitio del que parece.
+        const centro = window.Sheet && typeof window.Sheet.centro === 'function'
+            ? window.Sheet.centro() : null;
+        const libre = centro && centro.x > 40 ? Math.min(m.getSize().x, centro.x * 2) : m.getSize().x;
+        if (dentro) dentro.style.maxWidth = Math.max(150, libre - 2 * MARGEN - 16) + 'px';
     }
 
     function late() {

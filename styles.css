@@ -354,21 +354,29 @@
             color: color-mix(in srgb, var(--arco) 70%, var(--text));
         }
         .stop-section.on .stop-card { margin-bottom: 10px; }
+        /* La cabecera de la parada NO es una tarjeta: es el título de lo que
+           viene debajo. Sin galleta ni sombra no compite con las llegadas,
+           que son las que hay que leer. Destaca por tamaño, no por caja. */
         .stop-card {
-            background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg);
-            box-shadow: var(--shadow); padding: 15px 16px 13px; margin-bottom: 12px; display: none;
+            background: none; border: none; box-shadow: none;
+            padding: 2px 4px 8px; margin-bottom: 6px; display: none;
+            border-bottom: 1px solid var(--border);
         }
         .stop-card-top { display: flex; align-items: flex-start; gap: 10px; }
         .stop-card-info { flex: 1; min-width: 0; }
-        .stop-name { font-size: 1.12rem; font-weight: 800; line-height: 1.25; letter-spacing: -.3px; }
-        .stop-code { font-size: .8rem; color: var(--text-faint); font-weight: 600; margin-top: 2px; }
+        .stop-name { font-size: 1.26rem; font-weight: 800; line-height: 1.2; letter-spacing: -.4px; }
+        .stop-code { font-size: .8rem; color: var(--text-faint); font-weight: 600; margin-top: 3px; }
+        /* La marca del operador, delante de su nombre y en la misma línea */
+        .stop-code.con-marca { display: flex; align-items: center; gap: 6px; }
+        .stop-code.con-marca > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .fav-btn {
             background: none; border: none; font-size: 1.5rem; cursor: pointer; padding: 2px 4px;
             color: var(--text-faint); line-height: 1; transition: transform .15s;
         }
         .fav-btn:active { transform: scale(1.25); }
         .fav-btn.faved { color: var(--amber); }
-        .refresh-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+        /* El refresco sigue funcionando solo; lo que sobraba era enseñarlo */
+        .refresh-row { display: none; }
         .progress-track { flex: 1; height: 4px; border-radius: 4px; background: var(--bg-deep); overflow: hidden; }
         .progress-fill { height: 100%; width: 0%; border-radius: 4px; background: linear-gradient(90deg, var(--green), color-mix(in srgb, var(--green) 55%, var(--blue))); transition: width 1s linear; }
         .refresh-text { font-size: .75rem; color: var(--text-faint); font-weight: 600; white-space: nowrap; }
@@ -409,13 +417,30 @@
         .welcome-btn { display: block; width: 100%; margin-bottom: 9px; }
         .welcome-tip { font-size: .76rem; color: var(--text-faint); font-weight: 600; margin-top: 12px; line-height: 1.4; }
 
-        /* ---------- LÍNEA DE TIEMPO DE LLEGADAS ---------- */
+        /* ---------- LÍNEA DE TIEMPO DE LLEGADAS ----------
+           La regla no se encoge para que quepa todo: se desplaza. Un dedo la
+           arrastra, dos dedos cambian la escala de tiempo (timeline.js). */
         .timeline {
             position: relative; background: var(--card); border: 1px solid var(--border);
-            border-radius: var(--radius); box-shadow: var(--shadow); padding: 14px 14px 8px;
+            border-radius: var(--radius); box-shadow: var(--shadow); padding: 14px 0 8px;
             margin-bottom: 10px; overflow: hidden; animation: slideUp .3s ease both;
         }
-        .tl-rail { position: relative; height: var(--tl-h, 62px); }
+        .tl-vp {
+            overflow-x: auto; overflow-y: hidden; touch-action: pan-x;
+            overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch;
+            scrollbar-width: none; cursor: grab;
+        }
+        .tl-vp::-webkit-scrollbar { display: none; }
+        .tl-vp.arrastrando { cursor: grabbing; }
+        .tl-vp.arrastrando .tl-dep { pointer-events: none; }
+        .tl-track { position: relative; height: var(--tl-h, 70px); min-width: 100%; }
+        /* los bordes se difuminan: así se ve que hay más a los lados */
+        .timeline::before, .timeline::after {
+            content: ''; position: absolute; top: 10px; bottom: 26px; width: 16px;
+            pointer-events: none; z-index: 2;
+        }
+        .timeline::before { left: 0; background: linear-gradient(90deg, var(--card), transparent); }
+        .timeline::after { right: 0; background: linear-gradient(270deg, var(--card), transparent); }
         /* la franja que no te da tiempo a alcanzar andando */
         .tl-walk {
             position: absolute; left: 0; top: 0; bottom: 18px; border-radius: 8px 0 0 8px;
@@ -429,16 +454,18 @@
             letter-spacing: .3px; white-space: nowrap; transform: translateX(-100%); padding-right: 5px;
         }
         .tl-axis { position: absolute; left: 0; right: 0; bottom: 12px; height: 2px; background: var(--bg-deep); border-radius: 2px; }
+        .tl-marcas { position: absolute; left: 0; right: 0; bottom: 0; top: 0; pointer-events: none; }
         .tl-tick { position: absolute; bottom: 0; transform: translateX(-50%); font-size: .62rem; font-weight: 700; color: var(--text-faint); }
         .tl-tick::before { content: ''; position: absolute; left: 50%; bottom: 12px; width: 1px; height: 6px; background: var(--border-strong); }
-        .tl-now { position: absolute; left: 0; top: 0; bottom: 12px; width: 2px; background: var(--primary); border-radius: 2px; }
+        .tl-now { position: absolute; top: 0; bottom: 12px; width: 2px; background: var(--primary); border-radius: 2px; }
         .tl-now::after {
             content: ''; position: absolute; left: 50%; top: -3px; width: 8px; height: 8px; margin-left: -4px;
             border-radius: 50%; background: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 22%, transparent);
         }
         .tl-dep {
-            position: absolute; display: flex; align-items: center; gap: 4px; transform: translateX(-50%);
-            padding: 3px 7px 3px 5px; border-radius: 999px; color: #fff; font-size: .68rem; font-weight: 800;
+            position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 4px;
+            transform: translateX(-50%);
+            padding: 3px 8px 3px 6px; border-radius: 999px; color: #fff; font-size: .68rem; font-weight: 800;
             white-space: nowrap; cursor: pointer; box-shadow: 0 3px 8px -3px rgba(0,0,0,.5);
             transition: transform .12s; -webkit-tap-highlight-color: transparent;
         }
@@ -448,9 +475,15 @@
             height: var(--stem, 10px); background: var(--border-strong);
         }
         .tl-dep small { font-weight: 700; opacity: .85; }
-        .tl-dep.far { opacity: .55; }
-        .tl-dep.miss { opacity: .42; filter: grayscale(.5); }   /* no llegas andando */
-        .tl-legend { font-size: .68rem; color: var(--text-faint); font-weight: 600; text-align: center; margin-top: 2px; }
+        .tl-dep.ido { opacity: .4; filter: grayscale(.6); }        /* ya ha pasado */
+        .tl-dep.miss { opacity: .42; filter: grayscale(.5); }      /* no llegas andando */
+        .tl-legend {
+            display: flex; justify-content: space-between; align-items: baseline; gap: 10px;
+            font-size: .68rem; color: var(--text-faint); font-weight: 600; margin-top: 2px;
+            padding: 0 14px;
+        }
+        .tl-pista { font-size: .62rem; opacity: .75; white-space: nowrap; }
+        @media (hover: none) { .tl-vp { cursor: default; } }
 
         /* ---------- TARJETAS DE LLEGADAS ---------- */
         .bus-list { display: flex; flex-direction: column; gap: 10px; }
@@ -468,24 +501,43 @@
         }
         .bus-card.open { border-color: var(--border-strong); box-shadow: var(--shadow-lg); }
         @keyframes slideUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-        .bus-card-content { padding: 13px 16px 13px 18px; display: flex; align-items: center; gap: 13px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+        /* La tarjeta se mide a sí misma (container query): la misma tarjeta
+           tiene que verse bien en la hoja a pantalla completa y en el panel
+           estrecho de la derecha. En rejilla, no en flex: así la hora nunca
+           se monta encima del destino por estrecho que sea. */
+        .bus-card { container-type: inline-size; }
+        .bus-card-content {
+            padding: 13px 16px 13px 18px; cursor: pointer; -webkit-tap-highlight-color: transparent;
+            display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto;
+            align-items: center; column-gap: clamp(7px, 3cqw, 13px); row-gap: 6px;
+        }
         .bus-card-content:active { background: color-mix(in srgb, var(--text) 4%, var(--card)); }
         .bus-line {
-            color: #fff; padding: 7px 10px; border-radius: 10px; font-size: 1.1rem; font-weight: 900;
-            min-width: 54px; text-align: center; letter-spacing: -.5px;
+            color: #fff; padding: 7px clamp(6px, 2.6cqw, 10px); border-radius: 10px;
+            font-size: clamp(.92rem, 4.4cqw, 1.1rem); font-weight: 900;
+            min-width: clamp(40px, 15cqw, 54px); text-align: center; letter-spacing: -.5px;
             box-shadow: 0 3px 10px -4px rgba(0,0,0,.45);
         }
-        .bus-info { flex: 1; min-width: 0; }
-        .bus-dest { font-size: .82rem; color: var(--text-soft); font-weight: 700; text-transform: uppercase; letter-spacing: .2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .bus-dest-label { font-size: .68rem; color: var(--text-faint); font-weight: 600; }
-        .bus-next { font-size: .72rem; color: var(--text-faint); font-weight: 600; margin-top: 2px; }
-        .bus-eta { text-align: right; }
-        .bus-time { font-size: 1.6rem; font-weight: 900; color: var(--text); font-variant-numeric: tabular-nums; line-height: 1; letter-spacing: -1px; }
+        .bus-info { min-width: 0; }
+        .bus-dest { font-size: clamp(.74rem, 3.4cqw, .82rem); color: var(--text-soft); font-weight: 700; text-transform: uppercase; letter-spacing: .2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .bus-dest-label { font-size: .68rem; color: var(--text-faint); font-weight: 600; white-space: nowrap; }
+        .bus-next { font-size: .72rem; color: var(--text-faint); font-weight: 600; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .bus-eta { text-align: right; min-width: 0; }
+        .bus-time { font-size: clamp(1.1rem, 6.4cqw, 1.6rem); font-weight: 900; color: var(--text); font-variant-numeric: tabular-nums; line-height: 1; letter-spacing: -1px; white-space: nowrap; }
         .bus-time small { font-size: .75rem; font-weight: 600; color: var(--text-faint); margin-left: 3px; }
         .bus-time.soon { color: var(--green); }
         .bus-time.now { color: var(--primary); animation: blinkSoft 1.1s infinite; font-size: 1.15rem; text-transform: uppercase; }
         @keyframes blinkSoft { 0%,100% { opacity: 1; } 50% { opacity: .45; } }
         .bus-chevron { color: var(--text-faint); font-size: .8rem; transition: transform .25s; }
+        /* Por debajo de 300 px el destino no cabe al lado de la hora: se pasa
+           a su propia fila, que es mejor que recortarlo a tres letras. */
+        @container (max-width: 300px) {
+            .bus-card-content { grid-template-columns: auto minmax(0, 1fr) auto; padding: 11px 12px; }
+            .bus-info { grid-column: 1 / -1; grid-row: 2; }
+            .bus-dest { white-space: normal; overflow-wrap: anywhere; }
+            .bus-next { white-space: normal; }
+            .sched-tag { white-space: nowrap; }
+        }
         .bus-card.open .bus-chevron { transform: rotate(180deg); }
         .blink { animation: flash .8s ease-out; }
         @keyframes flash { 0% { opacity: .4; } 100% { opacity: 1; } }
@@ -1167,6 +1219,29 @@
     transition: opacity .2s linear;
 }
 
+/* --- La ficha a un lado -------------------------------------------------
+   Al tocar una parada, la info no tapa medio mapa hacia abajo: se va a la
+   mitad derecha y la parada se centra en la mitad izquierda, que es donde
+   se la quiere ver. Nunca más estrecha de 230 px, que por debajo de eso no
+   caben ni los nombres de las paradas. */
+.bottom-sheet[data-lado="dreta"] {
+    top: calc(56px + 8px); bottom: 8px; right: 0; left: auto;
+    width: clamp(260px, 50%, 420px);
+    height: auto !important;
+    transform: none !important;
+    border-radius: 20px 0 0 20px;
+    padding-top: 10px;
+    touch-action: auto;
+    box-shadow: -10px 0 36px rgba(0, 0, 0, .34);
+    animation: hojaLado .26s cubic-bezier(.2, .8, .3, 1) both;
+}
+@keyframes hojaLado { from { transform: translateX(14px); opacity: .6; } to { transform: none; opacity: 1; } }
+.bottom-sheet[data-lado="dreta"] .sheet-drag-handle { display: none; }
+.bottom-sheet[data-lado="dreta"] .sheet-content { touch-action: pan-y; }
+/* Los botones del mapa se apartan del panel */
+body:has(.bottom-sheet[data-lado="dreta"]) .map-fab { right: calc(clamp(260px, 50%, 420px) + 12px); }
+body:has(.bottom-sheet[data-lado="dreta"]) .leaflet-control-container .leaflet-right { right: calc(clamp(260px, 50%, 420px) + 4px); }
+
 /* Los mandos del mapa se quedan siempre dentro del trozo que se ve */
 .leaflet-control-container .leaflet-bottom { bottom: calc(var(--sheet-visible) + 8px); transition: bottom .42s cubic-bezier(.22,1,.26,1); }
 .map-hint-pill { transition: opacity .25s ease; }
@@ -1360,7 +1435,7 @@
    centrado en su posición, y se ve a qué acera pertenece. */
 .pd {
     position: absolute; transform: translate(-50%, calc(-100% - 9px));
-    width: 15px; height: 15px; display: grid; place-items: center;
+    width: 22px; height: 22px; display: grid; place-items: center;
     background: var(--c); color: #fff; cursor: pointer;
     border: 1.6px solid rgba(255,255,255,.92);
     box-shadow: 0 1px 4px rgba(0,0,0,.5);
@@ -1370,48 +1445,63 @@
 /* El metro con su rombo de siempre, pero del color de su línea. El rombo es
    un hijo girado 45°: así el palito de abajo y la M de dentro no giran. */
 .pd-romb { background: none; border: none; box-shadow: none; }
-.pd-rb {
-    position: absolute; left: 13%; top: 13%; width: 74%; height: 74%;
-    background: var(--c); border: 1.5px solid rgba(255, 255, 255, .92);
-    border-radius: 3px; transform: rotate(45deg);
-    box-shadow: 0 1px 4px rgba(0, 0, 0, .5);
+/* El rombo es el icono entero: ni caja ni marco detrás. Se dibuja pegado
+   abajo para que su punta caiga justo sobre el palito. */
+.pd-mt {
+    position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+    filter: drop-shadow(0 1px 2.5px rgba(0, 0, 0, .55));
+    overflow: visible;
 }
-.pd-romb .pd-g { position: relative; z-index: 1; font-size: 8px; }
-.pd-xl.pd-romb .pd-g { font-size: 11px; }
-.pd-xxl.pd-romb .pd-g { font-size: 15px; }
-.pd-xxl .pd-rb { border-width: 2px; border-radius: 4px; }
 /* Las líneas de la estación, en una tira fina justo debajo del rombo */
 .pd-romb .pd-barra {
     left: 18%; right: 18%; bottom: -1px; height: 3px;
     border-radius: 2px; border: none;
     box-shadow: 0 0 0 1px rgba(0, 0, 0, .35);
 }
-.pd-romb:hover .pd-rb { filter: brightness(1.25); }
+.pd-romb:hover .pd-mt { filter: brightness(1.18) drop-shadow(0 1px 2.5px rgba(0,0,0,.55)); }
 .pd-red  { border-radius: 50%; }
 /* La parada de bus, como la señal de la calle: marco del color del operador,
    panel blanco y el autobús de perfil. El palito de abajo hace de poste. */
-.pd-past { border-radius: 3.5px; width: 13px; height: 16px; }
+.pd-past { border-radius: 4.5px; width: 18px; height: 23px; }
 /* El panel blanco de la señal, con el autobús dentro bien grande */
 .pd-panel {
     position: absolute; left: 11%; top: 9%; width: 78%; height: 56%;
-    background: #fff; border-radius: 2px;
+    background: var(--p, #fff); border-radius: 2px;
     display: grid; place-items: center; overflow: hidden;
 }
+/* FGC y Renfe enseñan su anagrama en blanco sobre el color de la casa: el
+   panel va un poco más alto porque sus marcas son casi cuadradas. */
+.pd-panel.pd-marca { top: 8%; height: 62%; }
+/* El dibujo se escala solo dentro del panel, sea cual sea su proporción */
+.pd .pd-panel .pd-svg { width: 94%; height: 92%; }
 .pd-panel .pd-svg.pd-bus { fill: #15181c; width: 92%; height: auto; }
 .pd-xxl .pd-panel { border-radius: 3px; }
-.pd-xl { width: 22px; height: 22px; }
-.pd-past.pd-xl { width: 19px; height: 23px; border-radius: 4.5px; }
+.pd-xl { width: 29px; height: 29px; }
+.pd-past.pd-xl { width: 25px; height: 31px; border-radius: 6px; }
 /* Y de cerca, más grandes todavía: a ese zoom se tocan con el dedo */
-.pd-xxl { width: 30px; height: 30px; border-width: 2px; border-radius: 9px; }
-.pd-past.pd-xxl { width: 26px; height: 31px; border-radius: 6px; }
+.pd-xxl { width: 38px; height: 38px; border-width: 2px; border-radius: 11px; }
+.pd-past.pd-xxl { width: 33px; height: 40px; border-radius: 7.5px; }
 .pd-redondo.pd-xxl, .pd-circ.pd-xxl { border-radius: 50%; }
-.pd-g { font: 900 9px/1 system-ui, sans-serif; letter-spacing: -.03em; }
-.pd-xl .pd-g { font-size: 12px; }
-.pd-xxl .pd-g { font-size: 16px; }
-.pd-svg { width: 10px; height: 10px; fill: #fff; }
-.pd-xl .pd-svg { width: 14px; height: 14px; }
-.pd-xxl .pd-svg { width: 19px; height: 19px; }
+.pd-g { font: 900 11px/1 system-ui, sans-serif; letter-spacing: -.03em; }
+.pd-xl .pd-g { font-size: 15px; }
+.pd-xxl .pd-g { font-size: 20px; }
+.pd-svg { width: 13px; height: 13px; fill: #fff; }
+.pd-xl .pd-svg { width: 17px; height: 17px; }
+.pd-xxl .pd-svg { width: 24px; height: 24px; }
 .pd-xxl .pd-panel .pd-svg.pd-bus { width: 92%; height: auto; }
+/* ---------- MARCAS DE OPERADOR EN LA FICHA (logos.js) ---------- */
+.mk {
+    display: inline-grid; place-items: center; vertical-align: -3px;
+    width: 17px; height: 17px; border-radius: 4px; flex: 0 0 auto;
+    background: var(--mk, #888); overflow: hidden;
+}
+.mk-svg { width: 84%; height: 84%; display: block; }
+.mk-train .mk-svg { width: 92%; height: 92%; }
+.mk-bus, .mk-hbus, .mk-cbus { background: #fff; box-shadow: inset 0 0 0 1.6px var(--mk, #888); }
+.mk-bus .mk-svg, .mk-hbus .mk-svg, .mk-cbus .mk-svg { fill: #15181c !important; width: 86%; }
+/* El metro es el rombo de siempre: un hijo girado, con la M derecha */
+.mk-metro { background: none; border-radius: 0; }
+.mk-metro .mk-svg { width: 100%; height: 100%; }
 .pd:hover { filter: brightness(1.25); }
 /* El palito y su base en el punto exacto */
 .pd::after {
@@ -1456,18 +1546,19 @@
    cuadrado de metro pero pequeño, con la escalera que baja, y lleva un punto
    verde cuando esa boca tiene ascensor. */
 .pd-boca {
-    width: 15px; height: 15px; border-radius: 4px;
-    border-width: 1.4px; box-shadow: 0 1px 3px rgba(0,0,0,.45);
+    width: 20px; height: 20px;
+    background: none; border: none; box-shadow: none; border-radius: 0;
 }
-.pd-boca .pd-svg { width: 11px; height: 11px; }
+.pd-boca .pd-svg { width: 13px; height: 13px; }
 /* Muy de cerca, la boca también crece: es lo único que queda del metro a ese
    zoom y hay que poder tocarla. */
-.pd-boca-xl { width: 20px; height: 20px; border-radius: 5px; }
-.pd-boca-xl .pd-svg { width: 15px; height: 15px; }
+.pd-boca-xl { width: 28px; height: 28px; }
+.pd-boca-xl .pd-svg { width: 19px; height: 19px; }
 .pd-boca-xl .pd-barra { height: 4px; }
 .pd-boca-xl .pd-asc { width: 7px; height: 7px; }
+/* El punto del ascensor, a la altura de la punta derecha del rombo */
 .pd-asc {
-    position: absolute; top: -3px; right: -3px;
+    position: absolute; top: 40%; right: -3px;
     width: 6px; height: 6px; border-radius: 50%;
     background: #28c76f; border: 1px solid rgba(255,255,255,.95);
 }

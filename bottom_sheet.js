@@ -30,6 +30,10 @@
     const cuerpo = sheet.querySelector('.sheet-content');
 
     const esEscritorio = () => window.matchMedia('(min-width: 700px)').matches;
+    // Modo lateral: la ficha se abre en la mitad derecha y el mapa se queda
+    // con la izquierda. Al tocar una parada no hace falta tapar medio mapa
+    // hacia abajo: lo seleccionado está en el mapa, y así se sigue viendo.
+    const deLado = () => sheet.dataset.lado === 'dreta';
     const sinMovimiento = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const vh = () => window.innerHeight;
 
@@ -61,7 +65,12 @@
 
     // --- pintado ------------------------------------------------------------
     function sitúa(nuevaY, animar) {
-        if (esEscritorio()) { sheet.style.transform = ''; return; }
+        if (esEscritorio() || deLado()) {
+            sheet.style.transform = '';
+            document.documentElement.style.setProperty('--sheet-visible', '0px');
+            document.documentElement.style.setProperty('--sheet-scrim', '0');
+            return;
+        }
         y = nuevaY;
         sheet.style.transition = (animar && !sinMovimiento())
             ? 'transform .42s cubic-bezier(.22,1,.26,1)' : 'none';
@@ -76,7 +85,15 @@
     }
 
     function to(nombre, animar = true) {
+        // Al recoger la hoja se vuelve al modo de siempre.
+        if (nombre === 'peek' && deLado()) Sheet.lateral(false);
         if (esEscritorio()) { estado = 'full'; return; }
+        if (deLado()) {
+            estado = 'full';
+            sheet.dataset.estado = 'full';
+            sitúa(0, false);
+            return;
+        }
         const t = topes();
         if (!(nombre in t)) nombre = 'half';
         estado = nombre;
@@ -91,7 +108,7 @@
     function deDonde(e) { return e.touches ? e.touches[0].clientY : e.clientY; }
 
     function empieza(e) {
-        if (esEscritorio()) return;
+        if (esEscritorio() || deLado()) return;
         const enAsa = !!(e.target.closest && e.target.closest('.sheet-drag-handle'));
         // Desde el contenido solo se arrastra si está arriba del todo; si no,
         // el dedo está leyendo la lista, no moviendo la hoja.
@@ -105,7 +122,7 @@
     }
 
     function mueve(e) {
-        if (!arrastrando || esEscritorio()) return;
+        if (!arrastrando || esEscritorio() || deLado()) return;
         const py = deDonde(e);
         const dy = py - y0;
 
@@ -200,16 +217,50 @@
         reveal() { if (!esEscritorio() && estado === 'peek') to('half'); },
         collapse() { if (!esEscritorio() && estado !== 'peek') to('peek'); },
         // Alto de mapa que queda a la vista, para centrar en él lo que importa.
-        mapaVisible() { return esEscritorio() ? vh() : Math.max(0, vh() - (altoHoja - y)); },
+        mapaVisible() {
+            if (esEscritorio() || deLado()) return vh();
+            return Math.max(0, vh() - (altoHoja - y));
+        },
+        // Abrir o cerrar el modo lateral.
+        lateral(on) {
+            if (esEscritorio()) return;
+            const quiero = !!on;
+            if (quiero === deLado()) return;
+            sheet.dataset.lado = quiero ? 'dreta' : '';
+            if (quiero) { sitúa(0, false); estado = 'full'; sheet.dataset.estado = 'full'; }
+            else {
+                // Al volver abajo, la hoja recupera su altura: lo hace quien
+                // llame después (to), aquí solo se deshace el modo.
+                const t = topes();
+                sitúa(t[estado] != null ? t[estado] : t.half, false);
+            }
+            if (window.map && window.map.invalidateSize) window.map.invalidateSize({ animate: false });
+            window.dispatchEvent(new CustomEvent('sheetsnap', { detail: { estado, visible: 0 } }));
+        },
+        get deLado() { return deLado(); },
+        // El centro del trozo de mapa que no tapa nada: es ahí donde tiene que
+        // quedar lo que se selecciona.
+        centro() {
+            const W = window.innerWidth, H = vh();
+            if (deLado() || esEscritorio()) {
+                const r = sheet.getBoundingClientRect();
+                // El panel puede estar a la derecha (móvil) o a la izquierda
+                // (escritorio): el mapa libre es el lado contrario.
+                const izquierda = r.left <= W - r.right;
+                const x = izquierda ? (r.right + W) / 2 : Math.max(60, r.left) / 2;
+                return { x, y: H / 2 };
+            }
+            return { x: W / 2, y: this.mapaVisible() / 2 };
+        },
         // Centra un punto en la franja de mapa que se ve, no en la pantalla
         // entera: si no, lo seleccionado se esconde detrás de la hoja.
         focus(lat, lon, zoom) {
             const m = window.map;
             if (!m || typeof lat !== 'number') return;
-            const visible = this.mapaVisible();
-            const desplaza = (vh() - visible) / 2;
+            const c = this.centro();
             const z = zoom || m.getZoom();
-            const p = m.project([lat, lon], z).subtract([0, -desplaza]);
+            const p = m.project([lat, lon], z)
+                .add([window.innerWidth / 2 - c.x, vh() / 2 - c.y]);
             m.setView(m.unproject(p, z), z, { animate: !sinMovimiento() });
         }
     };

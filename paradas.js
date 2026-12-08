@@ -139,9 +139,16 @@
     // El dibujo: la forma dice el modo (el metro cuadrado, el tren con esquina,
     // FGC y tram redondos, el bus una pastilla) y la barra de abajo lleva el
     // color de cada línea que para ahí.
-    const GLIFO = { metro: 'M', train: 'R', fgc: 'F', tram: '', bus: '', hbus: '', cbus: '' };
-    const FORMA = { metro: 'romb', train: 'cuad', fgc: 'red', tram: 'red',
+    const GLIFO = { metro: '', train: '', fgc: '', tram: '', bus: '', hbus: '', cbus: '' };
+    const FORMA = { metro: 'romb', train: 'past', fgc: 'past', tram: 'red',
                     bus: 'past', hbus: 'past', cbus: 'past' };
+    // Quién va en un panel de señal (marco del color de la línea + panel con
+    // la marca del operador). El bus lleva panel blanco con el bus en negro;
+    // FGC y Renfe llevan su anagrama en blanco sobre el color de la casa.
+    const PANEL = { bus: '#fff', hbus: '#fff', cbus: '#fff',
+                    fgc: '#93d500', train: '#5b064b' };
+    const TINTA = { bus: '#15181c', hbus: '#15181c', cbus: '#15181c',
+                    fgc: '#fff', train: '#fff' };
 
     function icono(s, grande) {
         const { cols } = lineasDe(s);
@@ -153,9 +160,13 @@
                 ? `<i class="pd-barra">${cols.map(c => `<b style="background:${c}"></b>`).join('')}</i>` : '';
             return L.divIcon({
                 className: 'pd-wrap',
-                html: `<div class="pd pd-boca${grande >= 2 ? ' pd-boca-xl' : ''}" style="--c:${principal}">`
-                    + '<svg viewBox="0 0 16 16" class="pd-svg">'
-                    + '<path d="M2.6 3.8H6v2.7h3.2v2.7h3.8v2.3H2.6z" fill="#fff"/></svg>'
+                html: `<div class="pd pd-romb pd-boca${grande >= 2 ? ' pd-boca-xl' : ''}" style="--c:${principal}">`
+                    // El mismo rombo con la M de la estación, pero pequeño:
+                    // así se lee «metro» de un vistazo y a la vez se ve que
+                    // es un acceso y no la estación entera.
+                    + (window.Logos ? window.Logos.metro(principal, 'pd-mt')
+                        : '<svg viewBox="0 0 16 16" class="pd-svg">'
+                          + '<path d="M2.6 3.8H6v2.7h3.2v2.7h3.8v2.3H2.6z" fill="#fff"/></svg>')
                     + barras
                     + (s.asc ? '<i class="pd-asc" title="Amb ascensor"></i>' : '')
                     + '</div>',
@@ -165,29 +176,23 @@
         const barra = cols.length > 1
             ? `<i class="pd-barra">${cols.map(c => `<b style="background:${c}"></b>`).join('')}</i>`
             : '';
-        // El metro, con su rombo: el símbolo de toda la vida, en el color de
-        // su línea. Va como elemento aparte y girado, para que ni el palito ni
-        // la letra de dentro giren con él.
-        const rombo = s.type === 'metro' ? '<i class="pd-rb"></i>' : '';
+        // El metro no va en un cartel: el icono ES el rombo de TMB, con su
+        // punta de abajo justo encima del palito que lo clava en la calle.
+        const rombo = s.type === 'metro' && window.Logos
+            ? window.Logos.metro(principal, 'pd-mt') : '';
         const g = GLIFO[s.type];
+        // La señal de toda la vida: un panel con la marca del operador y el
+        // palito de abajo haciendo de poste. El bus enseña el autobús de
+        // perfil; FGC y Renfe, su propio anagrama (logos.js).
         const glifo = g ? `<span class="pd-g">${g}</span>`
-            : (s.type === 'tram'
-                ? '<svg viewBox="0 0 16 16" class="pd-svg">'
+            : (PANEL[s.type] && window.Logos
+                ? `<i class="pd-panel${s.type === 'bus' || s.type === 'hbus' || s.type === 'cbus' ? '' : ' pd-marca'}" style="--p:${PANEL[s.type]}">`
+                  + window.Logos.marca(s.type, TINTA[s.type], 'pd-svg pd-mk')
+                  + '</i>'
+                : '<svg viewBox="0 0 16 16" class="pd-svg">'
                   + '<rect x="3" y="2" width="10" height="10" rx="2"/>'
                   + '<rect x="5" y="4" width="6" height="3" rx="1" fill="#fff" opacity=".85"/>'
-                  + '<circle cx="5.5" cy="13" r="1.4"/><circle cx="10.5" cy="13" r="1.4"/></svg>'
-                // La parada de bus es la señal de toda la vida: el panel
-                // blanco con el autobús de perfil, y el palito de abajo
-                // hace de poste.
-                : '<i class="pd-panel"><svg viewBox="0 0 22 13" class="pd-svg pd-bus">'
-                  + '<path d="M1.8 1.1h13.4c1.7 0 3 .9 3.8 2.3l1.1 2c.2.4.3.8.3 1.3v1.8c0 .7-.5 1.2-1.2 1.2H1.8c-.7 0-1.2-.5-1.2-1.2V2.3c0-.7.5-1.2 1.2-1.2Z"/>'
-                  + '<rect x="2" y="2.5" width="4" height="3.1" rx=".5" fill="#fff"/>'
-                  + '<rect x="6.8" y="2.5" width="4" height="3.1" rx=".5" fill="#fff"/>'
-                  + '<rect x="11.6" y="2.5" width="4" height="3.1" rx=".5" fill="#fff"/>'
-                  + '<path d="M16.4 2.5h.9c.9 0 1.6.5 2 1.3l.8 1.8h-3.7Z" fill="#fff"/>'
-                  + '<circle cx="5.6" cy="10.3" r="2.3"/><circle cx="15.6" cy="10.3" r="2.3"/>'
-                  + '<circle cx="5.6" cy="10.3" r=".9" fill="#fff"/><circle cx="15.6" cy="10.3" r=".9" fill="#fff"/>'
-                  + '</svg></i>');
+                  + '<circle cx="5.5" cy="13" r="1.4"/><circle cx="10.5" cy="13" r="1.4"/></svg>');
         return L.divIcon({
             className: 'pd-wrap',
             html: `<div class="pd pd-${FORMA[s.type]}${grande >= 1 ? ' pd-xl' : ''}${grande >= 2 ? ' pd-xxl' : ''}" style="--c:${principal}">${rombo}${glifo}${barra}</div>`,
@@ -259,18 +264,18 @@
 
     const clave = s => `${s.type}:${s.code || s.id || s.out || s.name}${s.boca ? '#' + s.boca : ''}`;
 
-    const ZOOM_XL = 15;      // a partir de aquí el icono crece
-    const ZOOM_XXL = 17;     // y aquí crece otra vez: ya se toca con el dedo
+    const ZOOM_XL = 14;      // a partir de aquí el icono crece
+    const ZOOM_XXL = 16;     // y aquí crece otra vez: ya se toca con el dedo
     const ZOOM_NOMBRE = 17;  // aquí ya cabe el nombre al lado
     const ZOOM_BOCA = 17;    // y aquí la estación se abre en sus bocas
 
     // Cuánto crece el icono según lo cerca que esté el mapa.
     const talla = z => (z >= ZOOM_XXL ? 2 : z >= ZOOM_XL ? 1 : 0);
-    const ALTO_ICONO = [15, 22, 30];
+    const ALTO_ICONO = [22, 29, 38];
 
     // El icono ya no está centrado en el punto: cuelga de un palito de 9 px,
     // así que la etiqueta tiene que subir el alto del icono más el palito.
-    const alto = (mk, grande) => -(9 + (mk._boca ? (grande >= 2 ? 20 : 15) : (ALTO_ICONO[grande || 0] || 15)) + 4);
+    const alto = (mk, grande) => -(9 + (mk._boca ? (grande >= 2 ? 28 : 20) : (ALTO_ICONO[grande || 0] || 19)) + 4);
 
     function punto(s, grande) {
         const mk = L.marker([s.lat, s.lon], {
@@ -291,6 +296,10 @@
         });
         mk.on('click', () => {
             if (typeof fetchArrivals === 'function') {
+                // La ficha, a la derecha; la parada, centrada en lo que queda
+                // de mapa. Tocar una parada y que se esconda detrás de la hoja
+                // es lo que no puede pasar.
+                if (window.Sheet && window.Sheet.lateral) window.Sheet.lateral(true);
                 if (window.Sheet) window.Sheet.reveal();
                 // Y la parada se coloca en el centro de lo que queda de mapa a
                 // la vista: tocar una parada y que se esconda detrás de la hoja
