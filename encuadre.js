@@ -33,17 +33,20 @@
     // abajo que podamos sin que a la ficha le falte sitio por arriba.
     function sitio(m, popup) {
         const el = popup.getElement();
+        const esVeh = !!(el && el.classList && el.classList.contains('veh-popup'));
         const caja = el ? el.getBoundingClientRect() : null;
         const altoFicha = caja && caja.height ? caja.height : 96;
+        const anchoFicha = caja && caja.width ? caja.width : 190;
         const visible = franja(m);
-        const minima = ARRIBA + MARGEN + altoFicha + 14;
+        const minima = ARRIBA + MARGEN + altoFicha + (esVeh ? 56 : 14);
         const maxima = Math.max(ARRIBA + 60, visible - MARGEN - 20);
-        // En horizontal, el centro del mapa que queda libre: con la ficha de
-        // una parada abierta a la derecha, el medio de la pantalla está
-        // debajo del panel.
+        // En horizontal, el centro del mapa libre. Como el globo de vehículo
+        // sale desplazado a la derecha del icono (+22 px), movemos el punto
+        // medio ancho de globo a la izquierda para que quepan icono y globo.
         const centro = window.Sheet && typeof window.Sheet.centro === 'function'
             ? window.Sheet.centro() : null;
-        const x = centro && centro.x > 40 ? centro.x : m.getSize().x / 2;
+        const baseX = centro && centro.x > 40 ? centro.x : m.getSize().x / 2;
+        const x = esVeh ? Math.max(38, baseX - Math.round((anchoFicha + 12) / 2)) : baseX;
         return { x, y: Math.max(ARRIBA + 60, Math.min(maxima, minima)) };
     }
 

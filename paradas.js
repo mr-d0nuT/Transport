@@ -140,7 +140,8 @@
         if (s.type === 'bus' || s.type === 'hbus' || s.type === 'cbus') {
             const raw = Array.isArray(s.lines) ? s.lines.join(' ') : String(s.lines || '');
             const ls = raw.split(/[,;\s]+/).filter(Boolean);
-            return { ls, cols: [s.amb ? COLOR.amb : COLOR[s.type]] };
+            const cols = s.mixta ? [COLOR.bus, COLOR.amb] : [s.amb ? COLOR.amb : COLOR[s.type]];
+            return { ls, cols };
         }
         return { ls: [], cols: [COLOR[s.type] || '#888'] };
     }
@@ -241,9 +242,9 @@
         const barra = cols.length > 1
             ? `<i class="pd-barra">${cols.map(c => `<b style="background:${c}"></b>`).join('')}</i>`
             : '';
-        // El metro no va en un cartel: el icono ES el rombo de TMB, con su
-        // punta de abajo justo encima del palito que lo clava en la calle.
-        const ciclo = s.type === 'metro' ? cicloDe(cols) : null;
+        // El metro y las paradas de bus compartidas (TMB + AMB) van alternando
+        // suavemente entre los colores de todas sus líneas/operadores.
+        const ciclo = (s.type === 'metro' || s.mixta) ? cicloDe(cols) : null;
         const rombo = s.type === 'metro' && window.Logos
             ? window.Logos.metro(ciclo ? 'currentColor' : principal, 'pd-mt') : '';
         const g = GLIFO[s.type];
@@ -261,7 +262,7 @@
                   + '<circle cx="5.5" cy="13" r="1.4"/><circle cx="10.5" cy="13" r="1.4"/></svg>');
         return L.divIcon({
             className: 'pd-wrap',
-            html: `<div class="pd pd-${FORMA[s.type]}${s.mixta ? ' pd-mixta' : ''}${grande >= 1 ? ' pd-xl' : ''}${grande >= 2 ? ' pd-xxl' : ''}${ciclo ? ' pd-ciclo' : ''}" style="--c:${principal}${estiloCiclo(ciclo, principal)}">${rombo}${glifo}${barra}${dentro || ''}</div>`,
+            html: `<div class="pd pd-${FORMA[s.type]}${grande >= 1 ? ' pd-xl' : ''}${grande >= 2 ? ' pd-xxl' : ''}${ciclo ? ' pd-ciclo' : ''}" style="--c:${principal}${estiloCiclo(ciclo, principal)}">${rombo}${glifo}${barra}${dentro || ''}</div>`,
             iconSize: [0, 0], iconAnchor: [0, 0]
         });
     }

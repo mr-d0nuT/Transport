@@ -75,6 +75,10 @@ const sheetSrc = fs.readFileSync(path.join(ROOT, 'bottom_sheet.js'), 'utf8');
 assert(!sheetSrc.includes('offsetParent'), 'bottom_sheet.js no debe depender de offsetParent bajo .vacia');
 assert(html.includes('cierraFicha()'), 'index.html debe incluir botón para cerrar la parada seleccionada');
 assert(html.includes('cambiaCapaMapa()'), 'index.html debe incluir botón para cambiar la capa del mapa');
+const swSrc = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+const swVer = (swSrc.match(/transport-bcn-(v\d+)/) || [])[1];
+const htmlVer = (html.match(/id="appVer">(v\d+)</) || [])[1];
+assert(swVer && swVer === htmlVer, `La versión visible en index.html (${htmlVer}) debe coincidir con sw.js (${swVer})`);
 console.log('✓ Invariantes de capas, paradas, red, vehículos y panel lateral verificados');
 
 // 4. Pruebas unitarias del Cloudflare Worker (relay/worker.js)

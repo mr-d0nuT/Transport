@@ -97,7 +97,14 @@
         }
         .topmark img { width: 30px; height: 30px; object-fit: contain; display: block; }
         .topbar > div:nth-child(2) { min-width: 0; }   /* deja que el título se recorte */
+        .topbar-title-row { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
         .topbar h1 { margin: 0; font-size: 1.06rem; font-weight: 800; letter-spacing: -.35px; white-space: nowrap; }
+        .app-ver {
+            font-size: .64rem; font-weight: 800; color: var(--text-faint);
+            background: var(--bg-deep); border: 1px solid var(--border);
+            padding: 1px 6px; border-radius: 999px; letter-spacing: .2px;
+            font-variant-numeric: tabular-nums; line-height: 1.35; flex-shrink: 0;
+        }
         .topbar .subtitle {
             font-size: .64rem; font-weight: 700; color: var(--text-faint); letter-spacing: .7px;
             text-transform: uppercase; margin-top: 1px;
@@ -1418,14 +1425,36 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
 /* Con una parada abierta, los trenes de otras líneas se apagan */
 .veh-off { opacity: .28; filter: saturate(.3); }
 .veh-off .veh-pulse { display: none; }
-/* Ficha de un vehículo: compacta, tres renglones como mucho. Arriba la línea
-   y a dónde va; debajo, la siguiente parada con el tiempo alineado a la
-   derecha, que es el dato que se busca. */
+/* Ficha de un vehículo: desplazada arriba y a la derecha del icono para no
+   taparlo, con una punta en diagonal que enlaza el globo con el vehículo. */
+.leaflet-popup.veh-popup {
+    left: 22px !important;
+    margin-bottom: 48px !important;
+    filter: drop-shadow(0 6px 16px rgba(0,0,0,.32));
+}
+.leaflet-popup.veh-popup .leaflet-popup-tip-container { display: none; }
 .leaflet-popup.veh-popup .leaflet-popup-content { margin: 7px 9px; min-width: 0; width: auto !important; }
 /* Ninguna ficha, sea de lo que sea, más ancha que la pantalla */
 .leaflet-popup-content-wrapper { max-width: calc(100vw - 24px); }
 .leaflet-popup-content { overflow-wrap: anywhere; }
-.leaflet-popup.veh-popup .leaflet-popup-content-wrapper { border-radius: 11px; padding: 0; }
+.leaflet-popup.veh-popup .leaflet-popup-content-wrapper {
+    position: relative;
+    border-radius: 13px 13px 13px 3px;
+    padding: 0;
+    box-shadow: none;
+    border: 1.5px solid color-mix(in srgb, var(--border-strong) 80%, transparent);
+}
+.leaflet-popup.veh-popup .leaflet-popup-content-wrapper::after {
+    content: '';
+    position: absolute;
+    left: -13px;
+    bottom: -13px;
+    width: 19px;
+    height: 19px;
+    background: var(--card);
+    clip-path: polygon(100% 0, 100% 62%, 0 100%, 38% 0);
+    pointer-events: none;
+}
 .veh-pop { font-size: .82rem; line-height: 1.25; display: grid; gap: 5px; min-width: 170px; max-width: 265px; }
 /* Cabecera: la línea en su color y, si la posición es calculada, el ≈ */
 .veh-pop .vp-h { display: flex; align-items: center; gap: 6px; }
@@ -1589,15 +1618,6 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
     transition: transform .2s ease, width .14s ease, height .14s ease;
 }
 .pd.pd-desplazada::before { display: none; }
-/* Marquesina compartida TMB + AMB: partida en diagonal de arriba-derecha a
-   abajo-izquierda (banda superior-izquierda roja TMB, banda inferior-derecha
-   amarilla AMB, y el poste continuando el amarillo del borde inferior). */
-.pd.pd-mixta {
-    background: linear-gradient(to bottom right, #DA291C 49%, #F5B300 51%);
-}
-.pd.pd-mixta::after, .pd.pd-mixta::before {
-    background: #F5B300;
-}
 .pd-cuad { border-radius: 4px; }
 /* El metro con su rombo de siempre, pero del color de su línea. El rombo es
    un hijo girado 45°: así el palito de abajo y la M de dentro no giran. */
@@ -1702,9 +1722,9 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
     border-radius: 50%; background: var(--c);
     box-shadow: 0 0 0 1.4px rgba(255,255,255,.85), 0 1px 3px rgba(0,0,0,.5);
 }
-/* Estación de varias líneas: el rombo, el poste y su punto van del color que
-   mande la animación (ver cicloDe en paradas.js), así que los tres cambian a
-   la vez y la señal no se descoloca. */
+/* Estación o marquesina compartida (p. ej. TMB rojo + AMB amarillo): el marco,
+   el poste y su punto van del color que mande la animación (cicloDe). */
+.pd-past.pd-ciclo { background: currentColor; }
 .pd-ciclo::after, .pd-ciclo::before { background: currentColor; }
 .pd-ciclo .pd-mt path { fill: currentColor; }
 /* A quien le molesta el movimiento, el color de la primera línea y quieto */
@@ -1795,10 +1815,13 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
 @media (prefers-reduced-motion: reduce) { .veh-parado { animation: none; } }
 
 
-/* ---------- LA CÁPSULA SE APARTA CUANDO SE ABRE SU FICHA ----------
-   La ficha sale justo encima del vehículo y se solapaban las dos. Mientras
-   está abierta, la cápsula se va; al cerrarla, vuelve. */
-.veh-icon.veh-tapado { opacity: 0; pointer-events: none; }
+/* ---------- EL VEHÍCULO SELECCIONADO SE QUEDA A LA VISTA ----------
+   El globo sale arriba y a un lado con su punta apuntando al vehículo, así que
+   el icono ya no se esconde: destaca en primer plano mientras lo sigues. */
+.veh-icon.veh-seleccionado { z-index: 950 !important; opacity: 1 !important; filter: none !important; }
+.veh-icon.veh-seleccionado .veh-chapa {
+    box-shadow: 0 0 0 3px rgba(255,255,255,.92), 0 3px 10px rgba(0,0,0,.55);
+}
 .veh-icon { transition: opacity .14s ease; }
 
 /* ---------- LA PARADA ELEGIDA: UNA AUREOLA, NO OTRO ICONO ----------

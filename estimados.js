@@ -441,14 +441,20 @@
 
     const T = (s, v) => (typeof window.t === 'function' ? window.t(s, v) : s);
 
-    function tapa(mk, oculta) {
+    function tapa(mk, seleccionado) {
         const el = mk.getElement();
-        if (el) el.classList.toggle('veh-tapado',
-            oculta === undefined ? mk.isPopupOpen() : !!oculta);
+        if (el) el.classList.toggle('veh-seleccionado',
+            seleccionado === undefined ? mk.isPopupOpen() : !!seleccionado);
     }
     function enganchaTapa(mk) {
-        mk.on('popupopen', () => tapa(mk, true));
-        mk.on('popupclose', () => tapa(mk, false));
+        mk.on('popupopen', () => {
+            tapa(mk, true);
+            if (typeof window.reparteVehiculos === 'function') window.reparteVehiculos();
+        });
+        mk.on('popupclose', () => {
+            tapa(mk, false);
+            if (typeof window.reparteVehiculos === 'function') window.reparteVehiculos();
+        });
     }
 
     function icono(v) {

@@ -143,14 +143,14 @@
     // Dentro del propio 'popupclose', Leaflet todavía contesta que la ficha
     // está abierta (la quita del mapa después de avisar), así que el evento
     // dice lo que pasa y isPopupOpen() solo se consulta fuera de él.
-    function tapa(mk, oculta) {
+    function tapa(mk, seleccionado) {
         const el = mk.getElement();
-        if (el) el.classList.toggle('veh-tapado',
-            oculta === undefined ? mk.isPopupOpen() : !!oculta);
+        if (el) el.classList.toggle('veh-seleccionado',
+            seleccionado === undefined ? mk.isPopupOpen() : !!seleccionado);
     }
     function enganchaTapa(mk) {
-        mk.on('popupopen', () => tapa(mk, true));
-        mk.on('popupclose', () => tapa(mk, false));
+        mk.on('popupopen', () => { tapa(mk, true); reparteVehiculos(); });
+        mk.on('popupclose', () => { tapa(mk, false); reparteVehiculos(); });
     }
 
     function icono(v) {
@@ -586,6 +586,12 @@
             grupo.forEach((item, idx) => {
                 const veh = item.el.querySelector('.veh');
                 if (!veh) return;
+                if (item.marker.isPopupOpen && item.marker.isPopupOpen()) {
+                    veh.classList.remove('veh-apinado');
+                    veh.style.removeProperty('--vdx');
+                    veh.style.removeProperty('--vdy');
+                    return;
+                }
                 let dx = 0, dy = 0;
                 if (n === 1 && pisaEstacion) {
                     // Un solo vehículo sobre la estación: lo desplazamos arriba-derecha
