@@ -570,6 +570,105 @@
         .itinerary-node.tocable .node-name::after {
             content: '›'; margin-left: 7px; font-weight: 900; color: var(--text-faint);
         }
+        /* EL FARO DEL DESTINO. Dos anillos que se abren desfasados medio
+           ciclo (uno solo se lee como un parpadeo; tres, como una alarma),
+           el punto latiendo y la etiqueta encima. El color va del verde al
+           azul y vuelta: el movimiento lo encuentra el ojo, el cambio de
+           color lo distingue de cualquier otra cosa que se mueva en el mapa.
+           Todo hereda `currentColor`, así que una sola animación mueve los
+           anillos, el punto y la chapa a la vez. */
+        .dest-beacon {
+            position: relative; width: 0; height: 0; color: var(--green);
+            animation: destColor 6s linear infinite;
+            pointer-events: none;
+        }
+        .dest-beacon .db-dot {
+            position: absolute; left: 0; top: 0; width: 18px; height: 18px; margin: -9px 0 0 -9px;
+            border-radius: 50%; background: currentColor; border: 3px solid #fff;
+            box-shadow: 0 2px 9px rgba(0,0,0,.45);
+            animation: destLate 1.8s ease-in-out infinite;
+        }
+        .dest-beacon .db-ping {
+            position: absolute; left: 0; top: 0; width: 18px; height: 18px; margin: -9px 0 0 -9px;
+            border-radius: 50%; border: 2.5px solid currentColor;
+            animation: destPing 2.2s cubic-bezier(.17,.62,.32,1) infinite;
+        }
+        .dest-beacon .db-ping.d2 { animation-delay: 1.1s; }
+        /* Los anillos crecen hasta casi cuatro veces su tamaño: si captaran el
+           dedo, taparían media manzana del mapa. Solo el punto y la chapa se
+           tocan, para ver el nombre de la estación. */
+        .dest-beacon .db-dot, .dest-beacon .db-tag { pointer-events: auto; cursor: pointer; }
+        .dest-beacon .db-tag {
+            position: absolute; left: 0; bottom: 17px; transform: translateX(-50%);
+            background: currentColor; padding: 2px 8px; border-radius: 7px; white-space: nowrap;
+            border: 1.5px solid rgba(255,255,255,.92); box-shadow: 0 2px 7px rgba(0,0,0,.4);
+        }
+        .dest-beacon .db-tag i {
+            font-style: normal; color: #fff; font-weight: 900; font-size: 10.5px;
+            letter-spacing: .5px; text-transform: uppercase;
+        }
+        @keyframes destPing { 0% { transform: scale(1); opacity: .8; } 75% { opacity: 0; } 100% { transform: scale(3.8); opacity: 0; } }
+        @keyframes destLate { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.16); } }
+        /* EL ARCOÍRIS ENTERO, pero sin que el dedo lo lea como una avería.
+           El amarillo puro con texto blanco encima no se lee, así que en su
+           sitio va un oro del mismo brillo que los demás: así la chapa dice
+           DESTÍ en los ocho colores y en todos se lee igual. Los saltos son
+           entre colores vecinos del espectro, que es donde interpolar en RGB
+           da el degradado limpio y no el gris de pasar de un extremo a otro. */
+        @keyframes destColor {
+            0%    { color: #E4322B; }   /* rojo    */
+            12.5% { color: #EE7A12; }   /* naranja */
+            25%   { color: #C9A200; }   /* oro     */
+            37.5% { color: #22A447; }   /* verde   */
+            50%   { color: #0F9BB5; }   /* cian    */
+            62.5% { color: #1A73E6; }   /* azul    */
+            75%   { color: #5B3FD6; }   /* índigo  */
+            87.5% { color: #B32FB3; }   /* violeta */
+            100%  { color: #E4322B; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .dest-beacon, .dest-beacon .db-dot { animation: none; }
+            .dest-beacon .db-ping { display: none; }
+        }
+        /* EL TRAZADO QUE QUEDA, VIVO. Mismo arcoíris que el faro del destino,
+           para que se lean como una sola cosa: esto lleva a aquello. El
+           `stroke` por CSS gana al atributo que pinta Leaflet, así que la
+           animación manda sobre el color de la polilínea sin tocar su código.
+           El latido va en el grosor y no en la opacidad: sobre el mapa claro,
+           una línea que se desvanece parece que se borra. */
+        .ruta-viva {
+            animation: rutaArcoiris 6s linear infinite, rutaLate 2.6s ease-in-out infinite;
+        }
+        @keyframes rutaArcoiris {
+            0%    { stroke: #E4322B; }
+            12.5% { stroke: #EE7A12; }
+            25%   { stroke: #C9A200; }
+            37.5% { stroke: #22A447; }
+            50%   { stroke: #0F9BB5; }
+            62.5% { stroke: #1A73E6; }
+            75%   { stroke: #5B3FD6; }
+            87.5% { stroke: #B32FB3; }
+            100%  { stroke: #E4322B; }
+        }
+        /* El latido es suave a propósito: cada cambio de grosor obliga al
+           navegador a volver a rasterizar una línea que puede tener setenta
+           kilómetros de puntos, y esto corre durante todo el viaje con la
+           pantalla encendida. El color, que es lo que se ve, no cuesta nada. */
+        @keyframes rutaLate { 0%, 100% { stroke-width: 6px; } 50% { stroke-width: 7.6px; } }
+        /* Los puntos que corren hacia el destino: dicen el SENTIDO de la marcha,
+           que un trazado de colores por sí solo no dice. */
+        .ruta-flujo {
+            stroke-dasharray: 2.5 20;
+            animation: rutaFluye 1.15s linear infinite;
+        }
+        @keyframes rutaFluye { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -22.5; } }
+        /* Lo ya recorrido: gris y a media tinta, para que el contraste con lo
+           que queda cuente el avance sin una sola palabra. */
+        .ruta-hecha { stroke-dasharray: none; }
+        @media (prefers-reduced-motion: reduce) {
+            .ruta-viva { animation: none; stroke: #1A73E6; }
+            .ruta-flujo { animation: none; }
+        }
         .node-ask {
             margin: 6px 0 10px 29px; padding: 10px 12px; border-radius: 12px;
             background: color-mix(in srgb, var(--blue) 12%, var(--card));

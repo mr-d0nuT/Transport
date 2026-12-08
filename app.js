@@ -4659,6 +4659,10 @@
             muestraParada(false);
             document.getElementById('results').innerHTML = '';
             setLoading(t('🧭 Calculando las mejores rutas…'));
+            // El faro se enciende ANTES de pedir el GPS: acabas de tocar una
+            // estación y quieres verla marcada ya, no cuando el planificador
+            // termine, y menos aún nunca porque el GPS esté tardando.
+            marcaDestino(lat, lon, name);
             try {
                 const origin = await ensureOrigin();
                 journeyDest = { name: name || 'Destino', lat, lon };
@@ -6604,11 +6608,34 @@ window.PENA_CLIMA = function(it) {
             });
         }
 
-        const destIcon = L.divIcon({
+        // EL DESTINO SE VE DESDE LEJOS. Era un 🎯 quieto, del tamaño de
+        // cualquier otro icono, perdido entre cincuenta señales de parada. Es
+        // el único punto del mapa que importa de verdad: late, tira dos
+        // anillos que se abren y lleva su etiqueta encima, y va cambiando del
+        // verde al azul para que el ojo lo encuentre solo. Un ancla de 0×0 con
+        // todo colocado por CSS: así el punto cae EXACTAMENTE en la estación,
+        // sin el medio icono de desfase que dan los tamaños fijos.
+        const destIcon = () => L.divIcon({
             className: '',
-            html: '<div style="font-size:30px; filter:drop-shadow(0 2px 3px rgba(0,0,0,.4))">🎯</div>',
-            iconSize: [30, 30], iconAnchor: [15, 26]
+            html: `<div class="dest-beacon">
+                       <i class="db-ping"></i><i class="db-ping d2"></i>
+                       <span class="db-dot"></span>
+                       <b class="db-tag"><i>${esc(t('Destino'))}</i></b>
+                   </div>`,
+            iconSize: [0, 0], iconAnchor: [0, 0]
         });
+
+        // El faro del destino, en cuanto se elige y sin esperar a que estén
+        // calculadas las rutas: el usuario acaba de tocar una estación y lo
+        // primero que quiere es verla encenderse donde la tocó.
+        function marcaDestino(lat, lon, nombre) {
+            const p = lat != null ? { lat, lon, name: nombre } : journeyDest;
+            if (!p || p.lat == null) return;
+            if (!destMarkerLayer) destMarkerLayer = L.layerGroup().addTo(map);
+            destMarkerLayer.clearLayers();
+            L.marker([p.lat, p.lon], { icon: destIcon(), zIndexOffset: 1200 })
+                .addTo(destMarkerLayer).bindPopup(`<b>${esc(p.name || '')}</b>`);
+        }
 
         // Paradas de un tramo de transporte, para marcarlas en el mapa
         const legStopsCache = new Map();
@@ -6685,10 +6712,7 @@ window.PENA_CLIMA = function(it) {
             const seq = ++drawSeq;
             window._lastDrawnIt = it;
             routeLayer.clearLayers();
-            if (!destMarkerLayer) destMarkerLayer = L.layerGroup().addTo(map);
-            destMarkerLayer.clearLayers();
-            L.marker([journeyDest.lat, journeyDest.lon], { icon: destIcon, zIndexOffset: 600 })
-                .addTo(destMarkerLayer).bindPopup(`<b>${esc(journeyDest.name)}</b>`);
+            marcaDestino();
             it.legs.forEach(l => {
                 const pts = l._pts || ((l.legGeometry && l.legGeometry.points) ? decodePolyline(l.legGeometry.points) : null);
                 if (!pts) return;
@@ -7249,7 +7273,7 @@ window.PENA_CLIMA = function(it) {
         const toXY = (lat, lon) => [lon * M_PER_DEG_LON, lat * M_PER_DEG_LAT];
         const lerpPt = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
-        let tripLayer = null, tripDoneLayer = null, tripRestLayer = null, tripMeMarker = null;
+        let tripLayer = null, tripDoneLayer = null, tripRestLayer = null, tripFlowLayer = null, tripMeMarker = null;
         let activeTrip = null; // { it, rt, follow, offCount, arrived, watchId }
 
         // Une la geometría de todos los tramos en una sola polilínea con distancias acumuladas
@@ -7308,8 +7332,15 @@ window.PENA_CLIMA = function(it) {
             if (!tripLayer) tripLayer = L.layerGroup().addTo(map);
             tripLayer.clearLayers();
             routeLayer.clearLayers(); // fuera la vista previa; ahora manda la navegación
-            tripRestLayer = L.polyline(rt.pts, { color: '#0a84ff', weight: 6, opacity: .92, lineJoin: 'round', lineCap: 'round' }).addTo(tripLayer);
-            tripDoneLayer = L.polyline([], { color: '#7a828c', weight: 6, opacity: .9, lineJoin: 'round', lineCap: 'round' }).addTo(tripLayer);
+            // LO QUE QUEDA, VIVO; LO ANDADO, APAGADO. El trazado pendiente va
+            // con los colores del arcoíris y latiendo, como el faro del
+            // destino, y por encima corre una línea de puntos hacia delante
+            // que dice de un vistazo en qué sentido vas. Lo ya recorrido se
+            // queda en gris y a media tinta: así el mapa, sin leer nada,
+            // cuenta cuánto llevas y cuánto falta.
+            tripDoneLayer = L.polyline([], { color: '#7a828c', weight: 6, opacity: .62, lineJoin: 'round', lineCap: 'round', className: 'ruta-hecha' }).addTo(tripLayer);
+            tripRestLayer = L.polyline(rt.pts, { color: '#0a84ff', weight: 6, opacity: .95, lineJoin: 'round', lineCap: 'round', className: 'ruta-viva' }).addTo(tripLayer);
+            tripFlowLayer = L.polyline(rt.pts, { color: '#fff', weight: 2.6, opacity: .85, lineCap: 'round', interactive: false, className: 'ruta-flujo' }).addTo(tripLayer);
             tripMeMarker = L.marker(rt.pts[0], { icon: userIcon, zIndexOffset: 3000 }).addTo(tripLayer);
 
             activeTrip = { it, rt, follow: true, offCount: 0, arrived: false, watchId: null,
@@ -7365,7 +7396,9 @@ window.PENA_CLIMA = function(it) {
 
             tripMeMarker.setLatLng([lat, lon]); // tu posición REAL
             tripDoneLayer.setLatLngs(rt.pts.slice(0, proj.seg + 1).concat([projPt]));
-            tripRestLayer.setLatLngs([projPt].concat(rt.pts.slice(proj.seg + 1)));
+            const queda = [projPt].concat(rt.pts.slice(proj.seg + 1));
+            tripRestLayer.setLatLngs(queda);
+            if (tripFlowLayer) tripFlowLayer.setLatLngs(queda);
 
             const frac = Math.max(0, Math.min(1, proj.along / rt.total));
             const remDist = Math.max(0, rt.total - proj.along);
@@ -7864,6 +7897,7 @@ window.PENA_CLIMA = function(it) {
             dilo(t('🎉 ¡Has llegado a {x}!', { x: journeyDest.name }).replace('🎉 ', ''));
             if (tripDoneLayer) tripDoneLayer.setLatLngs(activeTrip.rt.pts);
             if (tripRestLayer) tripRestLayer.setLatLngs([]);
+            if (tripFlowLayer) tripFlowLayer.setLatLngs([]);
             if (activeTrip.watchId != null) { navigator.geolocation.clearWatch(activeTrip.watchId); activeTrip.watchId = null; }
         }
 
