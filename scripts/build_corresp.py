@@ -36,15 +36,26 @@ FAMILY_KIND = {
 
 
 def credentials():
-    """Las claves de la API viven en index.html (es una app de cliente: son
-    públicas de todos modos). Las leemos de ahí para no tener dos copias."""
-    src = open("index.html", encoding="utf-8").read()
-    app_id = re.search(r"const APP_ID = '([^']+)'", src)
-    app_key = re.search(r"const APP_KEY = '([^']+)'", src)
-    if not app_id or not app_key:
-        sys.exit("No encuentro APP_ID/APP_KEY en index.html")
-    return app_id.group(1), app_key.group(1)
+    """Las claves de la API de TMB viven en el código del cliente (es una app
+    de navegador: son públicas de todos modos). Se leen de ahí para no tener
+    dos copias que se desincronicen.
 
+    Se buscan en varios ficheros porque ya se han mudado una vez: estaban en
+    index.html, pasaron a app.js, y estos scripts se quedaron fallando en
+    silencio durante semanas. Ahora, si vuelven a mudarse dentro del mismo
+    sitio, el fallo dice dónde se ha mirado."""
+    mirados = []
+    for fichero in ("app.js", "index.html"):
+        try:
+            src = open(fichero, encoding="utf-8").read()
+        except OSError:
+            continue
+        mirados.append(fichero)
+        app_id = re.search(r"const APP_ID = '([^']+)'", src)
+        app_key = re.search(r"const APP_KEY = '([^']+)'", src)
+        if app_id and app_key:
+            return app_id.group(1), app_key.group(1)
+    sys.exit("No encuentro APP_ID/APP_KEY en " + (", ".join(mirados) or "ningún fichero"))
 
 def get(path, auth):
     url = f"{BASE}/{path}?{auth}"
