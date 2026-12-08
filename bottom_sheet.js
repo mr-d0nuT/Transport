@@ -29,13 +29,7 @@
     //     bajo .vacia el CSS fuerza display:none !important en los hijos) ---
     function visiblePorEstilo(el) {
         if (!el) return false;
-        // #errorBox y #loading arrancan ocultos por regla CSS (.error-msg /
-        // .status-msg -> display:none) y el JS les pone style.display='block'
-        if (el.id === 'errorBox' || el.id === 'loading') {
-            return !!el.style.display && el.style.display !== 'none'
-                && (!!el.textContent.trim() || !!el.children.length);
-        }
-        // El resto arrancan con style="display:none" inline en index.html
+        // Arrancan con style="display:none" inline en index.html
         return el.style.display !== 'none'
             && (!!el.textContent.trim() || !!el.children.length);
     }
@@ -51,7 +45,10 @@
             if (visiblePorEstilo(document.getElementById('favSection'))) return true;
             if (visiblePorEstilo(document.getElementById('homeRow'))) return true;
         }
-        const ids = ['homeRow', 'misAvisos', 'commuteCard', 'journeySection', 'homeCard', 'errorBox', 'loading'];
+        // #errorBox y #loading ya no cuentan: flotan centrados en la pantalla,
+        // fuera del panel, así que no son motivo para abrirlo ni para apartar
+        // los botones del mapa.
+        const ids = ['homeRow', 'misAvisos', 'commuteCard', 'journeySection', 'homeCard'];
         return ids.some(id => visiblePorEstilo(document.getElementById(id)));
     }
 

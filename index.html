@@ -108,7 +108,7 @@
         <div>
             <div class="topbar-title-row">
                 <h1 data-i18n="¡Vamos!">¡Vamos!</h1>
-                <span class="app-ver" id="appVer">v146</span>
+                <span class="app-ver" id="appVer">v147</span>
             </div>
             <div class="subtitle" data-i18n="en transporte público">en transporte público</div>
         </div>
@@ -188,9 +188,6 @@
 
         <div id="homeCard" class="home-card" style="display:none"></div>
 
-        <div id="errorBox" class="error-msg" role="alert"></div>
-        <div id="loading" class="status-msg" aria-live="polite"></div>
-
         <section id="stopSection" class="stop-section" aria-labelledby="stopSectionTitle">
         <div class="stop-section-title" id="stopSectionTitle">📍 <span data-i18n="Parada seleccionada">Parada seleccionada</span></div>
         <div id="stopCard" class="stop-card">
@@ -225,6 +222,12 @@
         <footer data-i18n="Tiempo real de TMB y TRAM · Horarios de AMB, FGC, Renfe y la Generalitat · Mapa © OpenStreetMap © OpenFreeMap · Rutas a pie Valhalla (FOSSGIS)">Tiempo real de TMB y TRAM · Horarios de AMB, FGC, Renfe y la Generalitat · Mapa © OpenStreetMap © OpenFreeMap · Rutas a pie Valhalla (FOSSGIS)</footer>
     </div>
     </main>
+
+    <!-- El error y el «buscando…» viven FUERA del panel: dentro, ocupaban la
+         columna de la derecha y empujaban los botones del mapa cada vez que la
+         app arrancaba. Flotando centrados no mueven nada de su sitio. -->
+    <div id="errorBox" class="error-msg" role="alert"></div>
+    <div id="loading" class="status-msg" aria-live="polite"></div>
 
     <!-- Recorrido completo de una línea (se abre desde las correspondencias) -->
     <div id="lineSheet" onclick="closeLineSheet()"></div>

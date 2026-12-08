@@ -2086,3 +2086,32 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
     border-left: 1px solid var(--border);
     color: var(--text-soft); text-transform: none; letter-spacing: 0;
 }
+
+/* ============================================================================
+   EL ERROR Y EL «BUSCANDO…», CENTRADOS Y FLOTANDO
+   ----------------------------------------------------------------------------
+   Vivían dentro del panel de la derecha. Al aparecer, el panel dejaba de estar
+   vacío y toda la columna de botones del mapa se apartaba medio dedo hacia la
+   izquierda —cada vez que arrancaba la app, que es justo cuando salen—. Ahora
+   son dos tarjetas flotando en el centro de la pantalla: se leen mejor y no
+   mueven ni un botón.
+   ========================================================================== */
+#errorBox, #loading {
+    position: fixed; z-index: 2000;
+    left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: -webkit-max-content; width: max-content;
+    max-width: min(88vw, 420px);
+    margin: 0;
+    text-align: center;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, .34);
+}
+/* El «buscando…» no era una tarjeta, era texto suelto dentro del panel: fuera
+   de él necesita fondo propio para leerse encima del mapa. */
+#loading {
+    background: var(--card); color: var(--text-soft);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 15px 20px;
+    /* Es un aviso, no un obstáculo: el mapa se sigue arrastrando por debajo. */
+    pointer-events: none;
+}
