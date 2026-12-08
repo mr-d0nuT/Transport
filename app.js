@@ -344,6 +344,14 @@
             if (!P || !P.icono || !stop) return vacio;
             const clave = `${stop.type}:${stop.type === 'metro' ? (stop._realId || stop.id) : (stop.type === 'tram' ? stop.out : stop.code)}`;
             const duplicada = !!(P.pintada && P.pintada(clave, stop.lat, stop.lon));
+            // Con poco zoom las paradas de una misma calle caen en el mismo
+            // píxel y se amontonan unas encima de otras. paradas.js ya no las
+            // dibuja por debajo de su umbral, y esto hace lo mismo: solo se
+            // queda la elegida (y el aviso de una anulada), que es la que hay
+            // que poder ver siempre.
+            const lejos = !!(P.desde && window.map && map.getZoom
+                && map.getZoom() < P.desde(stop.type));
+            if (lejos && !selected && !anulada) return vacio;
             // La elegida: una aureola que late y va cambiando de color alrededor
             // de la señal, sin taparla ni duplicarla.
             const aureola = selected ? '<i class="pd-aureola"><i class="stop-halo"></i></i>' : '';

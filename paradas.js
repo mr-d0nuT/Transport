@@ -541,7 +541,12 @@
     // y tiene que crecer con las demás.
     const grandor = () => { const m = elMapa(); return talla(m ? m.getZoom() : 15); };
 
-    window.Paradas = { pinta, refresca: luego, aplicaLineas, pintada, icono, grandor,
+    // A partir de qué zoom tiene sentido enseñar una parada de este tipo. Con
+    // menos, los postes de una misma calle caen en el mismo píxel y lo que se
+    // ve es un montón de señales encaramadas unas encima de otras.
+    const desde = tipo => DESDE[tipo] || 14;
+
+    window.Paradas = { pinta, refresca: luego, aplicaLineas, pintada, icono, grandor, desde,
                        get cuantas() { return puestas.size; } };
 
     const espera = setInterval(() => {
