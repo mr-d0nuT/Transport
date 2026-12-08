@@ -51,7 +51,7 @@
     const APAGADOS = { bus: 1, amb: 1, altres: 1 };
     // Quién funciona como interruptor de un toque (sin desplegable) y quién
     // abre su lista de líneas.
-    const INTERRUPTOR = { tram: 1, amb: 1, altres: 1 };
+    const INTERRUPTOR = { tram: 1, altres: 1 };
     const estado = {};
     MODOS.forEach(m => { estado[m.id] = !APAGADOS[m.id]; });
     // Lo guardado con el botón «tren» de antes vale para los dos que salieron
@@ -249,10 +249,10 @@
             b.setAttribute('aria-label', m.nombre);
             b.setAttribute('aria-pressed', String(on(m.id)));
             // Dos clases de botón:
-            //   · El tram y los buses que NO son de TMB (AMB y el resto de
-            //     Catalunya) son interruptores: un toque los enciende, otro
-            //     los apaga. Su desplegable no servía de gran cosa y estorbaba.
-            //   · Rodalies, FGC, metro y el bus de TMB siguen abriendo su
+            //   · El tram y los «altres busos» son interruptores: un toque
+            //     los enciende, otro los apaga. Su desplegable no servía de
+            //     gran cosa y estorbaba.
+            //   · Rodalies, FGC, metro y los buses de TMB y AMB abren su
             //     lista para encender y apagar línea a línea, todas o ninguna.
             // En los interruptores el desplegable sigue a mano manteniendo el
             // dedo (o con el botón derecho), por si alguien quiere afinar.

@@ -308,8 +308,11 @@
 
             // Tocar el mapa (en hueco, no en una parada) recoge la hoja: el mapa
             // vuelve a ocupar la pantalla entera, que es como se mira un mapa.
-            map.on('click', () => { if (window.Sheet) window.Sheet.collapse(); });
-            map.on('dragstart', () => { if (window.Sheet) window.Sheet.collapse(); });
+            // Tocar el mapa fuera de una parada cierra su ficha: el panel
+            // solo está mientras hay algo que mirar. Arrastrar NO la cierra,
+            // que mover el mapa para ver por dónde queda la parada no es
+            // querer perderla.
+            map.on('click', () => cierraFicha());
 
             // La aureola de la parada elegida se dibuja al tamaño de su señal,
             // y la señal crece con el zoom: hay que rehacerla al acercarse.
@@ -6923,9 +6926,20 @@ window.PENA_CLIMA = function(it) {
             // y que además tapaba el mapa justo cuando querías mirarlo. Ahora
             // el mapa se queda libre con todas las paradas de alrededor a la
             // vista y eliges tú.
-            muestraParada(false);
+            setLoading(null);
+            cierraFicha();
+        }
+
+        // Cerrar lo que estuviera abierto: sin parada elegida, del panel solo
+        // queda el buscador y el mapa se ve entero.
+        function cierraFicha() {
+            if (!currentStop && document.getElementById('stopCard').style.display === 'none') return;
+            stopCountdown();
             currentStop = null;
-            setLoading(t("Toca una parada del mapa para ver sus llegadas."));
+            muestraParada(false);
+            setLoading(null);
+            if (typeof routeLayer !== 'undefined' && routeLayer) routeLayer.clearLayers();
+            try { highlightMarkers(); } catch {}
         }
 
         // Las llegadas de una parada cualquiera, sin tocar la pantalla

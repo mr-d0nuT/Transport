@@ -1251,6 +1251,13 @@
 }
 @keyframes hojaLado { from { transform: translateX(14px); opacity: .6; } to { transform: none; opacity: 1; } }
 .bottom-sheet[data-lado="dreta"] .sheet-drag-handle { display: none; }
+/* Sin nada que enseñar, el panel desaparece: queda el buscador, flotando */
+.bottom-sheet.vacia {
+    background: none !important; box-shadow: none !important;
+    animation: none !important; pointer-events: none;
+}
+.bottom-sheet.vacia .sheet-content > * { display: none !important; }
+.bottom-sheet.vacia .sheet-content > .search-bar { display: flex !important; pointer-events: auto; }
 .bottom-sheet[data-lado="dreta"] .sheet-content { touch-action: pan-y; }
 /* Los botones del mapa se apartan del panel */
 body:has(.bottom-sheet[data-lado="dreta"]) .map-fab { right: calc(clamp(230px, 62%, 420px) + 12px); }

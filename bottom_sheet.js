@@ -256,6 +256,36 @@
     };
     window.Sheet = Sheet;
 
+    // --- el panel solo existe cuando hay algo que enseñar --------------------
+    // Al arrancar la app, y al tocar el mapa fuera de una parada, no tiene
+    // sentido un cuadro blanco con los créditos y una frase: queda solo el
+    // buscador flotando sobre el mapa, y el mapa entero para moverte. En
+    // cuanto hay parada, aviso, ruta o favoritas, el panel aparece.
+    const BLOQUES = '#homeRow,#misAvisos,#commuteCard,#journeySection,#homeCard,'
+                  + '#favSection,#errorBox,#loading,#stopSection';
+    function hayAlgo() {
+        return [...sheet.querySelectorAll(BLOQUES)].some(el => {
+            if (el.id === 'stopSection') return el.classList.contains('on');
+            if (el.offsetParent === null) return false;      // oculto
+            return !!el.textContent.trim() || !!el.children.length;
+        });
+    }
+    let repaso = null;
+    function repasa() {
+        clearTimeout(repaso);
+        repaso = setTimeout(() => sheet.classList.toggle('vacia', !hayAlgo()), 30);
+    }
+    // Quien enseña y esconde esos bloques es app.js, cada uno a su manera
+    // (display, clases, innerHTML): en vez de perseguirlos uno a uno, se mira
+    // lo que de verdad hay puesto.
+    if (cuerpo && window.MutationObserver) {
+        new MutationObserver(repasa).observe(cuerpo, {
+            subtree: true, childList: true,
+            attributes: true, attributeFilter: ['style', 'class']
+        });
+    }
+    repasa();
+
     // --- arranque -----------------------------------------------------------
     sheet.style.height = (ALTURA * 100) + 'vh';
     requestAnimationFrame(() => {
