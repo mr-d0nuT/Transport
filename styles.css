@@ -291,6 +291,16 @@
         .home-title { flex: 1; min-width: 0; font-weight: 800; font-size: .95rem; }
         .home-sub { font-size: .74rem; color: var(--text-faint); font-weight: 600; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .home-edit { background: none; border: none; color: var(--text-faint); font-size: 1rem; cursor: pointer; padding: 4px 6px; }
+        /* La ✕ al lado del lápiz: con el dedo, un botón de 4 px de padding en
+           la esquina de una tarjeta que tapa el mapa no se acierta nunca. */
+        .home-cerrar {
+            background: none; border: none; color: var(--text-faint);
+            font-size: 1.05rem; font-weight: 700; cursor: pointer;
+            width: 36px; height: 36px; border-radius: 10px; flex: 0 0 auto;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .home-cerrar:hover { background: var(--bg-deep); color: var(--text); }
+        .home-cerrar:active { transform: scale(.92); }
         .home-row { display: flex; align-items: baseline; gap: 8px; padding: 5px 0; border-top: 1px solid var(--border); font-size: .84rem; }
         .home-row:first-of-type { border-top: none; }
         .home-k { color: var(--text-faint); font-weight: 700; font-size: .72rem; text-transform: uppercase; letter-spacing: .4px; flex: 0 0 auto; }

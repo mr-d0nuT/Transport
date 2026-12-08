@@ -459,7 +459,11 @@
             midoCabecera();
             prepararBotonCasa();
             renderHomeRow();
-            renderHomeCard();
+            // La vuelta a casa YA NO SALTA SOLA al abrir la app. Abres el
+            // mapa para mirar el mapa; una tarjeta que lo tapa nada más
+            // arrancar, todas las tardes a partir de las siete, es lo
+            // contrario de ayudar. Ahora sale cuando la pides: el botón 🏠.
+
             try {
                 initMap();
                 renderFavs();
@@ -3123,18 +3127,45 @@
                     <div class="home-title">${esc(t('Vuelta a casa'))}
                         <div class="home-sub">${esc(home.name || '')}</div></div>
                     <button class="home-edit" onclick="event.stopPropagation(); pedirCasa()" aria-label="${esc(t('Cambiar casa'))}">✎</button>
+                    <button class="home-cerrar" onclick="event.stopPropagation(); cierraCasa()" aria-label="${esc(t('Cerrar'))}">✕</button>
                 </div>
                 ${cuerpo}
                 <button class="btn btn-search home-go" onclick="planTo(${home.lat}, ${home.lon}, ${JSON.stringify(home.name || 'Casa').replace(/"/g, '&quot;')})">${esc(t('Ver la ruta a casa'))}</button>`;
         }
 
-        async function renderHomeCard() {
+        /* SE PUEDE CERRAR. La tarjeta de la vuelta a casa salta sola a partir
+           de las siete de la tarde y no tenía ninguna forma de quitarla de en
+           medio: arrancabas la app y te tapaba el mapa, que es justo lo que
+           habías ido a mirar. Ahora se cierra con la ✕ y no vuelve en ocho
+           horas, el tiempo de una noche. Y no se pierde nada: el botón 🏠 del
+           buscador sigue calculando la ruta a casa cuando la quieras. */
+        const CASA_MUDA_KEY = 'somhi_casa_oculta';
+        const CASA_MUDA_H = 8;
+        function casaSilenciada() {
+            try {
+                const t0 = +localStorage.getItem(CASA_MUDA_KEY) || 0;
+                return Date.now() - t0 < CASA_MUDA_H * 3600000;
+            } catch { return false; }
+        }
+        function cierraCasa() {
+            const caja = document.getElementById('homeCard');
+            if (caja) caja.style.display = 'none';
+            homeCardDatos = null;
+            try { localStorage.setItem(CASA_MUDA_KEY, String(Date.now())); } catch {}
+            if (window.Sheet && window.Sheet.repasa) window.Sheet.repasa();
+        }
+
+        async function renderHomeCard(aPeticion) {
             const caja = document.getElementById('homeCard');
             const home = getHome();
             if (!caja) return;
-            const hora = new Date().getHours();
-            // solo cuando importa: de tarde-noche, o si lo pides desde el buscador
-            if (!home || !(hora >= 19 || hora < 6)) { caja.style.display = 'none'; return; }
+            if (!home) { caja.style.display = 'none'; return; }
+            // Pedida a mano no se discute: ni la hora ni la ✕ de antes la
+            // frenan, porque acabas de pedirla tú.
+            if (!aPeticion) {
+                const hora = new Date().getHours();
+                if (!(hora >= 19 || hora < 6) || casaSilenciada()) { caja.style.display = 'none'; return; }
+            }
             caja.style.display = 'block';
             caja.innerHTML = `<div class="home-head"><span class="home-ico">🏠</span>
                 <div class="home-title">${esc(t('Vuelta a casa'))}
@@ -4453,6 +4484,9 @@
             const cerca = userPos && getDistance(userPos.lat, userPos.lon, home.lat, home.lon) < 400;
             const destino = (cerca && work) ? work : home;
             planTo(destino.lat, destino.lon, destino.name || (destino === work ? t('Mi trabajo') : t('Mi casa')));
+            // y con la ruta, lo que la ruta no dice: hasta qué hora hay metro,
+            // cuándo empieza el NitBus y a qué hora vuelve el primero
+            if (destino === home) renderHomeCard(true);
         }
         function menuDeSitios() {
             menuSitios = !menuSitios;
