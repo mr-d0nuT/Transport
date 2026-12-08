@@ -576,6 +576,10 @@
         }
 
         const fmtDist = m => m < 1000 ? `${Math.round(m)} m` : `${(m/1000).toFixed(1)} km`;
+        // Hasta dónde tiene sentido dar una distancia «a pie». Media hora
+        // andando es ya el límite de lo que alguien se plantea; más allá, el
+        // número no informa de nada y hace dudar del dato que acompaña.
+        const A_PIE_MAX = 2500;
 
         // Andando no se va en línea recta. En el Eixample las calles son una
         // cuadrícula girada 45°: lo que se anda es la distancia "de taxi" en los
@@ -1264,7 +1268,12 @@
             const acc = accesoAccesible(code);
             const averia = (avisosYa().estaciones.get(code) || []).find(a => a.efecto === 'PP8');
             if (acc && !averia) {
-                const d = userPos ? ' · ' + fmtDist(metrosAPie(userPos.lat, userPos.lon, acc[1], acc[2])) : '';
+                // Por qué puerta entrar vale siempre; a cuántos metros está,
+                // solo si estás cerca. Mirando una estación desde el otro lado
+                // de Catalunya salía «accés Avinguda Masnou · 86.6 km», que
+                // parece un dato roto aunque el número fuera correcto.
+                const m = userPos ? metrosAPie(userPos.lat, userPos.lon, acc[1], acc[2]) : null;
+                const d = m != null && m <= A_PIE_MAX ? ' · ' + fmtDist(m) : '';
                 el.textContent = `♿ ${t('Ascensor: acceso {x}', { x: acc[0] })}${d}`;
             } else if (acc && averia) {
                 el.textContent = `♿ ${t('Ascensor fuera de servicio')} (${acc[0]})`;
