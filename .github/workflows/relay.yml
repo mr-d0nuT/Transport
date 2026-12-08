@@ -1,0 +1,78 @@
+name: Despliega el relé de Cloudflare
+
+# El relé es la única pieza que no se publicaba sola: la web va por GitHub
+# Pages, pero el relé vive en Cloudflare Workers y había que hacer
+# `npx wrangler deploy` a mano desde un portátil con la sesión iniciada. Así,
+# cualquier arreglo del relé se quedaba sin publicar hasta que alguien se
+# acordaba.
+#
+# Ahora se despliega solo cada vez que cambia algo de relay/. El secreto
+# AMB_API_KEY se sube al worker en la misma tirada desde el secreto del
+# repositorio: un worker recién creado funciona sin tocar nada a mano, y la
+# clave no pasa en ningún momento por el código ni por la web pública.
+#
+# ÚNICO PASO MANUAL, y una sola vez: crear un token en Cloudflare
+# (My Profile → API Tokens → Create Token → plantilla «Edit Cloudflare
+# Workers») y guardarlo en el repositorio como CLOUDFLARE_API_TOKEN.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'relay/**'
+      - '.github/workflows/relay.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Dos despliegues a la vez dejarían el worker en un estado indefinido.
+concurrency:
+  group: relay-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Comprobar que está el token
+        env:
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::Falta el secreto CLOUDFLARE_API_TOKEN. Créalo en Cloudflare (My Profile → API Tokens → plantilla «Edit Cloudflare Workers») y añádelo en Settings → Secrets and variables → Actions."
+            exit 1
+          fi
+
+      - name: Publicar el worker
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          # Solo hace falta si el token ve más de una cuenta de Cloudflare.
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: relay
+          secrets: |
+            AMB_API_KEY
+        env:
+          AMB_API_KEY: ${{ secrets.AMB_API_KEY }}
+
+      # Desplegar sin comprobar es justo lo que nos ha tenido semanas con
+      # workflows muertos sin enterarnos. Aquí se le pregunta al propio relé
+      # si está vivo y si tiene la clave; Cloudflare tarda unos segundos en
+      # propagar la versión nueva, de ahí los reintentos.
+      - name: Comprobar que el relé responde y tiene la clave
+        run: |
+          # La misma URL que llama la app (RELAY en app.js).
+          URL="https://transport-bcn-relay.mr-d0nut.workers.dev/"
+          for intento in 1 2 3 4 5 6; do
+            cuerpo=$(curl -fsS --max-time 20 "$URL" || true)
+            echo "intento $intento: $cuerpo"
+            case "$cuerpo" in
+              *'"clave":true'*) echo "El relé responde y tiene la clave de AMB"; exit 0 ;;
+            esac
+            sleep 10
+          done
+          echo "::error::El relé no ha contestado con clave:true. Último cuerpo: $cuerpo"
+          exit 1

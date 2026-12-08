@@ -1417,6 +1417,10 @@ body:has(.bottom-sheet[data-lado="dreta"]) .leaflet-control-container .leaflet-r
    un Tots/Cap para no ir una por una. */
 .capas-lineas {
     position: absolute; z-index: 1001;
+    /* El panel cuelga de .leaflet-top.leaflet-left, que lleva
+       pointer-events:none para dejar pasar los clics al mapa. Sin esto los
+       clics lo atraviesan y no se puede tocar ni un solo chip. */
+    pointer-events: auto;
     width: min(252px, calc(100vw - 120px));
     max-height: min(330px, 56vh); overflow-y: auto; overscroll-behavior: contain;
     background: var(--card); border: 1px solid var(--border);
