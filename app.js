@@ -6717,7 +6717,7 @@ window.PENA_CLIMA = function(it) {
                 if (!hit) {
                     // los códigos de seis cifras son de la red de AMB
                     const a = (await ensureAmbStops()).find(x => parseInt(x[0], 10) === parseInt(code, 10));
-                    if (a) hit = [a[0], a[1], a[2], a[3]];
+                    if (a) { hit = [a[0], a[1], a[2], a[3]]; stop.amb = true; }
                 }
                 if (hit) {
                     stop.name = hit[1]; stop.lat = hit[2]; stop.lon = hit[3];

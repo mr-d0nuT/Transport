@@ -27,7 +27,7 @@
     const TOPE = 500;            // nunca más puntos que esto a la vez
     const COLOR = {
         train: '#e8500f', fgc: '#f07d00', metro: '#CE1126',
-        tram: '#008e78', bus: '#DA291C', hbus: '#7b3fa0', cbus: '#5B6B7B'
+        tram: '#008e78', bus: '#DA291C', amb: '#F5B300', hbus: '#7b3fa0', cbus: '#5B6B7B'
     };
     const MODO = { train: 'renfe', fgc: 'fgc', metro: 'metro', tram: 'tram',
                    bus: 'bus', hbus: 'altres', cbus: 'altres' };
@@ -138,8 +138,9 @@
             return { ls, cols: pinta(ls, COL_TRAM, '#008e78') };
         }
         if (s.type === 'bus' || s.type === 'hbus' || s.type === 'cbus') {
-            const ls = String(s.lines || '').split(/[,;\s]+/).filter(Boolean);
-            return { ls, cols: [COLOR[s.type]] };
+            const raw = Array.isArray(s.lines) ? s.lines.join(' ') : String(s.lines || '');
+            const ls = raw.split(/[,;\s]+/).filter(Boolean);
+            return { ls, cols: [s.amb ? COLOR.amb : COLOR[s.type]] };
         }
         return { ls: [], cols: [COLOR[s.type] || '#888'] };
     }
