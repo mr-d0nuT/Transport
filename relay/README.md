@@ -24,7 +24,28 @@ Plan gratuito de Cloudflare: 100.000 peticiones al día. Una persona con la app 
    const RELAY = … return 'https://transport-bcn-relay.TU-USUARIO.workers.dev';
    ```
 
-### Opción B — desde la terminal
+### Opción B — automático, desde GitHub (la recomendada)
+
+Ya no hace falta entrar a Cloudflare a mano cada vez.
+[`.github/workflows/relay.yml`](../.github/workflows/relay.yml) despliega el
+worker solo: en cada push que toque `relay/**`, o cuando se lance a mano desde
+la pestaña Actions. Al terminar comprueba que el worker responde `"clave": true`
+y falla si no.
+
+Para que funcione hay que darle acceso **una sola vez**:
+
+1. Cloudflare → **My Profile → API Tokens → Create Token** → plantilla
+   **Edit Cloudflare Workers**.
+2. En el repo: **Settings → Secrets and variables → Actions → New repository
+   secret**, nombre `CLOUDFLARE_API_TOKEN`, valor: el token.
+3. Solo si tu token ve más de una cuenta, añade también
+   `CLOUDFLARE_ACCOUNT_ID`.
+
+La clave de AMB ya está en el repo como secreto `AMB_API_KEY` y el workflow se
+la pasa al worker. **Nunca** va en el código ni en la página: el worker la tiene
+como secreto suyo y la app solo habla con el worker.
+
+### Opción C — desde tu terminal
 
 ```bash
 cd relay
