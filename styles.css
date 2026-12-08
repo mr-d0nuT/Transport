@@ -1059,6 +1059,11 @@
             box-shadow: 0 3px 10px rgba(0, 0, 0, .34);
             border-radius: 50%; overflow: visible;
         }
+        /* Mantenerlo pulsado cambia la dirección, así que Safari no debe
+           sacar encima su menú de copiar/compartir ni seleccionar nada. */
+        .map-fab.casa {
+            -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+        }
         .map-fab.casa svg { width: 100%; height: 100%; display: block; overflow: visible; }
         /* Sin casa guardada, el botón no promete una ruta que no puede dar:
            pierde el color y la flecha, que es lo que prometía la ruta. */
