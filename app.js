@@ -6971,10 +6971,17 @@ window.PENA_CLIMA = function(it) {
             // están en la lista como parada de TMB (son el mismo poste).
             let ambStops = [];
             try {
-                ambStops = (await ensureAmbStops())
+                const todasAmb = (await ensureAmbStops())
                     .map(a => ({ type: 'bus', code: String(a[0]), name: a[1], lat: a[2], lon: a[3], amb: true, lines: a[5], dist: getDistance(lat, lon, a[2], a[3]) }))
-                    .filter(a => a.dist <= 700)
-                    .filter(a => !busStops.some(b => getDistance(a.lat, a.lon, b.lat, b.lon) <= 40));
+                    .filter(a => a.dist <= 700);
+                ambStops = todasAmb.filter(a => {
+                    const gemela = busStops.find(b =>
+                        (parseInt(a.code, 10) === parseInt(b.code, 10) && getDistance(a.lat, a.lon, b.lat, b.lon) <= 60)
+                        || getDistance(a.lat, a.lon, b.lat, b.lon) <= 16
+                    );
+                    if (gemela) { gemela.mixta = true; return false; }
+                    return !busStops.some(b => getDistance(a.lat, a.lon, b.lat, b.lon) <= 35);
+                });
             } catch (e) { /* sin listado de AMB seguimos con el resto */ }
 
             // El bus interurbano y del resto de Catalunya (2,3 MB / 2,6 MB) solo

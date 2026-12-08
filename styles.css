@@ -1190,15 +1190,15 @@
 
 @media (min-width: 700px) {
     .bottom-sheet {
-        top: 80px; bottom: auto; max-height: calc(100vh - 100px); right: 20px; left: auto;
-        width: 420px;
+        top: 80px; bottom: auto; max-height: calc(100vh - 100px); right: 0; left: auto;
+        width: 365px;
         height: auto !important;
         transform: none !important;
         border-radius: 24px;
         box-shadow: 0 10px 40px rgba(0,0,0,0.3);
     }
     .sheet-drag-handle { display: none; }
-    .map-fab { right: 32px; }
+    .map-fab { right: 20px; }
 }
 
 /* ============================================================================
@@ -1252,12 +1252,11 @@
        te muevas y elijas tú. */
     top: calc(56px + 8px); bottom: auto; max-height: calc(100vh - 80px);
     right: 0; left: auto;
-    width: clamp(230px, 62%, 420px);
+    width: clamp(220px, 54%, 365px);
     height: auto !important;
     transform: none !important;
     border-radius: 20px 0 0 20px;
-    padding-top: 10px;
-    padding-bottom: 14px;
+    padding: 10px 11px 12px;
     touch-action: auto;
     box-shadow: -10px 0 36px rgba(0, 0, 0, .34);
     animation: hojaLado .26s cubic-bezier(.2, .8, .3, 1) both;
@@ -1300,18 +1299,18 @@ body.buscando .bottom-sheet:not(:has(.stop-section.on)):not(:has(#journeySection
    botones se quedan DEBAJO del panel, invisibles. */
 body.buscando .map-fab,
 body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .map-fab {
-    right: calc(clamp(230px, 62%, 420px) + 12px) !important;
+    right: calc(clamp(220px, 54%, 365px) + 12px) !important;
 }
 .bottom-sheet[data-lado="dreta"] .sheet-content { touch-action: pan-y; }
 /* Los botones y créditos del mapa se apartan solo cuando el panel es visible */
 body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leaflet-control-container .leaflet-right {
-    right: calc(clamp(230px, 62%, 420px) + 4px);
+    right: calc(clamp(220px, 54%, 365px) + 4px);
 }
-/* En pantalla grande el panel mide 420 px y se separa 20 del borde */
+/* En pantalla grande el panel mide 365 px pegado al borde derecho */
 @media (min-width: 700px) {
     body.buscando .map-fab,
-    body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .map-fab { right: 452px !important; }
-    body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leaflet-control-container .leaflet-right { right: 444px; }
+    body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .map-fab { right: 377px !important; }
+    body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leaflet-control-container .leaflet-right { right: 369px; }
 }
 
 /* Los mandos del mapa se quedan siempre dentro del trozo que se ve */
@@ -1590,6 +1589,15 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
     transition: transform .2s ease, width .14s ease, height .14s ease;
 }
 .pd.pd-desplazada::before { display: none; }
+/* Marquesina compartida TMB + AMB: partida en diagonal de arriba-derecha a
+   abajo-izquierda (banda superior-izquierda roja TMB, banda inferior-derecha
+   amarilla AMB, y el poste continuando el amarillo del borde inferior). */
+.pd.pd-mixta {
+    background: linear-gradient(to bottom right, #DA291C 49%, #F5B300 51%);
+}
+.pd.pd-mixta::after, .pd.pd-mixta::before {
+    background: #F5B300;
+}
 .pd-cuad { border-radius: 4px; }
 /* El metro con su rombo de siempre, pero del color de su línea. El rombo es
    un hijo girado 45°: así el palito de abajo y la M de dentro no giran. */

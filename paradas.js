@@ -261,7 +261,7 @@
                   + '<circle cx="5.5" cy="13" r="1.4"/><circle cx="10.5" cy="13" r="1.4"/></svg>');
         return L.divIcon({
             className: 'pd-wrap',
-            html: `<div class="pd pd-${FORMA[s.type]}${grande >= 1 ? ' pd-xl' : ''}${grande >= 2 ? ' pd-xxl' : ''}${ciclo ? ' pd-ciclo' : ''}" style="--c:${principal}${estiloCiclo(ciclo, principal)}">${rombo}${glifo}${barra}${dentro || ''}</div>`,
+            html: `<div class="pd pd-${FORMA[s.type]}${s.mixta ? ' pd-mixta' : ''}${grande >= 1 ? ' pd-xl' : ''}${grande >= 2 ? ' pd-xxl' : ''}${ciclo ? ' pd-ciclo' : ''}" style="--c:${principal}${estiloCiclo(ciclo, principal)}">${rombo}${glifo}${barra}${dentro || ''}</div>`,
             iconSize: [0, 0], iconAnchor: [0, 0]
         });
     }
@@ -282,6 +282,52 @@
         // Si viene vacío no se memoriza: será que el fichero aún no está
         if (m.size) lineasTmbMem = m;
         return m;
+    }
+
+    // Cruce entre los postes de TMB y los de AMB: cuando el mismo poste (mismo
+    // código numérico a <= 60 m, o <= 16 m en la misma acera) tiene líneas de
+    // ambos operadores, la señal se pinta partida en diagonal rojo/amarillo.
+    let cruceBusMem = null;
+    async function cruceTmbAmb() {
+        if (cruceBusMem) return cruceBusMem;
+        if (typeof getTmbBusStops !== 'function' || typeof ensureAmbStops !== 'function') {
+            return { tmbMix: new Map(), ambMix: new Map() };
+        }
+        const [tmb, amb] = await Promise.all([
+            getTmbBusStops().catch(() => []),
+            ensureAmbStops().catch(() => [])
+        ]);
+        if (!tmb.length || !amb.length) return { tmbMix: new Map(), ambMix: new Map() };
+        const porNum = new Map();
+        tmb.forEach(b => {
+            const n = parseInt(b[0], 10);
+            if (!isNaN(n)) porNum.set(n, b);
+        });
+        const tmbMix = new Map();   // codTmb → líneas AMB
+        const ambMix = new Map();   // codAmb → codTmb
+        const distM = (la1, lo1, la2, lo2) => {
+            const cos = Math.cos(la1 * Math.PI / 180);
+            return Math.hypot(la2 - la1, (lo2 - lo1) * cos) * 111320;
+        };
+        for (const a of amb) {
+            const codA = String(a[0]);
+            const numA = parseInt(codA, 10);
+            let parTmb = !isNaN(numA) ? porNum.get(numA) : null;
+            if (parTmb && distM(a[2], a[3], parTmb[2], parTmb[3]) > 60) parTmb = null;
+            if (!parTmb) {
+                for (const b of tmb) {
+                    if (Math.abs(a[2] - b[2]) > 0.0002 || Math.abs(a[3] - b[3]) > 0.00025) continue;
+                    if (distM(a[2], a[3], b[2], b[3]) <= 16) { parTmb = b; break; }
+                }
+            }
+            if (parTmb) {
+                const codT = String(parTmb[0]);
+                tmbMix.set(codT, (a[5] || []).join(' '));
+                ambMix.set(codA, codT);
+            }
+        }
+        cruceBusMem = { tmbMix, ambMix };
+        return cruceBusMem;
     }
 
     // --- de dónde sale cada lista ------------------------------------------
@@ -306,21 +352,37 @@
             const est = await getMetroStations().catch(() => []);
             mete(est.map(s => ({ type: 'metro', id: s.id, name: s.name, lines: s.lines, lat: s.lat, lon: s.lon })));
         }
-        if (activo('bus') && typeof getTmbBusStops === 'function') {
+        const verTmb = activo('bus'), verAmb = activo('amb');
+        const cruce = (verTmb || verAmb) ? await cruceTmbAmb() : null;
+        const porParadaTmb = (verTmb || (verAmb && cruce && cruce.ambMix.size)) ? await lineasTmb() : new Map();
+        if (verTmb && typeof getTmbBusStops === 'function') {
             const b = await getTmbBusStops().catch(() => []);
-            // /v1/transit/parades da la parada pero NO qué líneas paran en ella,
-            // y sin eso apagar una línea no podía esconder ninguna parada: se
-            // quedaban las 2.731 en el mapa. Las líneas salen del horario
-            // compilado, que las trae todas (y es el mismo dato de TMB).
-            const porParada = await lineasTmb();
-            mete(b.map(([code, name, lat, lon]) => ({
-                type: 'bus', code: String(code), name, lat, lon,
-                lines: porParada.get(String(code)) || ''
-            })));
+            mete(b.map(([code, name, lat, lon]) => {
+                const cod = String(code);
+                const linAmb = cruce && cruce.tmbMix.get(cod);
+                return {
+                    type: 'bus', code: cod, name, lat, lon,
+                    mixta: !!linAmb,
+                    linesTmb: porParadaTmb.get(cod) || '',
+                    linesAmb: linAmb || '',
+                    lines: porParadaTmb.get(cod) || ''
+                };
+            }));
         }
-        if (activo('amb') && typeof ensureAmbStops === 'function') {
+        if (verAmb && typeof ensureAmbStops === 'function') {
             const a = await ensureAmbStops().catch(() => []);
-            mete(a.map(x => ({ type: 'bus', code: String(x[0]), name: x[1], lat: x[2], lon: x[3], amb: true, lines: x[5] })));
+            mete(a.map(x => {
+                const cod = String(x[0]);
+                const codTmb = cruce && cruce.ambMix.get(cod);
+                const linAmb = (x[5] || []).join(' ');
+                const linTmb = codTmb ? (porParadaTmb.get(codTmb) || '') : '';
+                return {
+                    type: 'bus', code: cod, name: x[1], lat: x[2], lon: x[3],
+                    amb: true, mixta: !!codTmb,
+                    linesTmb: linTmb, linesAmb: linAmb,
+                    lines: x[5]
+                };
+            }));
         }
         if (activo('altres')) {
             // El interurbano son 2,4 MB: solo si ya está cargado por otra cosa
@@ -380,7 +442,10 @@
         // Qué líneas paran aquí: con la sublista de capas se puede apagar una
         // línea suelta, y una parada a la que ya no llega nada sobra.
         mk._modoCapa = capaDe(s);
+        mk._mixta = !!s.mixta;
         mk._lineas = (lineasDe(s).ls || []).map(x => String(x).toUpperCase());
+        mk._lineasTmb = String(s.linesTmb || '').split(/[,;\s]+/).filter(Boolean).map(x => x.toUpperCase());
+        mk._lineasAmb = String(s.linesAmb || '').split(/[,;\s]+/).filter(Boolean).map(x => x.toUpperCase());
         mk._nombre = s.boca
             ? `<b>${esc(s.boca)}</b><span>${esc(s.name || '')}</span>`
             : esc(s.name || '');
@@ -559,6 +624,16 @@
         puestas.forEach(mk => {
             const el = mk.getElement && mk.getElement();
             if (!el) return;
+            if (mk._mixta) {
+                const verBus = activo('bus') && (!window.Capas.lineaOn || (mk._lineasTmb.length
+                    ? mk._lineasTmb.some(l => window.Capas.lineaOn('bus', l))
+                    : !filtrando('bus')));
+                const verAmb = activo('amb') && (!window.Capas.lineaOn || (mk._lineasAmb.length
+                    ? mk._lineasAmb.some(l => window.Capas.lineaOn('amb', l))
+                    : !filtrando('amb')));
+                el.style.display = (verBus || verAmb) ? '' : 'none';
+                return;
+            }
             if (!activo(mk._modoCapa)) {
                 el.style.display = 'none';
                 return;
