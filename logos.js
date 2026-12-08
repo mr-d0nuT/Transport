@@ -48,24 +48,20 @@
     // --- Metro: el rombo de TMB ----------------------------------------------
     // Rombo de verdad: más ancho que alto y con las puntas vivas, como el de
     // las bocas de la calle. No vale un cuadrado girado con las esquinas
-    // redondeadas, que es lo que parecía antes. La M va dibujada, no escrita:
-    // a 15 px una letra de sistema se emborrona y aquí queda limpia.
-    const EME = 'M152 272V100h54l44 146 44-146h54v172h-48v-97l-32 97h-36l-32-97v97z';
+    // redondeadas, que es lo que parecía antes.
+    //
+    // La M NO va dibujada aquí: va como texto encima (clase .pd-g / <b>). Una
+    // M en path, a 15 px de pantalla, sale emborronada —el navegador no la
+    // ajusta a la rejilla de píxeles—, mientras que la misma letra en texto
+    // sale limpia, igual que las letras de las cápsulas de los vehículos.
     const ROMBO = 'M250 0 500 193 250 386 0 193Z';
 
     function metro(color, clase) {
         return '<svg viewBox="-13 -13 526 412" class="' + (clase || 'mk-svg') + '"'
-             + ' preserveAspectRatio="xMidYMax meet">'
+             + ' preserveAspectRatio="xMidYMid meet">'
              + '<path d="' + ROMBO + '" fill="' + (color || COLOR.metro) + '"'
-             + ' stroke="#fff" stroke-width="24" stroke-linejoin="miter"'
-             + ' stroke-miterlimit="4" paint-order="stroke"/>'
-             + '<path d="' + EME + '" fill="#fff"/></svg>';
-    }
-
-    // Solo la M, para cuando el fondo ya es del color de la línea (la boca)
-    function eme(tinta, clase) {
-        return '<svg viewBox="146 94 208 184" class="' + (clase || 'mk-svg') + '">'
-             + '<path d="' + EME + '" fill="' + (tinta || '#fff') + '"/></svg>';
+             + ' stroke="#fff" stroke-width="24" stroke-linejoin="round"'
+             + ' paint-order="stroke"/></svg>';
     }
 
     // --- Tranvía de frente ---------------------------------------------------
@@ -98,7 +94,8 @@
     function insignia(tipo, color, titulo) {
         const tit = titulo ? ' title="' + String(titulo).replace(/"/g, '&quot;') + '"' : '';
         if (tipo === 'metro') {
-            return '<span class="mk mk-metro"' + tit + '>' + metro(color, 'mk-svg') + '</span>';
+            return '<span class="mk mk-metro"' + tit + '>' + metro(color, 'mk-svg')
+                 + '<b>M</b></span>';
         }
         const fondo = tipo === 'bus' || tipo === 'hbus' || tipo === 'cbus'
             ? (color || COLOR[tipo] || COLOR.bus) : COLOR[tipo];
@@ -107,5 +104,5 @@
              + marca(tipo, '#fff', 'mk-svg') + '</span>';
     }
 
-    window.Logos = { marca, insignia, metro, eme, COLOR };
+    window.Logos = { marca, insignia, metro, COLOR };
 })();

@@ -1444,14 +1444,30 @@ body:has(.bottom-sheet[data-lado="dreta"]) .leaflet-control-container .leaflet-r
 .pd-cuad { border-radius: 4px; }
 /* El metro con su rombo de siempre, pero del color de su línea. El rombo es
    un hijo girado 45°: así el palito de abajo y la M de dentro no giran. */
-.pd-romb { background: none; border: none; box-shadow: none; }
+/* El rombo del metro no es cuadrado: es más ancho que alto, y además se
+   dibuja más grande que el resto porque la M tiene que leerse. */
+.pd-romb { background: none; border: none; box-shadow: none; width: 30px; height: 23px; }
+.pd-xl.pd-romb { width: 38px; height: 30px; }
+.pd-xxl.pd-romb { width: 48px; height: 38px; }
+/* La M va encima en TEXTO, no dibujada: así sale nítida también a 15 px */
+.pd-romb .pd-g {
+    position: absolute; inset: 0; display: grid; place-items: center;
+    z-index: 1; color: #fff; font-size: 14px;
+}
+.pd-xl.pd-romb .pd-g { font-size: 18px; }
+.pd-xxl.pd-romb .pd-g { font-size: 23px; }
+.pd-boca .pd-g { font-size: 11px; }
+.pd-boca-xl .pd-g { font-size: 14px; }
 /* El rombo es el icono entero: ni caja ni marco detrás. Se dibuja pegado
    abajo para que su punta caiga justo sobre el palito. */
 .pd-mt {
     position: absolute; left: 0; top: 0; width: 100%; height: 100%;
-    filter: drop-shadow(0 1px 2.5px rgba(0, 0, 0, .55));
+    filter: drop-shadow(0 1px 1.4px rgba(0, 0, 0, .45));
     overflow: visible;
 }
+/* Leaflet le pone z-index:200 a todo <svg> suyo con una regla más específica
+   que una clase suelta: sin esto el rombo tapaba la M y la barra de líneas. */
+.pd svg.pd-mt, .mk svg.mk-svg, .pd svg.pd-svg { z-index: 0; }
 /* Las líneas de la estación, en una tira fina justo debajo del rombo */
 .pd-romb .pd-barra {
     left: 18%; right: 18%; bottom: -1px; height: 3px;
@@ -1500,8 +1516,12 @@ body:has(.bottom-sheet[data-lado="dreta"]) .leaflet-control-container .leaflet-r
 .mk-bus, .mk-hbus, .mk-cbus { background: #fff; box-shadow: inset 0 0 0 1.6px var(--mk, #888); }
 .mk-bus .mk-svg, .mk-hbus .mk-svg, .mk-cbus .mk-svg { fill: #15181c !important; width: 86%; }
 /* El metro es el rombo de siempre: un hijo girado, con la M derecha */
-.mk-metro { background: none; border-radius: 0; }
+.mk-metro { background: none; border-radius: 0; position: relative; }
 .mk-metro .mk-svg { width: 100%; height: 100%; }
+.mk-metro b {
+    position: absolute; inset: 0; display: grid; place-items: center;
+    font: 900 10px/1 system-ui, sans-serif; color: #fff; letter-spacing: -.03em;
+}
 .pd:hover { filter: brightness(1.25); }
 /* El palito y su base en el punto exacto */
 .pd::after {
@@ -1523,7 +1543,7 @@ body:has(.bottom-sheet[data-lado="dreta"]) .leaflet-control-container .leaflet-r
 
 /* La barrita de colores de las líneas que paran ahí */
 .pd-barra {
-    position: absolute; left: 0; right: 0; bottom: 0;
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 2;
     display: flex; height: 3px; overflow: hidden;
     border-top: .5px solid rgba(255,255,255,.55);
 }
@@ -1546,13 +1566,13 @@ body:has(.bottom-sheet[data-lado="dreta"]) .leaflet-control-container .leaflet-r
    cuadrado de metro pero pequeño, con la escalera que baja, y lleva un punto
    verde cuando esa boca tiene ascensor. */
 .pd-boca {
-    width: 20px; height: 20px;
+    width: 24px; height: 19px;
     background: none; border: none; box-shadow: none; border-radius: 0;
 }
 .pd-boca .pd-svg { width: 13px; height: 13px; }
 /* Muy de cerca, la boca también crece: es lo único que queda del metro a ese
    zoom y hay que poder tocarla. */
-.pd-boca-xl { width: 28px; height: 28px; }
+.pd-boca-xl { width: 31px; height: 24px; }
 .pd-boca-xl .pd-svg { width: 19px; height: 19px; }
 .pd-boca-xl .pd-barra { height: 4px; }
 .pd-boca-xl .pd-asc { width: 7px; height: 7px; }

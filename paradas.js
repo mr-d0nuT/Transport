@@ -139,7 +139,7 @@
     // El dibujo: la forma dice el modo (el metro cuadrado, el tren con esquina,
     // FGC y tram redondos, el bus una pastilla) y la barra de abajo lleva el
     // color de cada línea que para ahí.
-    const GLIFO = { metro: '', train: '', fgc: '', tram: '', bus: '', hbus: '', cbus: '' };
+    const GLIFO = { metro: 'M', train: '', fgc: '', tram: '', bus: '', hbus: '', cbus: '' };
     const FORMA = { metro: 'romb', train: 'past', fgc: 'past', tram: 'red',
                     bus: 'past', hbus: 'past', cbus: 'past' };
     // Quién va en un panel de señal (marco del color de la línea + panel con
@@ -271,11 +271,11 @@
 
     // Cuánto crece el icono según lo cerca que esté el mapa.
     const talla = z => (z >= ZOOM_XXL ? 2 : z >= ZOOM_XL ? 1 : 0);
-    const ALTO_ICONO = [22, 29, 38];
+    const ALTO_ICONO = [23, 30, 38];
 
     // El icono ya no está centrado en el punto: cuelga de un palito de 9 px,
     // así que la etiqueta tiene que subir el alto del icono más el palito.
-    const alto = (mk, grande) => -(9 + (mk._boca ? (grande >= 2 ? 28 : 20) : (ALTO_ICONO[grande || 0] || 19)) + 4);
+    const alto = (mk, grande) => -(9 + (mk._boca ? (grande >= 2 ? 24 : 19) : (ALTO_ICONO[grande || 0] || 22)) + 4);
 
     function punto(s, grande) {
         const mk = L.marker([s.lat, s.lon], {
