@@ -312,7 +312,7 @@
             // solo está mientras hay algo que mirar. Arrastrar NO la cierra,
             // que mover el mapa para ver por dónde queda la parada no es
             // querer perderla.
-            map.on('click', () => cierraFicha());
+            map.on('click', () => { cierraFicha(); cierraBuscador(); });
 
             // La aureola de la parada elegida se dibuja al tamaño de su señal,
             // y la señal crece con el zoom: hay que rehacerla al acercarse.
@@ -711,6 +711,9 @@
 
         // La ficha de la parada y su marco "Parada seleccionada" van juntos
         function muestraParada(si) {
+            // Al abrirse una ficha, el buscador se pliega: ya has encontrado
+            // lo que buscabas y la barra solo quita sitio.
+            if (si && typeof cierraBuscador === 'function') cierraBuscador();
             document.getElementById('stopCard').style.display = si ? 'block' : 'none';
             document.getElementById('stopSection').classList.toggle('on', si);
             // Hay algo que leer: la hoja sube a media altura ella sola.
@@ -4314,8 +4317,32 @@
             btn.addEventListener('click', () => { if (!largo) irACasa(); largo = false; });
             btn.addEventListener('contextmenu', e => { e.preventDefault(); clearTimeout(timer); if (!largo) menuDeSitios(); largo = true; });
         }
+        // --- EL BUSCADOR, PLEGADO EN SU LUPA ---------------------------------
+        // De normal es solo el botón de la lupa, debajo del de la cámara: una
+        // barra de buscar permanente se come el ancho de la pantalla para algo
+        // que se usa un momento.
+        function abreBuscador() {
+            document.body.classList.add('buscando');
+            const inp = document.getElementById('destInput');
+            if (inp) { inp.focus(); inp.select(); }
+        }
+        function cierraBuscador() {
+            if (!document.body.classList.contains('buscando')) return;
+            document.body.classList.remove('buscando');
+            const inp = document.getElementById('destInput');
+            if (inp) inp.blur();
+            const sug = document.getElementById('destSuggestions');
+            if (sug) sug.style.display = 'none';
+        }
+        document.addEventListener('keydown', e => {
+            if (e.key === 'Escape') cierraBuscador();
+        });
+
         function clearDest() {
             const inp = document.getElementById('destInput');
+            // Con el campo ya vacío, la ✕ pliega el buscador: es lo que se
+            // espera de ella cuando no queda nada que borrar.
+            if (!inp.value) cierraBuscador();
             inp.value = '';
             inp.placeholder = t('Parada o destino…');
             document.getElementById('destClear').style.display = 'none';

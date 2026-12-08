@@ -890,6 +890,7 @@
 
         /* Segundo FAB (AR) apilado sobre el de GPS */
         .map-fab.ar { bottom: 68px; font-size: 20px; }
+        .map-fab.lupa { bottom: 124px; font-size: 19px; }
 
         /* FAB de recentrar durante navegación */
         #tripRecenter {
@@ -1097,7 +1098,8 @@
         
         .map-fab { position: fixed !important; z-index: 50 !important; top: 80px !important; right: 20px !important; }
         .map-fab.ar { top: 130px !important; }
-        #tripRecenter { position: fixed !important; z-index: 50 !important; top: 180px !important; right: 20px !important; }
+        .map-fab.lupa { top: 180px !important; }
+        #tripRecenter { position: fixed !important; z-index: 50 !important; top: 230px !important; right: 20px !important; }
         .map-hint-pill { position: fixed !important; z-index: 50 !important; top: 20px !important; bottom: auto !important; left: 50% !important; transform: translateX(-50%) !important; }
 
         .bottom-sheet {
@@ -1251,20 +1253,40 @@
 }
 @keyframes hojaLado { from { transform: translateX(14px); opacity: .6; } to { transform: none; opacity: 1; } }
 .bottom-sheet[data-lado="dreta"] .sheet-drag-handle { display: none; }
+/* EL BUSCADOR, PLEGADO EN SU LUPA
+   De normal no se ve: es el botón de la lupa, debajo del de la cámara. Al
+   tocarlo se despliega la barra arriba del panel y el foco va al campo; al
+   tocar el mapa, al elegir parada o con Esc, se vuelve a plegar. Una barra
+   de buscar permanente se come el ancho de la pantalla para algo que se usa
+   un momento. */
+.search-bar { transition: opacity .18s ease; }
+body:not(.buscando) .sheet-content > .search-bar { display: none !important; }
+body.buscando .map-fab.lupa { display: none; }
+.map-fab.lupa { transition: transform .15s, background .15s, opacity .15s; }
+
 /* Sin nada que enseñar, el panel desaparece: queda el buscador, flotando */
 .bottom-sheet.vacia {
     background: none !important; box-shadow: none !important;
     animation: none !important; pointer-events: none;
 }
 .bottom-sheet.vacia .sheet-content > * { display: none !important; }
-.bottom-sheet.vacia .sheet-content > .search-bar { display: flex !important; pointer-events: auto; }
+body.buscando .bottom-sheet.vacia .sheet-content > .search-bar { display: flex !important; pointer-events: auto; }
+/* Con el panel plegado y sin buscar, los botones del mapa vuelven al borde:
+   no hay panel del que apartarse. */
+/* Ojo: la regla base de .map-fab lleva !important (viene del arreglo de
+   posición), así que apartarse del panel también tiene que llevarlo o los
+   botones se quedan DEBAJO del panel, invisibles. */
+body.buscando .map-fab,
+body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .map-fab {
+    right: calc(clamp(230px, 62%, 420px) + 12px) !important;
+}
 .bottom-sheet[data-lado="dreta"] .sheet-content { touch-action: pan-y; }
 /* Los botones del mapa se apartan del panel */
-body:has(.bottom-sheet[data-lado="dreta"]) .map-fab { right: calc(clamp(230px, 62%, 420px) + 12px); }
 /* En pantalla grande el panel mide 420 px y se separa 20 del borde */
 @media (min-width: 700px) {
-    body:has(.bottom-sheet[data-lado="dreta"]) .map-fab { right: 452px; }
-    body:has(.bottom-sheet[data-lado="dreta"]) .leaflet-control-container .leaflet-right { right: 444px; }
+    body.buscando .map-fab,
+    body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .map-fab { right: 452px !important; }
+    body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leaflet-control-container .leaflet-right { right: 444px; }
 }
 body:has(.bottom-sheet[data-lado="dreta"]) .leaflet-control-container .leaflet-right { right: calc(clamp(230px, 62%, 420px) + 4px); }
 

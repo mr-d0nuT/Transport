@@ -180,6 +180,10 @@
                     + (window.Logos ? window.Logos.metro(principal, 'pd-mt')
                         : '<svg viewBox="0 0 16 16" class="pd-svg">'
                           + '<path d="M2.6 3.8H6v2.7h3.2v2.7h3.8v2.3H2.6z" fill="#fff"/></svg>')
+                    // …con su M dentro, como la estación: el rombo a secas no
+                    // dice «metro», y las bocas salían como un diamante naranja
+                    // sin más. Va en TEXTO, que a 15 px dibujada no se lee.
+                    + '<span class="pd-g">M</span>'
                     + barras
                     + (s.asc ? `<i class="pd-asc" title="${esc(T('Con ascensor'))}"></i>` : '')
                     + (dentro || '')
