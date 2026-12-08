@@ -140,7 +140,7 @@
     // FGC y tram redondos, el bus una pastilla) y la barra de abajo lleva el
     // color de cada línea que para ahí.
     const GLIFO = { metro: 'M', train: 'R', fgc: 'F', tram: '', bus: '', hbus: '', cbus: '' };
-    const FORMA = { metro: 'cuad', train: 'cuad', fgc: 'red', tram: 'red',
+    const FORMA = { metro: 'romb', train: 'cuad', fgc: 'red', tram: 'red',
                     bus: 'past', hbus: 'past', cbus: 'past' };
 
     function icono(s, grande) {
@@ -165,14 +165,32 @@
         const barra = cols.length > 1
             ? `<i class="pd-barra">${cols.map(c => `<b style="background:${c}"></b>`).join('')}</i>`
             : '';
+        // El metro, con su rombo: el símbolo de toda la vida, en el color de
+        // su línea. Va como elemento aparte y girado, para que ni el palito ni
+        // la letra de dentro giren con él.
+        const rombo = s.type === 'metro' ? '<i class="pd-rb"></i>' : '';
         const g = GLIFO[s.type];
         const glifo = g ? `<span class="pd-g">${g}</span>`
-            : `<svg viewBox="0 0 16 16" class="pd-svg">${s.type === 'tram'
-                ? '<rect x="3" y="2" width="10" height="10" rx="2"/><rect x="5" y="4" width="6" height="3" rx="1" fill="#fff" opacity=".85"/><circle cx="5.5" cy="13" r="1.4"/><circle cx="10.5" cy="13" r="1.4"/>'
-                : '<rect x="2.5" y="2" width="11" height="9" rx="2"/><rect x="4.5" y="4" width="7" height="3" rx="1" fill="#fff" opacity=".85"/><circle cx="5" cy="12.5" r="1.5"/><circle cx="11" cy="12.5" r="1.5"/>'}</svg>`;
+            : (s.type === 'tram'
+                ? '<svg viewBox="0 0 16 16" class="pd-svg">'
+                  + '<rect x="3" y="2" width="10" height="10" rx="2"/>'
+                  + '<rect x="5" y="4" width="6" height="3" rx="1" fill="#fff" opacity=".85"/>'
+                  + '<circle cx="5.5" cy="13" r="1.4"/><circle cx="10.5" cy="13" r="1.4"/></svg>'
+                // La parada de bus es la señal de toda la vida: el panel
+                // blanco con el autobús de perfil, y el palito de abajo
+                // hace de poste.
+                : '<i class="pd-panel"><svg viewBox="0 0 22 13" class="pd-svg pd-bus">'
+                  + '<path d="M1.8 1.1h13.4c1.7 0 3 .9 3.8 2.3l1.1 2c.2.4.3.8.3 1.3v1.8c0 .7-.5 1.2-1.2 1.2H1.8c-.7 0-1.2-.5-1.2-1.2V2.3c0-.7.5-1.2 1.2-1.2Z"/>'
+                  + '<rect x="2" y="2.5" width="4" height="3.1" rx=".5" fill="#fff"/>'
+                  + '<rect x="6.8" y="2.5" width="4" height="3.1" rx=".5" fill="#fff"/>'
+                  + '<rect x="11.6" y="2.5" width="4" height="3.1" rx=".5" fill="#fff"/>'
+                  + '<path d="M16.4 2.5h.9c.9 0 1.6.5 2 1.3l.8 1.8h-3.7Z" fill="#fff"/>'
+                  + '<circle cx="5.6" cy="10.3" r="2.3"/><circle cx="15.6" cy="10.3" r="2.3"/>'
+                  + '<circle cx="5.6" cy="10.3" r=".9" fill="#fff"/><circle cx="15.6" cy="10.3" r=".9" fill="#fff"/>'
+                  + '</svg></i>');
         return L.divIcon({
             className: 'pd-wrap',
-            html: `<div class="pd pd-${FORMA[s.type]}${grande >= 1 ? ' pd-xl' : ''}${grande >= 2 ? ' pd-xxl' : ''}" style="--c:${principal}">${glifo}${barra}</div>`,
+            html: `<div class="pd pd-${FORMA[s.type]}${grande >= 1 ? ' pd-xl' : ''}${grande >= 2 ? ' pd-xxl' : ''}" style="--c:${principal}">${rombo}${glifo}${barra}</div>`,
             iconSize: [0, 0], iconAnchor: [0, 0]
         });
     }

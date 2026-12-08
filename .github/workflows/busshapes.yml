@@ -1,0 +1,49 @@
+name: Recorridos de bus de AMB
+
+on:
+  schedule:
+    - cron: '40 3 * * 3'      # miércoles de madrugada
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Recompilar amb-lines.json desde el GTFS de AMB en el NAP
+        env:
+          NAP_API_KEY: ${{ secrets.NAP_API_KEY }}
+        run: python3 scripts/build_busshapes.py
+
+      - name: Comprobar que tiene sentido
+        run: |
+          python3 - <<'PY'
+          import json
+          d = json.load(open('amb-lines.json'))
+          assert len(d) >= 100, f'solo {len(d)} líneas'
+          assert 'A1' in d and 'N12' in d, 'falta el Aerobús o el NitBus'
+          pts = sum(len(t) for v in d.values() for t in v['g'])
+          assert pts >= 6000, f'solo {pts} puntos'
+          # Todo dentro del área metropolitana
+          xs = [p[0] for v in d.values() for t in v['g'] for p in t]
+          ys = [p[1] for v in d.values() for t in v['g'] for p in t]
+          assert 1.6 < min(xs) and max(xs) < 2.6, (min(xs), max(xs))
+          assert 41.1 < min(ys) and max(ys) < 41.75, (min(ys), max(ys))
+          print(f'{len(d)} líneas, {pts} puntos: bien')
+          PY
+
+      - name: Publicar si ha cambiado
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git add -A amb-lines.json
+          git diff --cached --quiet && echo 'sin cambios' && exit 0
+          git commit -m 'Recorridos de bus de AMB al día'
+          git push

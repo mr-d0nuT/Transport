@@ -186,6 +186,21 @@
         return Object.keys(d).length;
     }
 
+    // El bus metropolitano (AMB) y el Aerobús: 238 KB compilados del GTFS que
+    // AMB publica en el NAP. Se cargan siempre, aunque la capa de bus esté
+    // apagada, porque no son solo para verlos: los buses calculados se colocan
+    // encima de su recorrido, y sin esto el A1 iba en línea recta cruzando
+    // media ciudad por donde no hay calle.
+    async function pintaAmb() {
+        const r = await fetch('amb-lines.json');
+        if (!r.ok) throw new Error('amb-lines.json ' + r.status);
+        const d = await r.json();
+        Object.entries(d).forEach(([nombre, l]) => {
+            (l.g || []).forEach(tramo => traza(tramo, l.color, l.c || 0, nombre, 'bus'));
+        });
+        return Object.keys(d).length;
+    }
+
     // El metro sí se pide en vivo: TMB lo publica con su color y es la red que
     // más cambia de las cuatro (prolongaciones, estaciones nuevas).
     async function pintaMetro() {
@@ -275,6 +290,9 @@
         try {
             await pintaMetro();
         } catch (e) { console.warn('[red] metro de TMB:', e.message); }
+        try {
+            await pintaAmb();
+        } catch (e) { console.warn('[red] bus de AMB:', e.message); }
         try { pintaTram(); } catch (e) { console.warn('[red] tram:', e.message); }
         aplicaCapas();
         aplicaZoom();

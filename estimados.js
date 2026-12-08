@@ -322,21 +322,34 @@
         return l > 0.62 ? '#12161c' : '#fff';
     }
 
-    // La ficha: línea, a dónde va, y cuándo llega a la siguiente. Nada más.
-    // Por debajo del minuto, segundos: decir "entrando" cuando el icono está
-    // a media parada de distancia queda raro.
+    // La ficha. Cada dato con su etiqueta delante: sin eso, tres nombres
+    // uno debajo de otro no dicen cuál es el destino, cuál la parada que
+    // viene y cuál la de después.
+    const T = (s, v) => (typeof window.t === 'function' ? window.t(s, v) : s);
+
     function ficha(v) {
         const reloj = min => min < 1 ? Math.max(0, Math.round(min * 60)) + ' s' : Math.round(min) + ' min';
         const limpia = n => String(n || '').replace(/^(Barcelona|BCN)\s*[-–]\s*/i, '').trim();
         const c = colorDe(v);
-        const fila = (nom, val, cls) => `<div class="vp-s${cls || ''}">`
-            + `<span class="vp-n">${esc(nom)}</span><span class="vp-t">${val}</span></div>`;
-        let h = `<div class="vp-h"><span class="vp-l">${esc(v.linea)}</span>`
-            + (v.destino ? `<span class="vp-d">${esc(limpia(v.destino))}</span>` : '') + '</div>';
-        h += v.parado
-            ? fila('🛑 ' + limpia(v.enParada || v.siguiente), 'parado', ' vp-stop')
-            : fila(limpia(v.siguiente), reloj(v.faltanSig));
-        if (v.hastaHacia != null) h += fila(limpia(v.hacia), reloj(v.hastaHacia), ' vp-x');
+        const linea = `<div class="vp-h"><span class="vp-l">${esc(v.linea)}</span>`
+            + `<span class="vp-aprox" title="${esc(T('posición calculada'))}">≈</span></div>`;
+
+        const pares = [];
+        if (v.origen) pares.push([T('Origen'), esc(limpia(v.origen)), '']);
+        if (v.destino) pares.push([T('Destino'), esc(limpia(v.destino)), '']);
+        let h = linea + `<dl class="vp-dl">${pares.map(
+            ([k, val]) => `<dt>${esc(k)}</dt><dd>${val}</dd>`).join('')}</dl>`;
+
+        const prox = (v.proximas || []).slice();
+        if (prox.length) {
+            h += `<div class="vp-tit">${esc(T('Próximas paradas'))}</div>`;
+            h += '<dl class="vp-dl vp-prox">' + prox.map((p, i) => {
+                const parada = i === 0 && v.parado;
+                return `<dt class="${parada ? 'vp-stop' : ''}">${parada ? '🛑' : (i + 1)}</dt>`
+                    + `<dd><span class="vp-n">${esc(limpia(p.nom))}</span>`
+                    + `<b class="vp-t">${parada ? esc(T('parado')) : reloj(p.min)}</b></dd>`;
+            }).join('') + '</dl>';
+        }
         return `<div class="veh-pop" style="--c:${c};--ct:${tinta(c)}">${h}</div>`;
     }
 
@@ -616,10 +629,19 @@
                 const resto = 1 - Math.max(0, Math.min(1, u - j));
                 v.siguiente = (tabla.par.get(r.stops[j + 1]) || ['?'])[0];
                 v.faltanSig = resto * Math.max(0.4, r.times[j] || 1);
-                // Y la parada por la que se preguntó, si no es la siguiente, se
-                // enseña aparte: también interesa saber cuándo llega allí.
-                v.hacia = (tabla.par.get(v.cod) || ['?'])[0];
-                v.hastaHacia = r.stops[j + 1] === v.cod ? null : v.faltan;
+                // De dónde salió y las que le quedan por delante. Las tres
+                // siguientes con su hora acumulada, que es lo que de verdad se
+                // mira: no una parada suelta que resulta ser por la que se
+                // preguntó y que nadie entiende por qué está ahí.
+                v.origen = (tabla.par.get(r.stops[0]) || [''])[0];
+                const proximas = [];
+                let acum = v.faltanSig;
+                for (let k = j + 1; k < r.stops.length && proximas.length < 3; k++) {
+                    const par = tabla.par.get(r.stops[k]);
+                    if (par) proximas.push({ nom: par[0], min: acum });
+                    acum += Math.max(0.4, r.times[k] || 1);
+                }
+                v.proximas = proximas;
                 // Parado en la parada: le quedan segundos para la SIGUIENTE, no
                 // para la que se preguntó. Veinte segundos es el tiempo que
                 // tarda la gente en subir y bajar: por debajo de eso el

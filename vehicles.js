@@ -67,10 +67,15 @@
             + '<rect x="4.6" y="4.6" width="10.8" height="4.2" rx="1.1" fill="#fff" opacity=".9"/>'
             + '<circle cx="6.6" cy="12.4" r="1.2" fill="#fff"/><circle cx="13.4" cy="12.4" r="1.2" fill="#fff"/>'
             + '<path d="M9.3 0h1.4v2.6H9.3zM4.6 16.2h10.8v1.3H4.6z"/>',
-        metro: '<path d="M4 3h12a2.6 2.6 0 0 1 2.6 2.6v6.8A2.6 2.6 0 0 1 16 15H4a2.6 2.6 0 0 1-2.6-2.6V5.6A2.6 2.6 0 0 1 4 3z"/>'
-            + '<rect x="3.2" y="5" width="13.6" height="4.2" rx="1.1" fill="#fff" opacity=".9"/>'
-            + '<circle cx="5.4" cy="12.2" r="1.2" fill="#fff"/><circle cx="14.6" cy="12.2" r="1.2" fill="#fff"/>'
-            + '<path d="M3.6 15.4l-1.4 2.4h2.9l.9-2.4zM16.4 15.4l1.4 2.4h-2.9l-.9-2.4z"/>'
+        // El metro: el tren saliendo del túnel, con la vía por debajo.
+        metro: '<path d="M2.6 16V8.6a7.4 7.4 0 0 1 14.8 0V16h-2.9V8.6a4.5 4.5 0 0 0-9 0V16Z"/>'
+            + '<path fill-rule="evenodd" d="M8 6.2h4a1.75 1.75 0 0 1 1.75 1.75v6.3A1.75 1.75 0 0 1 12 16H8a1.75 1.75 0 0 1-1.75-1.75v-6.3A1.75 1.75 0 0 1 8 6.2Z'
+            + 'M9.1 7.25h1.8a.45.45 0 0 1 0 .9H9.1a.45.45 0 0 1 0-.9Z'
+            + 'M7.75 9.05h4.5v3.05h-4.5Z'
+            + 'M8.6 12.95a.95.95 0 1 1 0 1.9.95.95 0 0 1 0-1.9Z'
+            + 'M11.4 12.95a.95.95 0 1 1 0 1.9.95.95 0 0 1 0-1.9Z"/>'
+            + '<path d="M9.4 16.2h1.2l1.7 3.5h-1.25l-1.05-2.25-1.05 2.25H7.7Z"/>'
+            + '<path d="M9 17.45h2v.6H9ZM8.45 18.6h3.1v.6h-3.1Z"/>'
     };
     // Qué dibujo le toca a cada origen. Hoy solo hay trenes en vivo; el día que
     // AMB o TMB publiquen posiciones, el bus y el tram ya tienen el suyo.
@@ -135,24 +140,40 @@
         return l > 0.62 ? '#12161c' : '#fff';
     }
 
-    // La ficha: línea, a dónde va, siguiente parada y el estado en una línea.
-    const limpia = n => String(n || '').replace(/^(Barcelona|BCN)\s*[-–]\s*/i, '').trim();
+    // La ficha, con cada dato etiquetado: sin etiquetas, dos nombres seguidos
+    // no dicen cuál es el destino y cuál la estación que viene.
+    const T = (s, v) => (typeof window.t === 'function' ? window.t(s, v) : s);
 
     function ficha(v) {
         const c = colorDe(v.linea, v.red);
-        const fila = (nom, val, cls) => `<div class="vp-s${cls || ''}">`
-            + `<span class="vp-n">${esc(nom)}</span><span class="vp-t">${val}</span></div>`;
-        let h = `<div class="vp-h"><span class="vp-l">${esc(v.linea)}</span>`
-            + (v.destino ? `<span class="vp-d">${esc(limpia(v.destino))}</span>` : '') + '</div>';
-        if (v.parado) h += fila('🛑 ' + limpia(v.parado), 'parado', ' vp-stop');
-        else if (v.siguiente) {
-            const t = v.eta ? new Date(v.eta) : null;
-            h += fila(limpia(v.siguiente), t && !isNaN(t) ? t.toTimeString().slice(0, 5) : '');
+        const limpia = n => String(n || '').replace(/^(Barcelona|BCN)\s*[-–]\s*/i, '').trim();
+        let h = `<div class="vp-h"><span class="vp-l">${esc(v.linea)}</span></div>`;
+
+        const pares = [];
+        if (v.destino) pares.push([T('Destino'), esc(limpia(v.destino))]);
+        if (pares.length) h += `<dl class="vp-dl">${pares.map(
+            ([k, val]) => `<dt>${esc(k)}</dt><dd>${val}</dd>`).join('')}</dl>`;
+
+        if (v.parado || v.siguiente) {
+            h += `<div class="vp-tit">${esc(T('Próximas paradas'))}</div>`;
+            const hora = () => {
+                const t2 = v.eta ? new Date(v.eta) : null;
+                return t2 && !isNaN(t2) ? t2.toTimeString().slice(0, 5) : '';
+            };
+            h += '<dl class="vp-dl vp-prox">'
+                + (v.parado
+                    ? `<dt class="vp-stop">🛑</dt><dd><span class="vp-n">${esc(limpia(v.parado))}</span>`
+                      + `<b class="vp-t">${esc(T('parado'))}</b></dd>`
+                    : `<dt>1</dt><dd><span class="vp-n">${esc(limpia(v.siguiente))}</span>`
+                      + `<b class="vp-t">${hora()}</b></dd>`)
+                + '</dl>';
         }
+
         const pie = [];
-        if (v.red === 'renfe') pie.push(v.retraso > 0 ? `<b class="vp-mal">+${v.retraso} min</b>` : 'en hora');
-        else pie.push(v.enHora ? 'en hora' : 'con retraso');
-        if (v.via) pie.push('vía ' + esc(v.via));
+        if (v.red === 'renfe') pie.push(v.retraso > 0
+            ? `<b class="vp-mal">+${v.retraso} min</b>` : T('en hora'));
+        else pie.push(v.enHora ? T('en hora') : T('con retraso'));
+        if (v.via) pie.push(T('vía') + ' ' + esc(v.via));
         if (v.ocupacion != null) pie.push(`👥 ${v.ocupacion}%`);
         if (v.accesible) pie.push('♿');
         const id = String(v.id || '').replace(/^[a-z]+:/, '');

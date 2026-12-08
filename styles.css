@@ -1254,22 +1254,41 @@
 .leaflet-popup-content-wrapper { max-width: calc(100vw - 24px); }
 .leaflet-popup-content { overflow-wrap: anywhere; }
 .leaflet-popup.veh-popup .leaflet-popup-content-wrapper { border-radius: 11px; padding: 0; }
-.veh-pop { font-size: .82rem; line-height: 1.25; display: grid; gap: 3px; min-width: 150px; }
-.veh-pop .vp-h { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.veh-pop { font-size: .82rem; line-height: 1.25; display: grid; gap: 5px; min-width: 170px; max-width: 265px; }
+/* Cabecera: la línea en su color y, si la posición es calculada, el ≈ */
+.veh-pop .vp-h { display: flex; align-items: center; gap: 6px; }
 .veh-pop .vp-l {
     flex: none; background: var(--c, var(--primary)); color: var(--ct, #fff);
-    font-weight: 900; font-size: .78rem; letter-spacing: .2px;
-    border-radius: 6px; padding: 1px 6px;
+    font-weight: 900; font-size: .86rem; letter-spacing: .2px;
+    border-radius: 6px; padding: 1px 7px;
 }
-.veh-pop .vp-d {
-    font-weight: 750; font-size: .82rem; min-width: 0;
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+.veh-pop .vp-aprox { color: var(--text-faint); font-weight: 900; }
+/* Cada dato con su etiqueta delante: Origen, Destino… */
+.veh-pop .vp-dl {
+    display: grid; grid-template-columns: auto 1fr; gap: 2px 9px;
+    margin: 0; align-items: baseline;
 }
-.veh-pop .vp-s { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.veh-pop .vp-n { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.veh-pop .vp-t { flex: none; font-weight: 800; font-variant-numeric: tabular-nums; }
-.veh-pop .vp-stop .vp-t { color: var(--amber); text-transform: uppercase; font-size: .72rem; letter-spacing: .4px; }
-.veh-pop .vp-x { color: var(--text-faint); font-size: .76rem; }
+.veh-pop .vp-dl dt {
+    color: var(--text-faint); font-size: .68rem; font-weight: 800;
+    text-transform: uppercase; letter-spacing: .04em; white-space: nowrap;
+}
+.veh-pop .vp-dl dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+/* Las paradas que vienen, numeradas, con su tiempo a la derecha */
+.veh-pop .vp-tit {
+    color: var(--text-faint); font-size: .66rem; font-weight: 800;
+    text-transform: uppercase; letter-spacing: .05em;
+    border-top: 1px solid var(--border); padding-top: 4px;
+}
+.veh-pop .vp-prox dt {
+    width: 15px; height: 15px; border-radius: 50%; text-align: center;
+    background: color-mix(in srgb, var(--c) 18%, transparent);
+    color: var(--text-soft); font-size: .62rem; line-height: 15px;
+}
+.veh-pop .vp-prox dd { display: flex; align-items: baseline; gap: 10px; }
+.veh-pop .vp-prox dd .vp-n { flex: 1 1 auto; min-width: 0; }
+.veh-pop .vp-prox dd .vp-t { flex: none; font-weight: 900; font-variant-numeric: tabular-nums; }
+.veh-pop .vp-prox dt.vp-stop { background: none; font-size: .78rem; }
+.veh-pop .vp-prox dt.vp-stop + dd .vp-t { color: var(--amber); text-transform: uppercase; font-size: .7rem; }
 .veh-pop .vp-pie { color: var(--text-faint); font-size: .72rem; }
 .veh-pop .vp-mal { color: var(--primary); }
 
@@ -1348,13 +1367,43 @@
     transition: width .14s ease, height .14s ease;
 }
 .pd-cuad { border-radius: 4px; }
+/* El metro con su rombo de siempre, pero del color de su línea. El rombo es
+   un hijo girado 45°: así el palito de abajo y la M de dentro no giran. */
+.pd-romb { background: none; border: none; box-shadow: none; }
+.pd-rb {
+    position: absolute; left: 13%; top: 13%; width: 74%; height: 74%;
+    background: var(--c); border: 1.5px solid rgba(255, 255, 255, .92);
+    border-radius: 3px; transform: rotate(45deg);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, .5);
+}
+.pd-romb .pd-g { position: relative; z-index: 1; font-size: 8px; }
+.pd-xl.pd-romb .pd-g { font-size: 11px; }
+.pd-xxl.pd-romb .pd-g { font-size: 15px; }
+.pd-xxl .pd-rb { border-width: 2px; border-radius: 4px; }
+/* Las líneas de la estación, en una tira fina justo debajo del rombo */
+.pd-romb .pd-barra {
+    left: 18%; right: 18%; bottom: -1px; height: 3px;
+    border-radius: 2px; border: none;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, .35);
+}
+.pd-romb:hover .pd-rb { filter: brightness(1.25); }
 .pd-red  { border-radius: 50%; }
-.pd-past { border-radius: 5px; width: 13px; height: 13px; }
+/* La parada de bus, como la señal de la calle: marco del color del operador,
+   panel blanco y el autobús de perfil. El palito de abajo hace de poste. */
+.pd-past { border-radius: 3.5px; width: 13px; height: 16px; }
+/* El panel blanco de la señal, con el autobús dentro bien grande */
+.pd-panel {
+    position: absolute; left: 11%; top: 9%; width: 78%; height: 56%;
+    background: #fff; border-radius: 2px;
+    display: grid; place-items: center; overflow: hidden;
+}
+.pd-panel .pd-svg.pd-bus { fill: #15181c; width: 92%; height: auto; }
+.pd-xxl .pd-panel { border-radius: 3px; }
 .pd-xl { width: 22px; height: 22px; }
-.pd-past.pd-xl { width: 20px; height: 20px; }
+.pd-past.pd-xl { width: 19px; height: 23px; border-radius: 4.5px; }
 /* Y de cerca, más grandes todavía: a ese zoom se tocan con el dedo */
 .pd-xxl { width: 30px; height: 30px; border-width: 2px; border-radius: 9px; }
-.pd-past.pd-xxl { width: 27px; height: 27px; }
+.pd-past.pd-xxl { width: 26px; height: 31px; border-radius: 6px; }
 .pd-redondo.pd-xxl, .pd-circ.pd-xxl { border-radius: 50%; }
 .pd-g { font: 900 9px/1 system-ui, sans-serif; letter-spacing: -.03em; }
 .pd-xl .pd-g { font-size: 12px; }
@@ -1362,6 +1411,7 @@
 .pd-svg { width: 10px; height: 10px; fill: #fff; }
 .pd-xl .pd-svg { width: 14px; height: 14px; }
 .pd-xxl .pd-svg { width: 19px; height: 19px; }
+.pd-xxl .pd-panel .pd-svg.pd-bus { width: 92%; height: auto; }
 .pd:hover { filter: brightness(1.25); }
 /* El palito y su base en el punto exacto */
 .pd::after {
