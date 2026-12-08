@@ -105,6 +105,11 @@
         </div>
         <div class="home-row-set" id="homeRow" style="display:none"></div>
 
+        <div id="favSection" style="display:none">
+            <div class="chips-label">⭐ <span data-i18n="Favoritas">Favoritas</span></div>
+            <div id="favChips" class="chips-row"></div>
+        </div>
+
         <div id="misAvisos" class="mis-avisos" style="display:none"></div>
 
         <div id="commuteCard" class="commute" style="display:none"></div>
@@ -123,11 +128,6 @@
         </div>
 
         <div id="homeCard" class="home-card" style="display:none"></div>
-
-        <div id="favSection" style="display:none">
-            <div class="chips-label">⭐ <span data-i18n="Favoritas">Favoritas</span></div>
-            <div id="favChips" class="chips-row"></div>
-        </div>
 
         <div id="errorBox" class="error-msg" role="alert"></div>
         <div id="loading" class="status-msg" aria-live="polite"></div>
@@ -150,6 +150,7 @@
                 <div class="stop-actions">
                     <button class="share-btn" onclick="shareStop()" title="Compartir parada" data-i18n-label="Compartir parada">📤</button>
                     <button class="fav-btn" id="favBtn" onclick="toggleFav()" title="Guardar en favoritas" data-i18n-label="Guardar en favoritas">★</button>
+                    <button class="close-stop-btn" onclick="cierraFicha()" title="Cerrar parada" data-i18n-label="Cerrar parada">✕</button>
                 </div>
             </div>
             <div class="refresh-row">

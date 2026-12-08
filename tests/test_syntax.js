@@ -43,12 +43,33 @@ assert(langsBlock && i18nBlock, 'Deben existir LANGS e I18N en app.js');
 const LANGS = vm.runInNewContext(`(${langsBlock[1]})`);
 const I18N = vm.runInNewContext(`(${i18nBlock[1]})`);
 
-assert.deepStrictEqual(Object.keys(LANGS.en).sort(), ['flag', 'name'], 'LANGS.en solo debe contener name y flag');
-for (const key of ['Origen', 'Destino', 'Próximas paradas', 'posición calculada', 'parado', 'Todos', 'Ninguno', 'Con ascensor']) {
+for (const code of ['ca', 'es', 'en']) {
+    assert.deepStrictEqual(Object.keys(LANGS[code]).sort(), ['flag', 'name'], `LANGS.${code} solo debe contener name y flag`);
+}
+for (const key of [
+    'Origen', 'Destino', 'Próximas paradas', 'posición calculada', 'parado',
+    'Todos', 'Ninguno', 'Con ascensor', 'Cerrar parada', '{n} operadores',
+    'Pasar a modo claro', 'Pasar a modo oscuro', 'Modo claro u oscuro'
+]) {
     assert(I18N.ca[key], `Falta '${key}' en I18N.ca`);
     assert(I18N.en[key], `Falta '${key}' en I18N.en`);
 }
 console.log('✓ Diccionarios LANGS e I18N verificados (ca / es / en)');
+
+// 3B. Validar invariantes entre capas, vehículos, paradas, red y panel lateral
+const vehSrc = fs.readFileSync(path.join(ROOT, 'vehicles.js'), 'utf8');
+assert(!vehSrc.includes("Capas.on('tren')"), "vehicles.js no debe usar el modo obsoleto 'tren'");
+const parSrc = fs.readFileSync(path.join(ROOT, 'paradas.js'), 'utf8');
+assert(parSrc.includes("activo('altres')) quiereCat = true"), "paradas.js debe activar quiereCat con 'altres'");
+assert(parSrc.includes('slice(0, 4)'), 'paradas.js debe admitir hasta 4 colores de línea en intercambiadores');
+const netSrc = fs.readFileSync(path.join(ROOT, 'network.js'), 'utf8');
+assert(netSrc.includes("=== 'amb'"), "network.js debe tratar 'amb' con trazo fino de autobús");
+const estSrc = fs.readFileSync(path.join(ROOT, 'estimados.js'), 'utf8');
+assert(estSrc.includes('destaca'), 'estimados.js debe exponer destaca() para atenuar líneas ajenas');
+const sheetSrc = fs.readFileSync(path.join(ROOT, 'bottom_sheet.js'), 'utf8');
+assert(!sheetSrc.includes('offsetParent'), 'bottom_sheet.js no debe depender de offsetParent bajo .vacia');
+assert(html.includes('cierraFicha()'), 'index.html debe incluir botón para cerrar la parada seleccionada');
+console.log('✓ Invariantes de capas, paradas, red, vehículos y panel lateral verificados');
 
 // 4. Pruebas unitarias del Cloudflare Worker (relay/worker.js)
 (async () => {

@@ -81,14 +81,25 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
             for r in csv.DictReader(io.TextIOWrapper(f, "utf-8-sig")):
                 yield {(k or "").strip(): (v or "").strip() for k, v in r.items()}
 
+    agencias = {}
+    for a in rows("agency.txt"):
+        aid = a.get("agency_id", "")
+        nom = a.get("agency_name", "")
+        if nom:
+            agencias[aid] = nom
+    multi_agencia = len(set(agencias.values())) > 1
+    unica_agencia = next(iter(agencias.values()), "") if len(agencias) == 1 else ""
+
     routes = {}
     for r in rows("routes.txt"):
         if keep_route and not keep_route(r):
             continue
-        routes[r["route_id"]] = (r["route_short_name"] or r.get("route_long_name", ""),
-                                 r.get("route_long_name", ""),
-                                 (r.get("route_color") or color_default[0]).upper(),
-                                 (r.get("route_text_color") or color_default[1]).upper())
+        op = (agencias.get(r.get("agency_id", ""), "") or unica_agencia) if multi_agencia else ""
+        base = (r["route_short_name"] or r.get("route_long_name", ""),
+                r.get("route_long_name", ""),
+                (r.get("route_color") or color_default[0]).upper(),
+                (r.get("route_text_color") or color_default[1]).upper())
+        routes[r["route_id"]] = base + ((op,) if op else ())
     lines, line_idx = [], {}
     for rid, info in sorted(routes.items(), key=lambda kv: kv[1][0]):
         line_idx[rid] = len(lines)

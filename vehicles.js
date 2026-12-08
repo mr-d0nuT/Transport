@@ -368,20 +368,26 @@
         vivos.set(v.id, { marker, de: [v.lat, v.lon], a: [v.lat, v.lon], t0: ahora - DESLIZA, llegado: true, visto: Date.now(), datos: v });
     }
 
+    function hayCapaTrenActiva() {
+        return !window.Capas || window.Capas.on('renfe') || window.Capas.on('fgc');
+    }
+
     function arrancaDesliza() {
         if (!encendido || cuadro || document.hidden || !vivos.size) return;
-        if (window.Capas && !window.Capas.on('tren')) return;
+        if (!hayCapaTrenActiva()) return;
         cuadro = requestAnimationFrame(desliza);
     }
 
     function desliza() {
         cuadro = null;
-        if (!encendido || document.hidden) return;
-        if (window.Capas && !window.Capas.on('tren')) return;
+        if (!encendido || document.hidden || !hayCapaTrenActiva()) return;
         const ahora = performance.now();
         let moviendo = false;
         vivos.forEach(v => {
             if (v.llegado) return;
+            const modo = MODO_RED[v.datos.red] || 'renfe';
+            if (window.Capas && (!window.Capas.on(modo)
+                || (window.Capas.lineaOn && !window.Capas.lineaOn(modo, v.datos.linea)))) return;
             const k = Math.min(1, (ahora - v.t0) / DESLIZA);
             // Suavizado en la salida: arranca a su ritmo y se posa, que es como
             // se mueve un tren y no como se mueve una animación lineal.
@@ -429,6 +435,9 @@
         if (sel) {
             String(sel.lines || '').split(/[^A-Za-z0-9]+/).filter(Boolean).forEach(x => suyas.add(x.toUpperCase()));
             ((sel.dirs) || []).forEach(d => d && d[0] && suyas.add(String(d[0]).toUpperCase()));
+            if (typeof window._departures !== 'undefined' && Array.isArray(window._departures)) {
+                window._departures.forEach(d => d && d.line && suyas.add(String(d.line).toUpperCase()));
+            }
         }
         vivos.forEach(v => {
             const el = v.marker.getElement();
@@ -441,14 +450,16 @@
     async function tira() {
         const m = elMapa();
         if (pidiendo || !m || document.hidden) return;
-        if (m.getZoom() < ZOOM_MIN) { capa.clearLayers(); vivos.clear(); return; }
+        if (m.getZoom() < ZOOM_MIN || !hayCapaTrenActiva()) { capa.clearLayers(); vivos.clear(); return; }
         pidiendo = true;
         try {
             const b = m.getBounds().pad(0.35);
             const bbox = [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()].map(n => n.toFixed(4));
+            const pedirFgc = !window.Capas || window.Capas.on('fgc');
+            const pedirRenfe = !window.Capas || window.Capas.on('renfe');
             const [fgc, renfe] = await Promise.all([
-                deFgc().catch(e => { console.warn('[en marcha] FGC', e.message); return []; }),
-                deRenfe(bbox).catch(e => { console.warn('[en marcha] Renfe', e.message); return []; })
+                pedirFgc ? deFgc().catch(e => { console.warn('[en marcha] FGC', e.message); return []; }) : Promise.resolve([]),
+                pedirRenfe ? deRenfe(bbox).catch(e => { console.warn('[en marcha] Renfe', e.message); return []; }) : Promise.resolve([])
             ]);
             const dentro = b;
             [...fgc, ...renfe]
@@ -498,7 +509,7 @@
                 arrancaDesliza();
             }
         });
-        window.addEventListener('capaschange', () => { aplicaCapas(); arrancaDesliza(); });
+        window.addEventListener('capaschange', () => { aplicaCapas(); arrancaDesliza(); tira(); });
     }
 
     // Las siluetas las usa también estimados.js, que pinta los buses y metros

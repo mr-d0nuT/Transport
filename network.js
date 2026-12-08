@@ -155,7 +155,7 @@
     function dibuja(puntos, color, carril, nombre, red) {
         // El bus, más fino y más suave: son muchísimas líneas y por debajo de
         // ellas tiene que seguir leyéndose el tren.
-        const flojo = red === 'bus';
+        const flojo = red === 'bus' || red === 'amb';
         const grosor = (elMapa().getZoom() >= 13 ? GROSOR.base : GROSOR.lejos) * (flojo ? .62 : 1);
         // Un filo oscuro debajo para que el color se despegue del fondo.
         const filo = L.polyline(puntos, {
@@ -314,7 +314,7 @@
         capa.eachLayer(l => {
             if (!l.setStyle) return;
             const esFilo = l.options.color === '#000';
-            let g = grosor * (l._modo === 'bus' ? .62 : 1);
+            let g = grosor * (l._modo === 'bus' || l._modo === 'amb' ? .62 : 1);
             if (destacadas.size && destacadas.has(l._nombre)) g += 2.6;
             l.setStyle({ weight: esFilo ? g + 2 : g, offset: desvio(l._carril || 0) });
         });

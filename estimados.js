@@ -697,6 +697,8 @@
                 coloca(v);
             });
             barre(vistos);
+            destaca();
+            aplicaCapas();
         } finally {
             pidiendo = false;
         }
@@ -706,6 +708,25 @@
         if (!capa) return;
         vivos.forEach(x => capa.removeLayer(x.marker));
         vivos.clear();
+    }
+
+    // Si hay una parada abierta, destacan los buses o metros de SUS líneas y
+    // el resto se atenúa con .veh-off, igual que hace vehicles.js con el tren.
+    function destaca() {
+        const sel = (typeof currentStop !== 'undefined' && currentStop) ? currentStop : null;
+        const suyas = new Set();
+        if (sel) {
+            String(sel.lines || '').split(/[^A-Za-z0-9]+/).filter(Boolean).forEach(x => suyas.add(x.toUpperCase()));
+            ((sel.dirs) || []).forEach(d => d && d[0] && suyas.add(String(d[0]).toUpperCase()));
+            if (typeof window._departures !== 'undefined' && Array.isArray(window._departures)) {
+                window._departures.forEach(d => d && d.line && suyas.add(String(d.line).toUpperCase()));
+            }
+        }
+        vivos.forEach(x => {
+            const el = x.marker.getElement && x.marker.getElement();
+            if (!el) return;
+            el.classList.toggle('veh-off', suyas.size > 0 && !suyas.has(String(x.datos.linea).toUpperCase()));
+        });
     }
 
     function aplicaCapas() {
@@ -751,7 +772,7 @@
         limpia();
     }
 
-    window.Estimados = { refresca, apaga, aplicaCapas, get cuantos() { return vivos.size; } };
+    window.Estimados = { refresca, apaga, aplicaCapas, destaca, get cuantos() { return vivos.size; } };
 
     const espera = setInterval(() => {
         if (elMapa() && window.L) { clearInterval(espera); enciende(); }

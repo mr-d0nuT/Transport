@@ -650,9 +650,16 @@
         .empty-state .big { font-size: 2rem; margin-bottom: 8px; opacity: .75; }
 
         /* ---------- EXTRAS ---------- */
-        .stop-actions { display: flex; gap: 2px; }
+        .stop-actions { display: flex; align-items: center; gap: 2px; }
         .share-btn { background: none; border: none; font-size: 1.25rem; cursor: pointer; padding: 4px; color: var(--text-soft); line-height: 1; transition: transform .15s; }
         .share-btn:active { transform: scale(1.2); }
+        .close-stop-btn {
+            background: none; border: none; font-size: 1.12rem; font-weight: 700;
+            cursor: pointer; padding: 4px 6px; color: var(--text-faint);
+            line-height: 1; border-radius: 8px; transition: color .15s, background .15s, transform .15s;
+        }
+        .close-stop-btn:hover { color: var(--text); background: var(--bg-deep); }
+        .close-stop-btn:active { transform: scale(.9); }
         .stop-acceso { margin-top: 6px; font-size: .78rem; font-weight: 700; color: var(--blue); }
         /* lo que TMB dice que hoy no funciona en esta parada */
         .mis-avisos {
@@ -744,8 +751,9 @@
         }
         .dest-suggestions {
             position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 1500;
+            max-height: min(340px, calc(100vh - 150px)); overflow-y: auto;
             background: var(--card); border: 1px solid var(--border); border-radius: 12px;
-            box-shadow: var(--shadow-lg); overflow: hidden; display: none;
+            box-shadow: var(--shadow-lg); display: none;
         }
         .dest-suggestion { padding: 12px 14px; cursor: pointer; border-bottom: 1px solid var(--border); }
         .dest-suggestion:last-child { border-bottom: none; }
@@ -1197,7 +1205,7 @@
    escribe bottom_sheet.js con los píxeles de hoja a la vista, así que los
    botones flotantes y los controles de Leaflet se apartan solos según sube.
    ========================================================================== */
-:root { --sheet-visible: 120px; --sheet-scrim: 0; --saib: env(safe-area-inset-bottom, 0px); }
+:root { --sheet-visible: 0px; --sheet-scrim: 0; --saib: env(safe-area-inset-bottom, 0px); }
 
 .bottom-sheet {
     height: 92vh;
@@ -1247,6 +1255,7 @@
     transform: none !important;
     border-radius: 20px 0 0 20px;
     padding-top: 10px;
+    padding-bottom: 14px;
     touch-action: auto;
     box-shadow: -10px 0 36px rgba(0, 0, 0, .34);
     animation: hojaLado .26s cubic-bezier(.2, .8, .3, 1) both;
@@ -1261,6 +1270,10 @@
    un momento. */
 .search-bar { transition: opacity .18s ease; }
 body:not(.buscando) .sheet-content > .search-bar { display: none !important; }
+/* Las favoritas viven junto al buscador: solo asoman al pulsar la lupa, para
+   que el mapa en reposo quede limpio de verdad aunque tengas paradas guardadas */
+body:not(.buscando) #favSection { display: none !important; }
+body.buscando #favSection { margin-top: 8px; }
 body.buscando .map-fab.lupa { display: none; }
 .map-fab.lupa { transition: transform .15s, background .15s, opacity .15s; }
 
@@ -1271,6 +1284,13 @@ body.buscando .map-fab.lupa { display: none; }
 }
 .bottom-sheet.vacia .sheet-content > * { display: none !important; }
 body.buscando .bottom-sheet.vacia .sheet-content > .search-bar { display: flex !important; pointer-events: auto; }
+.bottom-sheet.vacia .sheet-content,
+body.buscando .bottom-sheet:not(:has(.stop-section.on)):not(:has(#journeySection[style*="block"])) .sheet-content {
+    overflow: visible;
+}
+.bottom-sheet:not(:has(.stop-section.on)):not(:has(#journeySection[style*="block"])) footer {
+    display: none;
+}
 /* Con el panel plegado y sin buscar, los botones del mapa vuelven al borde:
    no hay panel del que apartarse. */
 /* Ojo: la regla base de .map-fab lleva !important (viene del arreglo de
@@ -1281,14 +1301,16 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .map-f
     right: calc(clamp(230px, 62%, 420px) + 12px) !important;
 }
 .bottom-sheet[data-lado="dreta"] .sheet-content { touch-action: pan-y; }
-/* Los botones del mapa se apartan del panel */
+/* Los botones y créditos del mapa se apartan solo cuando el panel es visible */
+body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leaflet-control-container .leaflet-right {
+    right: calc(clamp(230px, 62%, 420px) + 4px);
+}
 /* En pantalla grande el panel mide 420 px y se separa 20 del borde */
 @media (min-width: 700px) {
     body.buscando .map-fab,
     body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .map-fab { right: 452px !important; }
     body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leaflet-control-container .leaflet-right { right: 444px; }
 }
-body:has(.bottom-sheet[data-lado="dreta"]) .leaflet-control-container .leaflet-right { right: calc(clamp(230px, 62%, 420px) + 4px); }
 
 /* Los mandos del mapa se quedan siempre dentro del trozo que se ve */
 .leaflet-control-container .leaflet-bottom { bottom: calc(var(--sheet-visible) + 8px); transition: bottom .42s cubic-bezier(.22,1,.26,1); }

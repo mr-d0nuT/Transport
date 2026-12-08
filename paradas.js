@@ -115,10 +115,10 @@
         return bocasPedidas;
     }
 
-    // Las líneas de una parada, con su color oficial. Como mucho tres: con
-    // más, el punto deja de leerse.
+    // Las líneas de una parada, con su color oficial. Hasta cuatro para que
+    // intercambiadores como La Sagrera (L1·L5·L9N·L10N) no pierdan la cuarta.
     function lineasDe(s) {
-        const pinta = (ls, tabla, porDefecto) => ls.slice(0, 3)
+        const pinta = (ls, tabla, porDefecto) => ls.slice(0, 4)
             .map(l => (tabla && tabla[l]) || porDefecto);
         if (s.type === 'metro') {
             const ls = String(s.lines || '').split(/[^A-Za-z0-9]+/).filter(Boolean);
@@ -127,7 +127,7 @@
         if (s.type === 'train') {
             const ls = [...new Set((s.dirs || []).map(d => d[0]))];
             const tabla = typeof RENFE_COLORS !== 'undefined' ? RENFE_COLORS : {};
-            return { ls, cols: ls.slice(0, 3).map(l => '#' + (tabla[l] || 'EC0000')) };
+            return { ls, cols: ls.slice(0, 4).map(l => '#' + (tabla[l] || 'EC0000')) };
         }
         if (s.type === 'fgc') {
             const ls = LIN_FGC[s.code] || [];
@@ -440,7 +440,7 @@
         cargaTram();
         if (z >= DESDE.fgc) cargaFgc();
         if (z >= ZOOM_BOCA) await cargaBocas();
-        if (z >= DESDE.cbus && activo('bus')) quiereCat = true;
+        if (z >= DESDE.cbus && activo('altres')) quiereCat = true;
 
         const lista = await listado();
         const quiero = new Map();
