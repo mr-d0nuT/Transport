@@ -67,16 +67,16 @@ assert.strictEqual(a.capas.vista, 'paradas', 'valor inválido no cambia nada');
 a.capas.setVista('ambos');
 assert.strictEqual(a.datos.somhi_vista_mapa_v1, 'ambos');
 
-// 4) UI accesible: radiogrupo de tres, roving tabindex y flechas.
+// 4) UI accesible: v193 UN interruptor deslizante (slider), no tres botones.
 const capas = rd('capas.js'), css = rd('styles.css'), app = rd('app.js');
-assert.ok(capas.includes("role', 'radiogroup'") && capas.includes("role', 'radio'"), 'radiogrupo');
-assert.ok(capas.includes('aria-checked') && capas.includes('tabIndex = activa ? 0 : -1'), 'roving tabindex');
+assert.ok(capas.includes("role', 'slider'") && capas.includes('vista-switch'), 'interruptor único');
+assert.ok(!capas.includes('vista-btn'), 'sin tres iconos separados');
 assert.ok(capas.includes("'ArrowDown'") && capas.includes("'ArrowUp'")
     && capas.includes("'Home'") && capas.includes("'End'"), 'teclado completo');
 ['Ver solo transportes', 'Ver solo paradas', 'Ver transportes y paradas'].forEach(s =>
     assert.ok(capas.includes(s) && app.includes(s), 'etiqueta traducida: ' + s));
 assert.ok(app.includes('Veure només transports') && app.includes('Show stops only'), 'ca/en');
-assert.ok(css.includes('.vista-ctl') && css.includes('.vista-btn.on')
+assert.ok(css.includes('.vista-switch') && css.includes('.vista-thumb')
     && css.includes('max-height: 620px') && css.includes('prefers-reduced-motion'),
     'CSS contenido en móvil y con movimiento reducido');
 assert.ok(css.includes('body[data-vista-mapa="paradas"] #envivo-estado'), 'contador oculto sin transportes');
@@ -90,8 +90,8 @@ assert.ok(capas.includes('verParadas() && (modo'), 'pines de app.js obedecen');
 
 // 6) Versión coherente y CI.
 const html = rd('index.html');
-assert.ok(html.includes('>v191<') && html.includes('capas.js?v=191') && html.includes('styles.css?v=191'), 'v191 assets');
-assert.ok(rd('sw.js').includes('transport-bcn-v191') && rd('intro.js').includes('somhi_intro_v191'), 'v191 SW/intro');
+assert.ok(html.includes('>v193<') && html.includes('capas.js?v=193') && html.includes('styles.css?v=193'), 'v193 assets');
+assert.ok(rd('sw.js').includes('transport-bcn-v193') && rd('intro.js').includes('somhi_intro_v193'), 'v193 SW/intro');
 assert.ok(rd('.github/workflows/ci.yml').includes('test_v191.js'), 'CI ejecuta v191');
 
 console.log('✓ v191: tres posiciones persistentes y accesibles, capas intactas');

@@ -106,7 +106,23 @@
         return cands[0];
     }
 
+    // Posición u (en paradas, fracción = fracción de TIEMPO del tramo)
+    // retrocediendo `faltan` minutos desde la parada sonda k. v192:
+    // - faltan negativo (la API dice que ya pasó la sonda, seg<0): se
+    //   avanza más allá de k por los tramos siguientes; antes se quedaba
+    //   pegado a la sonda como «parado» hasta el siguiente refresco.
+    // - si aún no ha salido del origen (faltan > tiempo origen->sonda)
+    //   devuelve -1: no se pinta un vehículo que no ha salido.
     function avance(r, k, faltan) {
+        if (faltan < 0) {
+            let sobra = -faltan, j = k;
+            while (j < r.stops.length - 1) {
+                const tramo = Math.max(0.4, r.times[j] || 1);
+                if (sobra <= tramo) return j + sobra / tramo;
+                sobra -= tramo; j++;
+            }
+            return r.stops.length - 1;
+        }
         let j = k;
         while (j > 0) {
             const tramo = Math.max(0.4, r.times[j - 1] || 1);
@@ -114,16 +130,27 @@
             faltan -= tramo;
             j--;
         }
-        return 0;
+        return faltan > 0.01 ? -1 : 0;
     }
 
+    // v192: avanzar u con el reloj a ritmo de horario, cruzando paradas.
+    // La parada en estación ya vive dentro del tiempo del tramo
+    // (fraccionArco deja el arco a 0 al principio), así que u puede
+    // cruzar el entero: el icono llega, espera y sale sin saltos. Antes
+    // se frenaba 25 s antes de la siguiente parada y nunca llegaba: la
+    // ficha decía «parado» con el icono aún antes de la parada.
     function conElReloj(r, u0, ms) {
-        if (!(ms > 0)) return u0;
-        const j = Math.floor(u0);
-        if (j >= r.stops.length - 1) return u0;
-        const tramo = Math.max(0.4, r.times[j] || 1);
-        const tope = Math.max(u0, (j + 1) - Math.min(0.5, (25 / 60) / tramo));
-        return Math.min(tope, u0 + (ms / 60000) / tramo);
+        if (!(ms > 0) || u0 < 0) return u0;
+        let quedan = ms / 60000, u = u0;
+        while (quedan > 0 && u < r.stops.length - 1) {
+            const j = Math.min(r.stops.length - 2, Math.floor(u));
+            const tramo = Math.max(0.4, r.times[j] || 1);
+            const coste = (j + 1 - u) * tramo;
+            if (quedan < coste) return u + quedan / tramo;
+            quedan -= coste;
+            u = j + 1;
+        }
+        return Math.min(u, r.stops.length - 1);
     }
 
     // --- coherencia del estimado (v179) -------------------------------------
@@ -133,10 +160,13 @@
     // de ARCO (g) con ~18 s de parada al principio y perfil suave: velocidad
     // cero al salir y al llegar, máxima ~1,8x la media en mitad del tramo.
     // Monótona y continua en las paradas: ni saltos ni flotar.
-    function fraccionArco(f, tramoMin) {
+    function fraccionArco(f, tramoMin, modo) {
         f = Math.max(0, Math.min(1, f));
         const tramo = Math.max(0.4, tramoMin || 1);
-        const parada = Math.min(0.3, 0.3 / tramo);   // 18 s, tope 30% del tramo
+        // v192: parada según modo (metro ~24 s de puertas, bus ~15 s);
+        // sin modo, 18 s. Tope 30% del tramo para tramos muy cortos.
+        const paradaSeg = modo === 'metro' ? 24 : (modo ? 15 : 18);
+        const parada = Math.min(0.3, (paradaSeg / 60) / tramo);
         if (f <= parada) return 0;
         const x = (f - parada) / (1 - parada);
         return x * x * (3 - 2 * x);
@@ -427,7 +457,7 @@
         if (!a) return null;
         if (!b) return [a[1], a[2]];
         // fracción de arco con parada/aceleración/frenada, no fracción cruda
-        const g = fraccionArco(f, r.times[j]);
+        const g = fraccionArco(f, r.times[j], modo);
         const via = porLaVia(linea, modo, a, b, g);
         if (via) return via;
         const recto = [a[1] + (b[1] - a[1]) * g, a[2] + (b[2] - a[2]) * g];
@@ -591,10 +621,15 @@
                 .bindPopup(ficha(v), { className: 'veh-popup', closeButton: false, autoPan: true, keepInView: true, autoPanPaddingTopLeft: [58, 76], autoPanPaddingBottomRight: [58, 64], maxWidth: 308, offset: [0, -4] });
             enganchaTapa(mk);
             mk.addTo(capa);
+            // v192: también el recién aparecido desliza desde el primer
+            // instante hacia dónde estará en 29,5 s; antes se quedaba
+            // quieto una vuelta entera y luego arrancaba de golpe.
             vivos.set(v.clave, {
-                marker: mk, de: v.pos, a: v.pos, uDe: v.u, uA: v.u, uActual: v.u, r, red: v.red,
-                t0: 0, llegado: true, datos: v, u: v.u, uSello: Date.now()
+                marker: mk, de: v.pos, a: v.pos, uDe: v.u,
+                uA: conElReloj(r, v.u, DESLIZA), uActual: v.u, r, red: v.red,
+                t0: Date.now(), llegado: false, datos: v, u: v.u, uSello: Date.now()
             });
+            arrancaDesliza();
             return;
         }
         const antes = ya.marker.getLatLng();
@@ -625,7 +660,11 @@
         ya.de = [antes.lat, antes.lng];
         ya.a = v.pos;
         ya.uDe = uAntes;
-        ya.uA = Math.max(uAntes, v.u);
+        // v192: el destino del deslizamiento es dónde estará al acabar
+        // la ventana (29,5 s), no dónde está ahora. Antes el icono
+        // perseguía siempre la posición de hace ~30 s: retraso perpetuo
+        // y ficha (cuenta atrás en vivo) por delante del icono.
+        ya.uA = Math.max(uAntes, conElReloj(r, v.u, DESLIZA));
         ya.t0 = Date.now();
         ya.llegado = false;
         arrancaDesliza();
@@ -800,7 +839,7 @@
             const cod = String(sondas[i].id);
             (parada.linies_trajectes || []).forEach(l => {
                 const sentit = String(l.id_sentit || l.desti_trajecte || '');
-                (l.propers_busos || []).slice(0, 2).forEach(bus => {
+                (l.propers_busos || []).slice(0, 3).forEach(bus => {
                     if (!bus.temps_arribada) return;
                     const seg = (bus.temps_arribada - ahora) / 1000;
                     if (seg < -60 || seg > 1800) return;
@@ -887,8 +926,9 @@
             if (!r) continue;
             const k = r.stops.indexOf(v.cod);
             const u = avance(r, k, v.seg / 60);
+            if (u < 0) continue;   // v192: aún no ha salido del origen
             const salida0 = (v.at / 60000) - ((r.acum && r.acum[k]) || 0);
-            candidatos.push({ v, r, tabla, u, salida0 });
+            candidatos.push({ v, r, tabla, u, salida0, k });
         }
 
         candidatos.sort((a, b) => a.v.seg - b.v.seg);
@@ -966,14 +1006,19 @@
             const unicos = resuelveIdentidades(crudos);
             const vistos = new Set();
 
-            unicos.forEach(({ v, r, tabla, u: uCrudo }) => {
+            unicos.forEach(({ v, r, tabla, u: uCrudo, k }) => {
                 let u = uCrudo;
                 const ya = vivos.get(v.clave);
                 const mismaRuta = ya && ya.r === r && ya.u != null;
                 if (mismaRuta) {
                     const uReloj = conElReloj(r, ya.u, Date.now() - (ya.uSello || Date.now()));
                     u = limitaCorreccion(u, uReloj);
-                    if (u < uReloj) u = uReloj;   // nunca hacia atrás
+                    // v192: si la estimación nueva va por detrás (retraso
+                    // creciente), el icono se queda quieto esperando a que
+                    // la estimación le alcance: ni marcha atrás ni seguir
+                    // avanzando de mentira por delante de la ficha.
+                    const uVista = ya.uActual != null ? ya.uActual : uReloj;
+                    if (u < uVista) u = uVista;
                 }
                 v.u = u;
 
@@ -983,30 +1028,36 @@
                 v.faltan = v.seg / 60;
 
                 const j = Math.max(0, Math.min(r.stops.length - 2, Math.floor(u)));
-                const resto = 1 - Math.max(0, Math.min(1, u - j));
                 v.siguiente = (tabla.par.get(r.stops[j + 1]) || ['?'])[0];
-                v.faltanSig = resto * Math.max(0.4, r.times[j] || 1);
                 v.origen = (tabla.par.get(r.stops[0]) || [''])[0];
-                // Tramo en curso para la ficha: salió de la parada anterior
-                // hace (u-j) del tiempo del tramo; llega a la siguiente en
-                // faltanSig. Instantes absolutos: la cuenta atrás viva de
-                // fichas.js los descuenta segundo a segundo.
+                // v192: instantes de la ficha anclados a la hora de la
+                // API en la sonda (v.at), no a la u corregida/limitada:
+                // llegada a la siguiente = at menos el horario entre
+                // ella y la sonda; salida de la anterior, un tramo antes.
+                // Cuenta atrás, icono y tiempos a/desde paradas cuentan
+                // la misma historia.
                 const ahoraMs = Date.now();
+                const tramoJ = Math.max(0.4, r.times[j] || 1);
+                v.llegaEn = Number.isFinite(v.at)
+                    ? v.at - minutosEntre(r, j + 1, k) * 60000
+                    : ahoraMs + (1 - Math.max(0, Math.min(1, u - j))) * tramoJ * 60000;
+                v.faltanSig = Math.max(0, (v.llegaEn - ahoraMs) / 60000);
                 v.anterior = (tabla.par.get(r.stops[j]) || [''])[0];
-                v.salioEn = ahoraMs - Math.max(0, u - j) * Math.max(0.4, r.times[j] || 1) * 60000;
-                v.llegaEn = ahoraMs + v.faltanSig * 60000;
+                v.salioEn = v.llegaEn - tramoJ * 60000;
                 const proximas = [];
-                let acum = v.faltanSig;
-                for (let k = j + 1; k < r.stops.length && proximas.length < 4; k++) {
-                    const par = tabla.par.get(r.stops[k]);
-                    if (par) proximas.push({ nom: par[0], min: acum, en: ahoraMs + acum * 60000 });
-                    acum += Math.max(0.4, r.times[k] || 1);
+                let acumMin = v.faltanSig;
+                for (let m = j + 1; m < r.stops.length && proximas.length < 4; m++) {
+                    const par = tabla.par.get(r.stops[m]);
+                    if (par) proximas.push({ nom: par[0], min: acumMin, en: ahoraMs + acumMin * 60000 });
+                    acumMin += Math.max(0.4, r.times[m] || 1);
                 }
                 v.proximas = proximas;
-                // v188: aturat solo al llegar (progreso cumplido), no
-                // 20 s antes con la posición pegada a la parada a la fuerza.
-                v.parado = v.faltanSig * 60 <= 3;
+                // v188: aturat solo al llegar. v192: y u queda exactamente
+                // en la parada, para que icono, deslizamiento y ficha
+                // digan lo mismo (antes u<parada con pos pegada a ella).
+                v.parado = v.faltanSig * 60 <= 3 && u >= j + 0.85;
                 if (v.parado) {
+                    v.u = j + 1;
                     const par = tabla.par.get(r.stops[Math.min(r.stops.length - 1, j + 1)]);
                     v.enParada = (par || [v.siguiente])[0];
                     if (par) v.pos = pegaAlTrazado([par[1], par[2]], v.linea, v.modo);

@@ -3180,47 +3180,57 @@ button, input, select, .chip, .dest-suggestion, .bus-card-content {
     :focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
 }
 
-/* ===== v191: botón de tres posiciones (transportes/paradas/todo) =====
-   Integrado en el raíl izquierdo, bajo los operadores: no tapa mapa,
-   contador ni panel. Icono + microetiqueta, misma tesela cuidada. */
-.vista-ctl {
-    display: flex; flex-direction: column; gap: 3px;
-    margin-top: 5px; padding-top: 5px;
-    border-top: 1px solid var(--border);
-}
-.vista-btn {
-    width: 36px; height: 40px; padding: 3px 1px 2px;
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
-    border: 1px solid var(--border); border-radius: 10px; cursor: pointer;
+/* ===== v193: UN interruptor deslizante de 3 posiciones =====
+   Josep: triestado es un solo interruptor, no tres iconos separados.
+   Carril vertical en el raíl izquierdo (transportes / todo / paradas)
+   con un pulgar que se desliza al detente y microetiqueta debajo. */
+.vista-switch {
+    --pos: 1;
+    width: 36px; margin-top: 5px; padding: 6px 3px 4px;
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+    border: 1px solid var(--border); border-radius: 14px; cursor: pointer;
     background: linear-gradient(165deg, #fff, color-mix(in srgb, var(--card) 88%, #dfe5ec));
     color: var(--text-soft); font: 800 .48rem/1 system-ui, sans-serif; letter-spacing: -.02em;
     box-shadow: inset 0 1px 0 rgba(255,255,255,.9), inset 0 -2px 0 rgba(10,18,40,.08), 0 1px 3px rgba(10,18,40,.14);
-    transition: transform .14s ease, background .14s ease, color .14s ease, box-shadow .14s ease;
-    -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent; touch-action: none;
 }
-.vista-btn svg { width: 19px; height: 19px; flex: none; filter: grayscale(.55) opacity(.68); transition: filter .14s ease, transform .14s ease; }
-.vista-btn span { max-width: 34px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.vista-btn:hover { transform: translateY(-1px); color: var(--text); }
-.vista-btn:hover svg { filter: saturate(1.25) drop-shadow(0 1px 2px rgba(10,18,40,.28)); transform: scale(1.06); }
-.vista-btn:active { transform: scale(.94); box-shadow: inset 0 3px 7px rgba(10,18,40,.22); }
-.vista-btn.on {
-    color: #fff; border-color: color-mix(in srgb, var(--primary) 72%, #fff);
+.vista-rail {
+    position: relative; width: 26px; height: 84px; border-radius: 13px;
+    display: flex; flex-direction: column;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--card) 70%, #c9d2de), color-mix(in srgb, var(--card) 88%, #dfe5ec));
+    box-shadow: inset 0 2px 6px rgba(10,18,40,.28), inset 0 -1px 0 rgba(255,255,255,.8);
+}
+.vista-marca {
+    flex: 1; display: flex; align-items: center; justify-content: center;
+    color: var(--text-soft); opacity: .55;
+}
+.vista-marca svg { width: 15px; height: 15px; }
+.vista-thumb {
+    position: absolute; left: 1px; top: 1px; width: 24px; height: 26px;
+    border-radius: 12px; display: flex; align-items: center; justify-content: center;
+    color: #fff;
     background: linear-gradient(165deg, color-mix(in srgb, var(--primary) 82%, #fff), var(--primary) 58%, var(--primary-dark, var(--primary)));
     box-shadow: inset 0 1px 0 rgba(255,255,255,.55), inset 0 -3px 0 rgba(0,0,0,.18), 0 3px 10px color-mix(in srgb, var(--primary) 42%, transparent);
+    transform: translateY(calc(var(--pos) * 28px));
+    transition: transform .22s cubic-bezier(.34,1.4,.5,1);
 }
-.vista-btn.on svg { filter: drop-shadow(0 1px 2px rgba(0,0,0,.3)); }
-.vista-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 48%, transparent); }
+.vista-thumb svg { width: 17px; height: 17px; filter: drop-shadow(0 1px 2px rgba(0,0,0,.3)); }
+.vista-switch-txt { max-width: 34px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vista-switch:hover .vista-thumb { filter: saturate(1.15); }
+.vista-switch:active .vista-thumb { box-shadow: inset 0 3px 7px rgba(10,18,40,.3); }
+.vista-switch:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 48%, transparent); }
 body[data-vista-mapa="paradas"] #envivo-estado { display: none !important; }
 @media (max-height: 620px) {
-    .vista-btn { width: 33px; height: 34px; }
-    .vista-btn svg { width: 16px; height: 16px; }
-    .vista-btn span { font-size: .44rem; }
+    .vista-switch { width: 33px; }
+    .vista-rail { height: 72px; width: 24px; }
+    .vista-thumb { width: 22px; height: 22px; transform: translateY(calc(var(--pos) * 24px)); }
+    .vista-marca svg { width: 13px; height: 13px; }
+    .vista-switch-txt { font-size: .44rem; }
 }
 @media (prefers-reduced-motion: reduce) {
-    .vista-btn, .vista-btn svg { transition: none; }
-    .vista-btn:hover { transform: none; }
+    .vista-thumb { transition: none; }
 }
 @media (forced-colors: active) {
-    .vista-btn { border: 1px solid ButtonText; }
-    .vista-btn.on { background: Highlight; color: HighlightText; }
+    .vista-switch, .vista-rail { border: 1px solid ButtonText; }
+    .vista-thumb { background: Highlight; color: HighlightText; }
 }
