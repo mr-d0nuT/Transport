@@ -70,7 +70,7 @@
 
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
         ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    const T = s => (typeof window.t === 'function' ? window.t(s) : s);
+    const T = (s, v) => (typeof window.t === 'function' ? window.t(s, v) : (v ? s.replace(/\{(\w+)\}/g, (m,k)=>v[k]!=null?v[k]:m) : s));
     const locale = () => {
         const l = typeof document !== 'undefined' && document.documentElement
             ? document.documentElement.lang : 'ca';

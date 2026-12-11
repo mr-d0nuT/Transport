@@ -30,7 +30,7 @@ window.Linea = (function () {
     let pellizco = null;
 
     const lim = (v, a, b) => Math.max(a, Math.min(b, v));
-    const texto = (s) => (window.t ? window.t(s) : s);
+    const texto = (s, v) => (window.t ? window.t(s, v) : (v ? s.replace(/\{(\w+)\}/g, (m,k)=>v[k]!=null?v[k]:m) : s));
 
     // --- reparto en filas, midiendo de verdad -------------------------------
     function reparte(mins, anchos, ppm) {

@@ -36,6 +36,43 @@
         // Los módulos de fuera (paradas, vehículos, estimados) también escriben
         // en pantalla: sin esto se quedaban en castellano con la app en catalán.
         window.t = t;
+        // v160 (AR solo con icono, pantalla interior, buscador España, capas)
+        Object.assign(I18N.ca, {
+            'Siguiente: {t} · en {m} min': 'Següent: {t} · d\'aquí a {m} min',
+            'Sin resultados para «{q}»: prueba con la ciudad o una parada cercana.': 'Sense resultats per a «{q}»: prova amb la ciutat o una parada propera.',
+            'Lista': 'Llista', 'Salir': 'Sortir',
+            'Destino · {d}': 'Destí · {d}', 'baja en {x}': 'baixa a {x}',
+            'siguiente punto': 'següent punt', 'destino': 'destí',
+            'Paradas a tu alrededor': 'Parades al teu voltant',
+            'Cargando líneas… toca para reintentar': 'Carregant línies… toca per reintentar',
+            'Ver vehículo {l} hacia {x}': 'Veure vehicle {l} cap a {x}',
+            'hacia {x}': 'cap a {x}', 'hacia {x} · {m} min': 'cap a {x} · {m} min',
+            'Vista interior del trayecto': 'Vista interior del trajecte',
+            'Cerrar vista interior': 'Tanca la vista interior',
+            'Tu parada de bajada': 'La teva parada de baixada',
+            'Espera en {x} · sube al {l}': 'Espera a {x} · puja al {l}',
+            'Prepárate para bajar en {x}': 'Prepara\'t per baixar a {x}',
+            'Próxima parada: {x}': 'Pròxima parada: {x}',
+            'Quedan {n} paradas': 'Queden {n} parades'
+        });
+        Object.assign(I18N.en, {
+            'Siguiente: {t} · en {m} min': 'Next: {t} · in {m} min',
+            'Sin resultados para «{q}»: prueba con la ciudad o una parada cercana.': 'No results for “{q}”: try the city or a nearby stop.',
+            'Lista': 'List', 'Salir': 'Exit',
+            'Destino · {d}': 'Destination · {d}', 'baja en {x}': 'get off at {x}',
+            'siguiente punto': 'next point', 'destino': 'destination',
+            'Paradas a tu alrededor': 'Stops around you',
+            'Cargando líneas… toca para reintentar': 'Loading lines… tap to retry',
+            'Ver vehículo {l} hacia {x}': 'View vehicle {l} towards {x}',
+            'hacia {x}': 'towards {x}', 'hacia {x} · {m} min': 'towards {x} · {m} min',
+            'Vista interior del trayecto': 'On-board trip view',
+            'Cerrar vista interior': 'Close on-board view',
+            'Tu parada de bajada': 'Your stop',
+            'Espera en {x} · sube al {l}': 'Wait at {x} · board the {l}',
+            'Prepárate para bajar en {x}': 'Get ready to get off at {x}',
+            'Próxima parada: {x}': 'Next stop: {x}',
+            'Quedan {n} paradas': '{n} stops to go'
+        });
 
         function renderLangUI() {
             const btn = document.getElementById('langBtn');
@@ -95,6 +132,7 @@
             // El botón de día/noche se pinta solo (su texto cambia con el
             // tema, no con el HTML), así que hay que repasarlo al traducir.
             if (typeof pintaBotonTema === 'function') pintaBotonTema();
+            try { if (typeof pintaInterior === 'function') pintaInterior(); } catch {}
         }
 
         function setLang(code) {
@@ -1453,7 +1491,7 @@
                             line: l.nom_linia, color: busColor(l.nom_linia), dest: l.desti_trajecte,
                             mins: Math.max(0, Math.round((buses[0].temps_arribada - Date.now()) / 60000)),
                             arriveAt: buses[0].temps_arribada,
-                            next: buses[1] ? t('Siguiente: {t}', { t: fmtTime(buses[1].temps_arribada) }) : null,
+                            next: buses[1] ? t('Siguiente: {t} · en {m} min', { t: fmtTime(buses[1].temps_arribada), m: Math.max(0, Math.round((buses[1].temps_arribada - Date.now()) / 60000)) }) : null,
                             occ: null, idBus: buses[0].id_bus,
                             alert: (rampa && rampa !== 'SENSE_INCIDENCIA' && sinEscaleras()) ? t('rampa con incidencia') : undefined,
                             itinKey: `bus:${l.codi_linia}${l.id_sentit}`,
@@ -3651,6 +3689,7 @@
             catch (e) { body.innerHTML = `<div class="sheet-empty">😕 ${esc(e.message)}</div>`; return; }
             if (!liveLine) return;
 
+            liveLine.dirs = dirs;
             const base = dirs[0];
             const FILA = 34;
             const alto = base.paradas.length * FILA;
@@ -3672,9 +3711,11 @@
                     const idx = invertido ? (base.paradas.length - 1 - tr.seg) : tr.seg;
                     const pos = invertido ? (idx - tr.p) : (idx + tr.p);
                     const min = Math.max(0, Math.round(tr.eta));
-                    return `<div class="lv-train ${invertido ? 'rev' : ''}" style="top:${(pos + .5) * FILA}px; background:${liveLine.color}"
+                    return `<button type="button" class="lv-train ${invertido ? 'rev' : ''}" style="top:${(pos + .5) * FILA}px; background:${liveLine.color}"
+                        onclick="fichaTrenVivo(${di}, ${d.trenes.indexOf(tr)})"
+                        aria-label="${esc(t('Ver vehículo {l} hacia {x}', { l: liveLine.line, x: d.destino }))}"
                         title="${esc(t('hacia {x} · {m} min', { x: tr.hacia, m: min }))}">
-                        ${invertido ? '▲' : '▼'}<b>${min}'</b></div>`;
+                        ${invertido ? '▲' : '▼'}<b>${min}'</b></button>`;
                 }).join('');
             }).join('');
 
@@ -3683,12 +3724,30 @@
                     <span><i style="background:${liveLine.color}"></i> ▼ ${esc(dirs[0].destino)}</span>
                     ${dirs[1] ? `<span><i style="background:${liveLine.color}"></i> ▲ ${esc(dirs[1].destino)}</span>` : ''}
                 </div>
+                <div id="lvFicha"></div>
                 <div class="lv-wrap" style="height:${alto}px">
                     <div class="lv-rail" style="background:${liveLine.color}"></div>
                     ${estaciones}${trenes}
                 </div>`;
         }
 
+        // Ficha del vehículo desde su insignia: posición calculada desde las
+        // llegadas en vivo (TMB no publica GPS de metro), dicho tal cual.
+        function fichaTrenVivo(di, ti) {
+            const d = liveLine && liveLine.dirs && liveLine.dirs[di];
+            const tr = d && d.trenes[ti];
+            const caja = document.getElementById('lvFicha');
+            if (!tr || !caja) return;
+            const min = Math.max(0, Math.round(tr.eta));
+            caja.innerHTML = `<div class="lv-ficha" role="status">
+                <span class="sheet-badge" style="background:${liveLine.color}">${esc(liveLine.line)}</span>
+                <div><b>${esc(t('hacia {x}', { x: d.destino }))}</b>
+                <div class="lv-ficha-sub">${esc(t('Próxima parada'))}: <b>${esc(tr.hacia)}</b> · ${min <= 0 ? esc(t('ahora')) : esc(t('en {m} min', { m: min }))}</div>
+                <div class="lv-ficha-sub">≈ ${esc(t('Posición calculada'))} · ${esc(t('En vivo'))} ${esc(fmtTime(Date.now()))}</div></div>
+                <button type="button" class="sheet-close" onclick="document.getElementById('lvFicha').innerHTML=''" aria-label="${esc(t('Cerrar'))}">✕</button>
+            </div>`;
+            caja.scrollIntoView({ block: 'nearest' });
+        }
         function abrirEstacionViva(code) {
             const id = code.replace(/^m/, '');
             getMetroStations().then(est => {
@@ -4417,6 +4476,7 @@
                 const sitios = await buscaDirecciones(q);
                 if (document.getElementById('destInput').value.trim() !== q) return;
                 buscandoDir = '';
+                buscaHecha = q;
                 const paradas = (window._destSugs || []).filter(x => x.stop);
                 window._destSugs = [...paradas, ...sitios].slice(0, 7);
                 renderSuggestions();
@@ -4428,7 +4488,7 @@
         // buscador aparentemente muerto justo cuando escribes tu calle. Así que
         // se le da un margen corto y, si no llega, se pregunta a Nominatim: el
         // primero que conteste algo, manda.
-        const CAJA_CAT = s => s.lat > 40.5 && s.lat < 42.9 && s.lon > 0.15 && s.lon < 3.34;
+        const CAJA_CAT = s => s.lat > 27.4 && s.lat < 44.6 && s.lon > -18.6 && s.lon < 4.6; // España entera (incl. Balears, Canarias, Ceuta y Melilla), no solo Catalunya
         function conTope(url, ms) {
             const corta = new AbortController();
             const reloj = setTimeout(() => corta.abort(), ms);
@@ -4465,7 +4525,8 @@
                     visto.add(k); return true;
                 }).slice(0, 5);
             };
-            const photon = conTope(`https://photon.komoot.io/api?q=${encodeURIComponent(q)}&lat=41.39&lon=2.17&limit=8`, 9000)
+            const centro = (typeof map !== 'undefined' && map && map.getCenter) ? map.getCenter() : { lat: 41.39, lng: 2.17 };
+            const photon = conTope(`https://photon.komoot.io/api?q=${encodeURIComponent(q)}&lat=${centro.lat}&lon=${centro.lng}&limit=8`, 9000)
                 .then(d => limpia(dePhoton(d)));
             // A los 2,5 s se lanza el recambio en paralelo; si Photon contesta
             // antes, gana Photon, que conoce las puertas de los edificios.
@@ -4560,13 +4621,17 @@
             if ((window._destSugs || []).length) { e.preventDefault(); pickSuggestion(0); }
         }
         let buscandoDir = '';
+        let buscaHecha = ''; // última consulta ya contestada: sin resultados se dice, no se calla
         function renderSuggestions() {
             const box = document.getElementById('destSuggestions');
             const sugs = window._destSugs || [];
-            box.style.display = (sugs.length || buscandoDir) ? 'block' : 'none';
+            const qAct = (document.getElementById('destInput') || {}).value || '';
+            const sinResultados = !sugs.length && !buscandoDir && buscaHecha && buscaHecha === qAct.trim() && qAct.trim().length >= 3;
+            box.style.display = (sugs.length || buscandoDir || sinResultados) ? 'block' : 'none';
             // Mientras el geocoder piensa, decirlo: una lista vacía parece una
             // app rota, y hay días que tarda varios segundos.
             box.innerHTML = (buscandoDir ? `<div class="dest-sug-esperando">${esc(t('Buscando direcciones…'))}</div>` : '')
+                + (sinResultados ? `<div class="dest-sug-esperando">${esc(t('Sin resultados para «{q}»: prueba con la ciudad o una parada cercana.', { q: buscaHecha }))}</div>` : '')
                 + sugs.map((s, i) => `
                 <div class="dest-suggestion" onclick="pickSuggestion(${i})">
                     <div class="dest-sug-name">${s.stop ? esc(s.icono) : (s.parada ? '🚏' : '📍')} ${esc(s.name)}</div>
@@ -7741,6 +7806,7 @@ window.PENA_CLIMA = function(it) {
             });
 
             preparaParadasTrayecto(it, rt);
+            ensureCorresp().then(() => pintaInterior()).catch(() => {});
             pantallaDespierta(true);
             document.getElementById('journeySection').style.display = 'none';
             document.getElementById('tripPanel').style.display = 'block';
@@ -7831,6 +7897,7 @@ window.PENA_CLIMA = function(it) {
             document.getElementById('tripNext').innerHTML = nextStepHTML(proj);
             pintaEta();
             avisoParadas(proj);
+            pintaInterior();
         }
 
         // Cada parada de cada tramo, situada sobre el trazado: así se sabe
@@ -7844,7 +7911,7 @@ window.PENA_CLIMA = function(it) {
                 if (!stops || activeTrip !== ref) return;
                 stops.forEach((st, i) => {
                     if (st.lat == null) return;
-                    paradas.push({ li, nombre: st.name, along: projectOnRoute(rt, st.lat, st.lon).along, ultima: i === stops.length - 1 });
+                    paradas.push({ li, nombre: st.name, lat: st.lat, lon: st.lon, code: st.code || st.stopCode || null, along: projectOnRoute(rt, st.lat, st.lon).along, ultima: i === stops.length - 1 });
                 });
                 paradas.sort((a, b) => a.along - b.along);
                 ref.paradas = paradas;
@@ -8341,6 +8408,8 @@ window.PENA_CLIMA = function(it) {
                 map.off('dragstart', tripOnDrag);
             }
             activeTrip = null;
+            interiorOculta = false;
+            pintaInterior();
             pantallaDespierta(false);
             try { speechSynthesis.cancel(); } catch {}
             if (tripLayer) tripLayer.clearLayers();
@@ -8803,6 +8872,106 @@ window.PENA_CLIMA = function(it) {
             applyTripSwitch(a.from, a.list[i]);
         }
 
+        /* ================= 15B. PANTALLA INTERIOR (horizontal) =================
+           Como la pantalla de dentro del bus: pastilla de línea + destino
+           grande, línea horizontal con las próximas paradas y sus
+           correspondencias, y banda inferior de estado. SOLO en horizontal
+           y con trayecto guiado activo; en vertical vuelve el mapa. No
+           bloquea la rotación ni atrapa: ✕ la oculta hasta volver a vertical.
+           Todo sale del trayecto real (paradas del tramo, correspondencias
+           compiladas, estado del guiado): nada inventado. */
+        let interiorOculta = false, interiorCorrespPedida = false, metroEstCache = null, interiorFirma = '';
+        const interiorEnlacesCache = new Map();
+        const esHorizontal = () => window.innerWidth > window.innerHeight && window.innerWidth >= 560;
+        function cierraInterior() { const c = document.getElementById('pantallaInterior'); if (!c || c.style.display === 'none') return; interiorOculta = true; interiorFirma = ''; pintaInterior(); }
+        window.addEventListener('resize', () => { if (!esHorizontal()) interiorOculta = false; pintaInterior(); });
+        window.addEventListener('orientationchange', () => setTimeout(pintaInterior, 60));
+        document.addEventListener('keydown', e => { if (e.key === 'Escape') cierraInterior(); });
+
+        function pintaInterior() {
+            const caja = document.getElementById('pantallaInterior');
+            if (!caja) return;
+            const oculta = () => { caja.style.display = 'none'; caja.innerHTML = ''; interiorFirma = ''; };
+            if (!activeTrip || activeTrip.arrived || interiorOculta || !esHorizontal() || arState.open) { oculta(); return; }
+            const it = activeTrip.it, rt = activeTrip.rt;
+            const proj = activeTrip.lastProj || projectOnRoute(rt, rt.pts[0][0], rt.pts[0][1]);
+            const liActual = activeTrip.estado ? activeTrip.estado.legIdx : rt.segLeg[proj.seg];
+            let li = liActual, leg = it.legs[li];
+            if (!leg || !leg.transitLeg) { // andando hacia la parada: el próximo transporte manda
+                li = it.legs.findIndex((l, i) => i >= liActual && l.transitLeg);
+                leg = it.legs[li];
+            }
+            if (!leg) { oculta(); return; } // tramo final a pie: mapa normal
+            if (!correspData && !interiorCorrespPedida) {
+                interiorCorrespPedida = true;
+                ensureCorresp().then(() => pintaInterior()).catch(() => {});
+            }
+            if (leg.mode === 'SUBWAY' && !metroEstCache) {
+                getMetroStations().then(est => { metroEstCache = est; pintaInterior(); }).catch(() => {});
+            }
+            const color = leg.routeColor ? '#' + String(leg.routeColor).replace(/^#/, '') : '#0a84ff';
+            const destino = leg.headsign || leg.to.name;
+            const fase = activeTrip.estado ? activeTrip.estado.fase : null;
+            const aBordo = fase === 'bordo' || fase === 'bajada' || (it.legs[liActual] && it.legs[liActual].transitLeg && li === liActual && fase !== 'espera' && fase !== 'pie');
+            const deTramo = (activeTrip.paradas || []).filter(p => p.li === li).sort((a, b) => a.along - b.along);
+            const futuras = deTramo.filter(p => p.along > proj.along + 40);
+            const pasadas = deTramo.filter(p => p.along <= proj.along + 40);
+            const n = futuras.length;
+            // ventana: la actual/última pasada + próximas; la de bajada siempre visible
+            let ventana = [...pasadas.slice(-1), ...futuras.slice(0, 5)];
+            const bajada = deTramo[deTramo.length - 1];
+            let hueco = false;
+            if (bajada && !ventana.includes(bajada) && aBordo) { ventana.push(bajada); hueco = n > 5; }
+            if (!ventana.length) ventana = [{ nombre: leg.from.name, lat: leg.from.lat, lon: leg.from.lon, code: leg.from.stopCode || null },
+                                           { nombre: leg.to.name, lat: leg.to.lat, lon: leg.to.lon, code: leg.to.stopCode || null, ultima: true }];
+            const proxima = futuras[0] || null;
+            const enlacesDe = p => {
+                const claveE = (p.code || p.nombre) + '|' + leg.routeShortName + '|' + (correspData ? 1 : 0) + (metroEstCache ? 1 : 0);
+                if (interiorEnlacesCache.has(claveE)) return interiorEnlacesCache.get(claveE);
+                let ls = correspAt({ code: p.code, lat: p.lat, lon: p.lon }, leg.routeShortName);
+                if (!ls.length && leg.mode === 'SUBWAY' && metroEstCache)
+                    ls = metroLinksAt(p, leg.routeShortName, metroEstCache);
+                ls = ls.slice(0, 5); interiorEnlacesCache.set(claveE, ls); return ls;
+            };
+            const nodos = ventana.map((p, i) => {
+                const esProxima = proxima && p === proxima;
+                const esBajada = bajada ? p === bajada : p.ultima;
+                const esActual = !esProxima && pasadas.length && p === pasadas[pasadas.length - 1] && aBordo;
+                const badges = enlacesDe(p).map(([nom, col, kind]) =>
+                    `<span class="pi-badge${kind === 'B' ? ' bus' : ' quad'}" style="background:${String(col).startsWith('#') ? col : '#' + col}">${esc(nom)}</span>`).join('');
+                return `${hueco && i === ventana.length - 1 ? '<div class="pi-hueco">···</div>' : ''}
+                <div class="pi-stop${esProxima ? ' proxima' : ''}${esBajada ? ' bajada' : ''}${esActual ? ' actual' : ''}">
+                    <div class="pi-dot" style="border-color:${color}"></div>
+                    <div class="pi-name">${esc(p.nombre)}</div>
+                    ${esBajada && aBordo ? `<div class="pi-tag">${esc(t('Tu parada de bajada'))}</div>` : ''}
+                    ${badges ? `<div class="pi-badges">${badges}</div>` : ''}
+                </div>`;
+            }).join('');
+            let banda, claseBanda = '';
+            if (!aBordo) banda = t('Espera en {x} · sube al {l}', { x: leg.from.name, l: leg.routeShortName || leg.mode });
+            else if (n === 0 || fase === 'bajada') { banda = t('Bájate aquí: {x}', { x: leg.to.name }); claseBanda = ' alerta'; }
+            else if (n === 1) { banda = t('Prepárate para bajar en {x}', { x: leg.to.name }); claseBanda = ' alerta'; }
+            else banda = t('Próxima parada: {x}', { x: proxima ? proxima.nombre : leg.to.name })
+                + ' · ' + t('Quedan {n} paradas', { n });
+            const llegada = leg.endTime && leg.endTime > Date.now() - 60000
+                ? ` · ${esc(t('llega a las {t}', { t: fmtTime(leg.endTime) }))}` : '';
+            const firma = [li, fase, n, proxima && proxima.nombre, ventana.map(p => p.nombre).join('|'), banda, fmtTime(Date.now()), lang].join('§');
+            if (firma === interiorFirma && caja.style.display !== 'none') return;
+            interiorFirma = firma;
+            caja.innerHTML = `
+                <div class="pi-head">
+                    <span class="pi-line" style="background:${color}">${esc(leg.routeShortName || leg.mode)}</span>
+                    <div class="pi-dest">${esc(destino)}
+                        <div class="pi-sub">${esc(t('Baja en'))} <b>${esc(leg.to.name)}</b>${llegada}</div>
+                    </div>
+                    <span class="pi-clock">${esc(fmtTime(Date.now()))}</span>
+                    <button type="button" class="pi-close" onclick="cierraInterior()" aria-label="${esc(t('Cerrar vista interior'))}">✕</button>
+                </div>
+                <div class="pi-track" style="--pi-color:${color}"><div class="pi-rail"></div>${nodos}</div>
+                <div class="pi-band${claseBanda}" role="status">${esc(banda)}</div>`;
+            caja.style.display = 'flex';
+        }
+
         /* ===================== 16. MODO AR / CÁMARA ===================== */
         // t("Siempre la mejor experiencia disponible"): cámara + brújula (AR) → solo cámara → lista.
         const AR_HALF_FOV = 33; // grados visibles a cada lado del centro
@@ -8824,25 +8993,19 @@ window.PENA_CLIMA = function(it) {
             if (h.innerText !== msg) h.innerText = msg; // se llama por fotograma
         }
 
-        /* --- TILT-TO-AR --- */
-        if (window.DeviceOrientationEvent) {
-            window.addEventListener('deviceorientation', function(event) {
-                if (!event.beta) return;
-                // beta goes from -180 to 180. 90 is vertical, 0 is flat.
-                const tilt = event.beta; 
-                
-                if (tilt > 70 && tilt < 110 && !arState.open) {
-                    if (typeof openAR === 'function') openAR();
-                } else if (tilt < 40 && tilt > -40 && arState.open) {
-                    if (typeof closeAR === 'function') closeAR();
-                }
-            });
-        }
-
+        /* La AR SOLO se abre apretando su icono (orden de Josep): nada de
+           activarse al levantar/inclinar el móvil, y ningún permiso de
+           cámara u orientación se pide antes de ese toque. */
         async function openAR() {
             if (arState.open) return;
+            arState.gen = (arState.gen || 0) + 1;
+            const gen = arState.gen;
+            arState.previoFoco = document.activeElement;
             document.getElementById('arOverlay').style.display = 'block';
+            document.body.classList.add('ar-abierta');
             arState.open = true;
+            const btnCerrar = document.querySelector('.ar-close');
+            if (btnCerrar) btnCerrar.focus();
             const fb = document.getElementById('arFallback');
             fb.style.display = 'none'; fb.innerHTML = '';
             document.getElementById('arTier').innerText = '…';
@@ -8854,6 +9017,7 @@ window.PENA_CLIMA = function(it) {
             ensureArData(); // en paralelo: GPS + paradas cercanas
 
             const orientOk = canOrient ? await enableOrientation() : false;
+            if (!arState.open || gen !== arState.gen) return; // cerrado mientras pedía permiso
 
             let cameraOk = false;
             if (canCamera) {
@@ -8864,11 +9028,15 @@ window.PENA_CLIMA = function(it) {
                     await v.play().catch(() => {});
                     cameraOk = true;
                 } catch (e) { cameraOk = false; }
+                if (!arState.open || gen !== arState.gen) {
+                    if (arState.stream) { arState.stream.getTracks().forEach(tr => tr.stop()); arState.stream = null; }
+                    return;
+                }
             }
 
             if (cameraOk && orientOk) { arState.tier = 'compass'; document.getElementById('arTier').innerText = 'AR'; }
             else if (cameraOk) { arState.tier = 'camera'; document.getElementById('arTier').innerText = t('Cámara'); }
-            else { arState.tier = 'list'; document.getElementById('arTier').innerText = 'Lista'; }
+            else { arState.tier = 'list'; document.getElementById('arTier').innerText = t('Lista'); }
 
             if (arState.tier === 'compass') {
                 setArHint(t('Apunta el móvil a tu alrededor 📡'));
@@ -8931,6 +9099,7 @@ window.PENA_CLIMA = function(it) {
         function enableOrientation() {
             return new Promise(resolve => {
                 const attach = () => {
+                    if (!arState.open) { resolve(false); return; }
                     let done = false;
                     const handler = e => {
                         let h = null;
@@ -9140,7 +9309,7 @@ window.PENA_CLIMA = function(it) {
                     scene.appendChild(de); arState.destEl = de;
                 }
                 const rel = relAngle(bearingTo(up.lat, up.lon, journeyDest.lat, journeyDest.lon) - arState.heading);
-                de.querySelector('.ar-dest-dist').innerText = 'Destino · ' + fmtDist(getDistance(up.lat, up.lon, journeyDest.lat, journeyDest.lon));
+                de.querySelector('.ar-dest-dist').innerText = t('Destino · {d}', { d: fmtDist(getDistance(up.lat, up.lon, journeyDest.lat, journeyDest.lon)) });
                 if (Math.abs(rel) > AR_HALF_FOV + 6) de.style.display = 'none';
                 else { de.style.display = 'flex'; de.style.left = Math.max(7, Math.min(93, 50 + (rel / AR_HALF_FOV) * 50)) + '%'; de.style.top = '18%'; de.style.zIndex = '2500'; }
             } else if (de) de.style.display = 'none';
@@ -9162,7 +9331,7 @@ window.PENA_CLIMA = function(it) {
             const dist = getDistance(up.lat, up.lon, target[0], target[1]);
             g.style.display = 'block';
             document.getElementById('arGuideArrow').style.transform = `rotate(${rel}deg)`;
-            const txt = `${fmtDist(dist)} · ${leg && leg.transitLeg ? 'baja en ' + leg.to.name : (leg ? 'siguiente punto' : 'destino')}`;
+            const txt = `${fmtDist(dist)} · ${leg && leg.transitLeg ? t('baja en {x}', { x: leg.to.name }) : (leg ? t('siguiente punto') : t('destino'))}`;
             const tEl = document.getElementById('arGuideText');
             if (tEl.innerText !== txt) tEl.innerText = txt;
         }
@@ -9170,14 +9339,18 @@ window.PENA_CLIMA = function(it) {
         function arPanelFallback() {
             const fb = document.getElementById('arFallback');
             fb.innerHTML = arState.stops.length
-                ? '<h3>📍 Paradas a tu alrededor</h3>' + arState.stops.map(h =>
+                ? `<h3>📍 ${esc(t('Paradas a tu alrededor'))}</h3>` + arState.stops.map(h =>
                     `<div class="ar-fb-stop"><span style="font-size:20px; white-space:nowrap">${h.modes.map(m => MODE_ICON[m]).join(' ')}</span><div><b>${esc(h.name)}</b><br><small>${h.modes.map(m => MODE_NAME[m]).join(' · ')}</small></div><span class="d">${fmtDist(h.dist)}</span></div>`).join('')
                 : `<h3>${t('Buscando paradas cercanas…')}</h3>`;
             fb.style.display = 'flex';
         }
 
+        document.addEventListener('keydown', e => { if (e.key === 'Escape' && arState.open) closeAR(); });
         function closeAR() {
             arState.open = false;
+            arState.gen = (arState.gen || 0) + 1;
+            document.body.classList.remove('ar-abierta');
+            if (arState.previoFoco && arState.previoFoco.focus) arState.previoFoco.focus();
             if (arState.raf) { cancelAnimationFrame(arState.raf); arState.raf = null; }
             arState.headingRaw = null; arState.pos = null; arState.focusId = null; arState.hasAbsolute = false;
             if (arState.timer) { clearInterval(arState.timer); arState.timer = null; }

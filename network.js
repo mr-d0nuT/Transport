@@ -245,8 +245,14 @@
 
     // El metro sí se pide en vivo: TMB lo publica con su color y es la red que
     // más cambia de las cuatro (prolongaciones, estaciones nuevas).
-    async function pintaMetro() {
-        if (metroHecho) return 0;
+    let metroPidiendo = null;
+    function pintaMetro() {
+        if (metroHecho) return Promise.resolve(0);
+        if (metroPidiendo) return metroPidiendo;
+        metroPidiendo = pintaMetroUna().finally(() => { metroPidiendo = null; });
+        return metroPidiendo;
+    }
+    async function pintaMetroUna() {
         if (typeof TMB_AUTH === 'undefined') return 0;
         const r = await fetchConTimeout(`https://api.tmb.cat/v1/transit/linies/metro?${TMB_AUTH}`, 8000);
         if (!r.ok) throw new Error('TMB ' + r.status);
@@ -302,6 +308,7 @@
                 });
                 busHecho = true;
                 aplicaCapas();
+                window.dispatchEvent(new CustomEvent('redlista', { detail: 'bus' }));
                 aplicaZoom();
                 return n;
             })
@@ -388,7 +395,7 @@
 
     // cargaBus se expone para el desplegable de líneas: hasta que TMB no
     // contesta, su catálogo está vacío y el 47 no sale por ningún lado.
-    window.Red = { pinta, aplicaCapas, destaca, cargaBus: pintaBus, enganchaFondo,
+    window.Red = { pinta, aplicaCapas, destaca, cargaBus: pintaBus, cargaMetro: pintaMetro, enganchaFondo,
                    desvioPx: carril => desvio(carril || 0),
                    geometria, trazadoEntre,
                    get capa() { return capa; } };

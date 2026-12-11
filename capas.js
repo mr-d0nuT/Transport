@@ -107,6 +107,12 @@
     // El catálogo de líneas sale de lo que HAY pintado, no de una lista
     // escrita a mano: lo que se puede encender es exactamente lo que el mapa
     // sabe dibujar. Se le suman las que vayan apareciendo en vivo.
+    const CATALOGO = {
+        metro: [['L1','#CE3E33'],['L2','#92278F'],['L3','#6CBD45'],['L4','#F7B500'],['L5','#007BC3'],['L9N','#F39200'],['L9S','#F39200'],['L10N','#00AEEF'],['L10S','#00AEEF'],['L11','#8BC53F'],['FM','#8BC53F']],
+        renfe: [['R1','#8ED2F2'],['R2','#009B77'],['R2N','#009B77'],['R2S','#009B77'],['R3','#E30613'],['R4','#F7B500'],['R7','#8A6D3B'],['R8','#92278F'],['R11','#8ED2F2'],['R12','#6CBD45'],['R13','#F39200'],['R14','#007BC3'],['R15','#CE3E33'],['R16','#92278F'],['R17','#009B77']],
+        fgc: [['L6','#92278F'],['L7','#8A6D3B'],['L12','#6CBD45'],['S1','#007BC3'],['S2','#CE3E33'],['S3','#F7B500'],['S4','#F39200'],['S5','#009B77'],['S6','#8ED2F2'],['S7','#E30613'],['S8','#92278F'],['S9','#6CBD45'],['R5','#007BC3'],['R6','#CE3E33'],['R50','#007BC3'],['R60','#CE3E33']],
+        tram: [['T1','#008E78'],['T2','#008E78'],['T3','#008E78'],['T4','#008E78'],['T5','#008E78'],['T6','#008E78']]
+    };
     function lineasDe(modo) {
         const vistas = new Map();
         const apunta = (nombre, color) => {
@@ -120,6 +126,10 @@
             apunta(l._nombre, l.options.color);
         });
         [...ocultas[modo]].forEach(n => apunta(n, '#888'));
+        // Reserva honesta: si el trazado aún no ha cargado (o TMB falló), el
+        // panel no puede salir vacío con un «—»: las líneas conocidas de la
+        // red se pueden encender/apagar igual y mandan en cuanto haya geometría.
+        if (!vistas.size && CATALOGO[modo]) CATALOGO[modo].forEach(([n,c]) => apunta(n,c));
         return [...vistas.entries()]
             .map(([nombre, color]) => ({ nombre, color }))
             .sort((a, b) => a.nombre.localeCompare(b.nombre, 'ca', { numeric: true }));
@@ -175,7 +185,17 @@
         refrescaBotones();
     }
 
+    let botonAbierto = null;
+    function pideGeometria(modo) {
+        if (!window.Red) return;
+        const fn = modo === 'bus' ? window.Red.cargaBus : modo === 'metro' ? window.Red.cargaMetro : null;
+        if (fn) { const r = fn(); if (r && r.catch) r.catch(() => {}); }
+    }
+    window.addEventListener('redlista', () => {
+        if (abierto && botonAbierto && document.body.contains(botonAbierto)) abre(abierto, botonAbierto);
+    });
     function abre(modo, boton) {
+        botonAbierto = boton;
         cierra();
         abierto = modo;
         if (modo === 'nap' && window.Nap && window.Nap.pintaPanel) {
@@ -198,7 +218,7 @@
         L.DomEvent.disableClickPropagation(p);
         L.DomEvent.disableScrollPropagation(p);
 
-        const T = s => (typeof window.t === 'function' ? window.t(s) : s);
+        const T = (s, v) => (typeof window.t === 'function' ? window.t(s, v) : (v ? s.replace(/\{(\w+)\}/g, (m,k)=>v[k]!=null?v[k]:m) : s));
         const todasFuera = !on(modo) || (lista.length > 0 && lista.every(l => !lineaOn(modo, l.nombre)));
         const cab = document.createElement('div');
         cab.className = 'cl-cab';
@@ -217,7 +237,11 @@
         const rejilla = document.createElement('div');
         rejilla.className = 'cl-rejilla';
         if (!lista.length) {
-            rejilla.innerHTML = '<span class="cl-vacio">—</span>';
+            const b = document.createElement('button');
+            b.type = 'button'; b.className = 'cl-vacio cl-reintenta';
+            b.textContent = T('Cargando líneas… toca para reintentar');
+            b.addEventListener('click', () => { pideGeometria(modo); abre(modo, boton); });
+            rejilla.appendChild(b);
         }
         lista.forEach(l => {
             const c = document.createElement('button');
@@ -242,12 +266,7 @@
         // Las 116 líneas de TMB no están cargadas hasta que alguien las pide:
         // sin esto el desplegable salía vacío (o con las de AMB, que sí están)
         // y líneas como el 47 no aparecían por ningún lado.
-        if (modo === 'bus' && window.Red && window.Red.cargaBus) {
-            const t = window.Red.cargaBus();
-            if (t && t.then) t.then(n => {
-                if (n && abierto === modo && document.body.contains(boton)) abre(modo, boton);
-            });
-        }
+        pideGeometria(modo); // bus/metro: sin geometría no hay líneas ni vehículos sobre su línea
 
         const ctl = boton.closest('.capas-ctl');
         ctl.parentNode.appendChild(p);
@@ -294,7 +313,10 @@
                 suelta();
                 if (fueLargo) { fueLargo = false; return; }
                 if (abierto === m.id) { cierra(); return; }
-                if (!INTERRUPTOR[m.id]) { abre(m.id, b); return; }
+                if (!INTERRUPTOR[m.id]) {
+                    if (!on(m.id)) { estado[m.id] = true; ocultas[m.id].clear(); avisa(); pideGeometria(m.id); }
+                    abre(m.id, b); return;
+                }
                 cierra();
                 estado[m.id] = !on(m.id);
                 // Al encender se ven TODAS: si quedara un filtro de líneas de
