@@ -31,16 +31,39 @@ jobs:
         env:
           NAP_API_KEY: ${{ secrets.NAP_API_KEY }}
         run: python3 scripts/nap_catalog.py
+      - name: Caché de GTFS descargados entre ejecuciones
+        # Clave por manifiesto: si el catálogo cambia, restore-keys trae
+        # la caché anterior y build_nap solo reutiliza cada ZIP si su
+        # versión (actualizado+tamaño) sigue siendo la del manifiesto.
+        uses: actions/cache@v4
+        with:
+          path: /tmp/nap-cache
+          key: nap-gtfs-${{ hashFiles('nap-catalog.json') }}
+          restore-keys: |
+            nap-gtfs-
       - name: Descargar, deduplicar y compilar nap/ por celdas
         env:
           NAP_API_KEY: ${{ secrets.NAP_API_KEY }}
           NAP_CACHE: /tmp/nap-cache
-        run: PYTHONPATH=scripts python3 scripts/build_nap.py --jobs 4
+        run: PYTHONPATH=scripts python3 scripts/build_nap.py --jobs 8
       - name: Comprobar que el resultado tiene sentido
         # Totales, capitales, comunidades y conjunto a conjunto contra el
         # manifiesto: un agujero regional (Cuenca con 1 parada, Zaragoza
         # sin bus urbano) no puede volver a pasar verde.
         run: python3 scripts/validate_nap.py
+      - name: Artefacto de depuración (informe y diagnóstico)
+        # Aunque la validación falle: el informe trae viajes_vivos,
+        # paradas servidas y el diagnóstico estructural de cada
+        # conjunto a cero, sin tener que repetir la compilación.
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nap-informe-diagnostico
+          path: |
+            nap/informe.json
+            nap/celdas.json
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Commit si hay cambios
         run: |
           git config user.name "github-actions[bot]"
