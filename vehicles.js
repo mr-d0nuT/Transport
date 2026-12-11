@@ -378,6 +378,34 @@
         return mejor;
     }
 
+    // --- sobre su línea (v179) ----------------------------------------------
+    // El GPS crudo flota sobre las casas y la recta entre lecturas corta las
+    // curvas. Si la geometría pintada de su línea está registrada, la lectura
+    // se proyecta sobre ella (<=250 m) y el deslizamiento avanza por arco.
+    // Sin geometría o lectura lejana se pinta el GPS tal cual: nunca se
+    // oculta un tren por esto (lección de v166-v171).
+    function proyectaGPS(v, lat, lon) {
+        const reg = window.SobreLinea;
+        if (!reg || !reg.proyecta) return null;
+        const modo = v.red === 'fgc' ? 'fgc' : 'renfe';
+        try {
+            return reg.proyecta(modo, v.lineaFiltro || v.linea, lat, lon, 250)
+                || (v.lineaFiltro && v.lineaFiltro !== v.linea
+                    ? reg.proyecta(modo, v.linea, lat, lon, 250) : null);
+        } catch (e) { return null; }
+    }
+    function caminoGPS(v, desde, hasta) {
+        const reg = window.SobreLinea;
+        if (!reg || !reg.camino || !desde || !hasta) return null;
+        const modo = v.red === 'fgc' ? 'fgc' : 'renfe';
+        try {
+            const cam = reg.camino(modo, v.lineaFiltro || v.linea, desde, hasta);
+            // Un camino absurdamente largo es otra vuelta de la línea: no.
+            if (cam && cam.largo <= 6000) return cam;
+        } catch (e) { /* recta entre proyectados */ }
+        return null;
+    }
+
     // --- pintado y deslizamiento -------------------------------------------
     function coloca(v) {
         const vivo = vivos.get(v.id);
@@ -387,7 +415,7 @@
             // Mover el mapa vuelve a llamar aquí con los mismos datos: si la
             // posición no ha cambiado no se reinicia el deslizamiento, que si
             // no el icono se queda a medio camino para siempre.
-            if (vivo.a[0] === v.lat && vivo.a[1] === v.lon) {
+            if (vivo.crudo && vivo.crudo[0] === v.lat && vivo.crudo[1] === v.lon) {
                 // quieto en el sitio: pero si acaba de entrar o de salir de una
                 // estación, el icono tiene que decirlo
                 if (!!vivo.datos.parado !== !!v.parado) vivo.marker.setIcon(icono(v));
@@ -401,7 +429,11 @@
             const cos = Math.cos(v.lat * Math.PI / 180);
             const salto = Math.hypot(v.lat - p.lat, (v.lon - p.lng) * cos) * 111320 > 1800;
             vivo.de = [p.lat, p.lng];
-            vivo.a = [v.lat, v.lon];
+            vivo.crudo = [v.lat, v.lon];
+            const proyA = proyectaGPS(v, v.lat, v.lon);
+            vivo.a = proyA ? [proyA.lat, proyA.lon] : [v.lat, v.lon];
+            vivo.camino = (!salto && proyA)
+                ? caminoGPS(v, proyectaGPS(v, p.lat, p.lng), proyA) : null;
             // Un tren parado en la estación (o tras un salto grande) no se desliza.
             const directo = !!v.parado || salto;
             vivo.t0 = directo ? ahora - DESLIZA : ahora;
@@ -416,11 +448,13 @@
             if (vivo.marker.isPopupOpen()) vivo.marker.setPopupContent(ficha(v));
             return;
         }
-        const marker = L.marker([v.lat, v.lon], { icon: icono(v), zIndexOffset: v.red === 'fgc' ? 950 : 900, interactive: true })
+        const proy0 = proyectaGPS(v, v.lat, v.lon);
+        const pos0 = proy0 ? [proy0.lat, proy0.lon] : [v.lat, v.lon];
+        const marker = L.marker(pos0, { icon: icono(v), zIndexOffset: v.red === 'fgc' ? 950 : 900, interactive: true })
             .bindPopup(ficha(v), { className: 'veh-popup', closeButton: false, autoPan: false, maxWidth: 250, offset: [0, -4] });
         enganchaTapa(marker);
         marker.addTo(capa);
-        vivos.set(v.id, { marker, de: [v.lat, v.lon], a: [v.lat, v.lon], t0: ahora - DESLIZA, llegado: true, visto: Date.now(), datos: v });
+        vivos.set(v.id, { marker, de: pos0, a: pos0, crudo: [v.lat, v.lon], camino: null, t0: ahora - DESLIZA, llegado: true, visto: Date.now(), datos: v });
     }
 
     function hayCapaTrenActiva() {
@@ -444,9 +478,14 @@
             if (window.Capas && (!window.Capas.on(modo)
                 || (window.Capas.lineaOn && !window.Capas.lineaOn(modo, v.datos.lineaFiltro || v.datos.linea)))) return;
             const k = Math.min(1, (ahora - v.t0) / DESLIZA);
-            const lat = v.de[0] + (v.a[0] - v.de[0]) * k;
-            const lon = v.de[1] + (v.a[1] - v.de[1]) * k;
-            v.marker.setLatLng([lat, lon]);
+            if (v.camino && window.SobreLinea && window.SobreLinea.enArco) {
+                const q = window.SobreLinea.enArco(v.camino, v.camino.largo * k);
+                v.marker.setLatLng([q.lat, q.lon]);
+            } else {
+                const lat = v.de[0] + (v.a[0] - v.de[0]) * k;
+                const lon = v.de[1] + (v.a[1] - v.de[1]) * k;
+                v.marker.setLatLng([lat, lon]);
+            }
             if (k >= 1) v.llegado = true;
             else moviendo = true;
         });

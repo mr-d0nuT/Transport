@@ -126,6 +126,59 @@
         return Math.min(tope, u0 + (ms / 60000) / tramo);
     }
 
+    // --- coherencia del estimado (v179) -------------------------------------
+    // El tiempo entre paradas no es todo rodadura: hay parada en la estación
+    // de salida, aceleración y frenada. La fracción de TIEMPO del tramo (f,
+    // que sale de retroceder los segundos que faltan) se convierte a fracción
+    // de ARCO (g) con ~18 s de parada al principio y perfil suave: velocidad
+    // cero al salir y al llegar, máxima ~1,8x la media en mitad del tramo.
+    // Monótona y continua en las paradas: ni saltos ni flotar.
+    function fraccionArco(f, tramoMin) {
+        f = Math.max(0, Math.min(1, f));
+        const tramo = Math.max(0.4, tramoMin || 1);
+        const parada = Math.min(0.3, 0.3 / tramo);   // 18 s, tope 30% del tramo
+        if (f <= parada) return 0;
+        const x = (f - parada) / (1 - parada);
+        return x * x * (3 - 2 * x);
+    }
+
+    // Minutos de horario entre dos posiciones u del recorrido.
+    function minutosEntre(r, u0, u1) {
+        if (!(u1 > u0)) return 0;
+        let min = 0, u = u0;
+        while (u < u1) {
+            const j = Math.min(r.stops.length - 2, Math.floor(u));
+            const tramo = Math.max(0.4, r.times[j] || 1);
+            const hasta = Math.min(u1, j + 1);
+            min += (hasta - u) * tramo;
+            u = hasta;
+            if (j >= r.stops.length - 2 && u < u1) { min += (u1 - u) * tramo; break; }
+        }
+        return min;
+    }
+
+    // Posición u al cabo de la fracción k del deslizamiento, avanzando a
+    // ritmo de horario constante: en un tramo largo va más despacio (en
+    // paradas/s) que en uno corto, como el vehículo real. Antes u avanzaba
+    // lineal y la velocidad saltaba al cambiar de tramo.
+    function uEnInstante(r, u0, u1, k) {
+        if (!(u1 > u0) || !(k > 0)) return u0;
+        if (k >= 1) return u1;
+        let quedan = minutosEntre(r, u0, u1) * k;
+        let u = u0;
+        while (u < u1 && quedan > 0) {
+            const j = Math.min(r.stops.length - 2, Math.floor(u));
+            const tramo = Math.max(0.4, r.times[j] || 1);
+            const hasta = Math.min(u1, j + 1);
+            const coste = (hasta - u) * tramo;
+            if (quedan < coste) return u + quedan / tramo;
+            quedan -= coste;
+            u = hasta;
+            if (j >= r.stops.length - 2 && u < u1) return u + quedan / tramo;
+        }
+        return u;
+    }
+
     // --- reconstrucción continua del trazado de cada línea ------------------
     const TRAZO = new Map();
     const CAMINO_PAR = new Map();
@@ -373,9 +426,11 @@
         const a = PARADA.get(r.stops[j]), b = PARADA.get(r.stops[j + 1]);
         if (!a) return null;
         if (!b) return [a[1], a[2]];
-        const via = porLaVia(linea, modo, a, b, f);
+        // fracción de arco con parada/aceleración/frenada, no fracción cruda
+        const g = fraccionArco(f, r.times[j]);
+        const via = porLaVia(linea, modo, a, b, g);
         if (via) return via;
-        const recto = [a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+        const recto = [a[1] + (b[1] - a[1]) * g, a[2] + (b[2] - a[2]) * g];
         const trozos = trazosDe(linea, modo);
         if (trozos) {
             let mejor = null;
@@ -585,7 +640,7 @@
             let pos = null;
             const tabla = TABLA[x.red];
             if (tabla && tabla.par && x.r && x.uDe != null && x.uA != null && x.uA >= x.uDe) {
-                const uAct = x.uDe + (x.uA - x.uDe) * k;
+                const uAct = uEnInstante(x.r, x.uDe, x.uA, k);
                 x.uActual = uAct;
                 const p = puntoDe(tabla.par, x.r, uAct, x.datos.linea, x.datos.modo);
                 if (p) pos = pegaAlTrazado(p, x.datos.linea, x.datos.modo);
@@ -1006,7 +1061,9 @@
 
     window.Estimados = {
         refresca, apaga, aplicaCapas, destaca, marcadoresVisibles,
-        get cuantos() { return vivos.size; }
+        get cuantos() { return vivos.size; },
+        // para tests de invariantes (distancia a la línea, velocidad)
+        _test: { avance, conElReloj, fraccionArco, minutosEntre, uEnInstante, puntoDe, indexa }
     };
 
     const espera = setInterval(() => {

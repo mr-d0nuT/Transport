@@ -1699,10 +1699,10 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
     transform: rotate(var(--vang, 0deg));
     filter: none;
 }
-/* Posición calculada, distinguible a cualquier zoom: aro discontinuo y ≈
-   en la pestaña. El GPS real lleva aro continuo y sin ≈. */
+/* Posición calculada: aro discontinuo en la chapa. La píldora del mapa
+   lleva solo la línea, sin símbolo ≈; el detalle (ficha) dice
+   «Posición calculada». El GPS real lleva aro continuo. */
 .veh-est .veh-chapa { border-style: dashed; }
-.veh-est .veh-l::after { content: '≈'; font-size: .82em; opacity: .85; }
 /* A dónde va y cuánto le falta: encima de todo y solo de cerca (ver
    .veh-lejos), que de lejos son veinte carteles tapando el mapa. */
 .veh-r2 {
@@ -1779,7 +1779,8 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
     pointer-events: none;
 }
 .veh-pop { font-size: .82rem; line-height: 1.25; display: grid; gap: 5px; min-width: 170px; max-width: 265px; }
-/* Cabecera: la línea en su color y, si la posición es calculada, el ≈ */
+/* Cabecera de la ficha: la línea en su color y, si la posición es
+   calculada, se dice en texto al lado (en el mapa, píldora sin ≈). */
 .veh-pop .vp-h { display: flex; align-items: center; gap: 6px; }
 .veh-pop .vp-l {
     flex: none; background: var(--c, var(--primary)); color: var(--ct, #fff);
@@ -1787,8 +1788,7 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
     border-radius: 6px; padding: 1px 7px;
 }
 .veh-pop .vp-aprox { color: var(--text-faint); font-weight: 900; }
-/* …y al lado, en pequeño, lo que el ≈ quiere decir: un signo suelto no lo
-   entiende nadie, y así la fila de la cabecera deja de ir medio vacía. */
+/* …y al lado, en pequeño, «posición calculada» en texto claro. */
 .veh-pop .vp-aprox {
     white-space: nowrap;   /* en dos líneas gastaba más sitio del que ahorraba */
 }
@@ -2114,19 +2114,14 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
 
 /* --- El vehículo CALCULADO ---------------------------------------------
    No es un GPS: es dónde tiene que estar según los minutos que le faltan
-   para llegar a la parada. Se dice con el borde punteado y el «≈», para no
-   confundirlo con los trenes de FGC y Renfe, que sí mandan su posición. */
+   para llegar a la parada. Se dice con el borde punteado de la chapa y en
+   la ficha («Posición calculada»); la píldora lleva solo la línea, sin ≈. */
 .veh-est .veh-chapa { border-style: dashed; }
 .veh-est .veh-l { background: color-mix(in srgb, var(--c) 88%, #fff); }
-.veh-aprox {
-    font-style: normal; font-weight: 900; font-size: 11px;
-    opacity: .75; margin-left: 1px; line-height: 1;
-}
 /* De lejos, solo la chapa y su línea: el destino y el tiempo estorban */
 .veh-lejos .veh-r2 { display: none; }
 .veh-lejos .veh-chapa { width: 24px; height: 24px; border-width: 1.8px; }
 .veh-lejos .veh-ico { width: 16px; height: 16px; }
-.veh-lejos .veh-aprox { display: none; }
 
 /* Parado en la parada: la barrita blanca a la izquierda del número, como la
    señal de pausa. Se ve de un vistazo cuál está en marcha y cuál no. */
