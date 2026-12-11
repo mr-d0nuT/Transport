@@ -124,7 +124,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v182'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v184'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -148,9 +148,9 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v182<') &&
-    swSrc.includes('transport-bcn-v182') && swSrc.includes("const VER = 'v=182'"),
-    'document, versió i caché en v182 amb lang=ca');
+assert(html.includes('<html lang="ca">') && html.includes('>v184<') &&
+    swSrc.includes('transport-bcn-v184') && swSrc.includes("const VER = 'v=184'"),
+    'document, versió i caché en v184 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
 
@@ -591,8 +591,9 @@ assert(css180.includes('.capa-btn[data-modo="bus"]') &&
     css180.includes('border: 2px solid #3d4451') &&
     css180.includes('linear-gradient(165deg, #ffffff, #f2f4f7)'),
     'v180: botones TMB/AMB/metro blancos con borde exterior gris oscuro');
-assert(veh180.indexOf("T('Parado en')") < veh180.indexOf("T('Próximas paradas')") &&
-    est180.indexOf("T('Parado en')") < est180.indexOf("T('Próximas paradas')"),
+const fichas180 = fs.readFileSync(path.join(ROOT, 'fichas.js'), 'utf8');
+assert(fichas180.indexOf("T('Parado en')") < fichas180.indexOf("T('Próximas paradas')") &&
+    veh180.includes('Fichas.vehiculoHTML') && est180.includes('Fichas.vehiculoHTML'),
     'v180: aturat a X antes de próximas paradas en ficha GPS y estimada');
 assert(css180.includes('.veh-pop .vp-estado') &&
     css180.includes('.veh-pop .vp-n { overflow-wrap: normal; word-break: normal; hyphens: none; }'),
@@ -647,3 +648,71 @@ assert(est182.includes("el.classList.remove('veh-off')") &&
     !veh182.includes("classList.toggle('veh-off'"),
     'v182: destaca() ya no atenúa vehículos de otras líneas');
 console.log('✓ v182: vehículos siempre opacos y legibles, sin fantasmas');
+
+// v183: al confirmar el trayecto directo (OK al subir), el menú de la
+// derecha se cierra y no tapa la guía ni el mapa (foto v180 de Josep:
+// la ficha L3 seguía abierta sobre el guiado). confirmaBajada cierra el
+// panel al instante y startTrip lo vuelve a cerrar antes de enseñar la
+// guía; body.en-viaje lo mantiene oculto salvo reapertura intencionada.
+assert(appSrc.includes('function cierraPanelDerecho()') &&
+    appSrc.includes('cierraFicha();') &&
+    appSrc.includes('closeLineSheet();') &&
+    appSrc.includes("document.getElementById('journeySection').style.display = 'none';") &&
+    appSrc.includes('window.Sheet.repasa()'),
+    'v183: cierraPanelDerecho cierra ficha, recorrido, buscador y rutas');
+assert(/cierraPanelDerecho\(\);[^\n]*\n\s*startTrip\(0\);/.test(appSrc),
+    'v183: confirmaBajada cierra el panel derecho antes de arrancar el guiado');
+assert(/cierraPanelDerecho\(\);\s*\n\s*document\.body\.classList\.add\('en-viaje'\);\s*\n\s*document\.getElementById\('tripPanel'\)\.style\.display = 'block';/.test(appSrc),
+    'v183: startTrip cierra el panel y marca en-viaje antes de enseñar la guía');
+assert(appSrc.includes("document.body.classList.remove('en-viaje')"),
+    'v183: Finalizar quita en-viaje y el panel vuelve a estar disponible');
+assert(appSrc.includes("seccion.classList.contains('on')") &&
+    appSrc.includes("resultados.innerHTML = ''"),
+    'v183: cierraFicha cierra también con la sección abierta y vacía llegadas');
+const css183 = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8');
+assert(css183.includes('body.en-viaje:not(.buscando) .bottom-sheet:not(:has(.stop-section.on))') &&
+    css183.includes('visibility: hidden !important;') &&
+    css183.includes('body.en-viaje #tripPanel { z-index: 1300; }'),
+    'v183: en guiado el panel derecho no tapa la guía ni el mapa');
+console.log('✓ v183: panel derecho cerrado al iniciar el trayecto directo');
+
+// v184: ficha de vehículo rediseñada (foto R16 de Josep): a qué hora
+// salió de la parada indicada (con segundos, aprox. si es estimada) y cuántos
+// minutos y segundos quedan hasta la siguiente, cuenta atrás viva.
+assert.strictEqual(Fichas.cuentaLargaTexto(100000, 100000 - 272000), '4 min 32 s');
+assert.strictEqual(Fichas.cuentaLargaTexto(100000, 100000 - 38000), '38 s');
+assert.strictEqual(Fichas.cuentaLargaTexto(100000, 100000), 'Llegando');
+const ficha184 = Fichas.vehiculoHTML({
+    linea: 'R16', destino: 'Barcelona Estació De França', color: '#a6192e',
+    tinta: '#fff', sobre: '#a6192e', estadoTipo: 'gps',
+    salioDe: 'Altafulla-Tamarit', salioEn: Date.now() - 180000, salioAprox: true,
+    siguiente: 'Torredembarra', llegaEn: Date.now() + 272000,
+    proximas: [{ nombre: 'Sant Vicenç de Calders', en: Date.now() + 900000 }],
+    chips: [{ texto: 'en hora', clase: 'vp-chip-ok' }]
+});
+assert(ficha184.includes('vp-cab') && ficha184.includes('vp-destino') &&
+    ficha184.includes('Salió de') && ficha184.includes('Altafulla-Tamarit') &&
+    ficha184.includes('aprox. ') && /\d{2}:\d{2}:\d{2}/.test(ficha184),
+    'v184: ficha dice de qué parada salió y a qué hora, con segundos');
+assert(ficha184.includes('Siguiente parada') && ficha184.includes('Torredembarra') &&
+    ficha184.includes('data-ficha-cuenta-larga') && ficha184.includes('4 min 3') &&
+    ficha184.includes('data-ficha-progreso') && ficha184.includes('vp-prox-lista'),
+    'v184: siguiente parada con cuenta atrás viva min/s y progreso del tramo');
+const veh184 = fs.readFileSync(path.join(ROOT, 'vehicles.js'), 'utf8');
+const est184 = fs.readFileSync(path.join(ROOT, 'estimados.js'), 'utf8');
+assert(veh184.includes('function registraSalida') && veh184.includes('aprox: false') &&
+    veh184.includes('aprox: true') && veh184.includes('Fichas.vehiculoHTML'),
+    'v184: trenes GPS registran salida observada o estimada marcada aprox.');
+assert(est184.includes('v.salioEn') && est184.includes('v.llegaEn') &&
+    est184.includes('Fichas.vehiculoHTML'),
+    'v184: estimados con salida/llegada del tramo y misma ficha');
+const css184 = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8');
+assert(css184.includes('.veh-pop .vp-tramo') && css184.includes('.veh-pop .vp-cuenta') &&
+    css184.includes('.veh-pop .vp-progreso'),
+    'v184: ficha bonita y legible, tramo y cuenta atrás en grande');
+// v184: iconos metro/TMB/AMB con borde gris clarito y más 3D (foto Josep)
+assert(css184.includes('border: 1.5px solid #c3cad4') &&
+    css184.includes('inset 0 1.5px 0 #ffffff') &&
+    css184.includes('0 2px 0 #d5dbe3'),
+    'v184: borde gris claro plateado y volumen 3D en metro/TMB/AMB');
+console.log('✓ v184: ficha con salida y cuenta atrás viva; iconos gris claro 3D');

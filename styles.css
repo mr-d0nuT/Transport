@@ -2842,3 +2842,202 @@ body.ar-abierta { overflow: hidden; }
   box-shadow:0 2px 8px -2px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.35);
   text-shadow:0 1px 2px rgba(0,0,0,.45); font-weight:900;
 }
+
+/* v183: en trayecto guiado, el panel de la derecha no tapa la guía.
+   Foto v180 de Josep: confirmó coger el L3 y bajar en su parada, la guía
+   pedía OK al subir, pero la ficha de la parada seguía abierta a la
+   derecha y no se veía ni la guía entera ni el mapa. Al arrancar el
+   guiado app.js cierra la ficha (cierraPanelDerecho) y marca
+   body.en-viaje; mientras dure, el panel lateral queda oculto salvo
+   reapertura intencionada (tocar otra parada o buscar), y los botones
+   del mapa vuelven al borde derecho.
+   Finalizar (stopTrip) quita la clase y el panel vuelve a estar
+   disponible: salir al mapa es un toque claro. */
+body.en-viaje:not(.buscando) .bottom-sheet:not(:has(.stop-section.on)) {
+    visibility: hidden !important;
+    pointer-events: none !important;
+}
+body.en-viaje .map-fab, body.en-viaje #tripRecenter {
+    right: max(12px, env(safe-area-inset-right)) !important;
+}
+body.en-viaje #tripPanel { z-index: 1300; }
+
+/* ===== v184: ficha de vehículo bonita y legible (foto R16 de Josep) =====
+   Cabecera con destino en grande, tramo en curso como línea de tiempo
+   (salió de X a las HH:MM:SS -> progreso -> siguiente parada con cuenta
+   atrás viva en minutos y segundos), próximas paradas y chips. */
+.leaflet-popup.veh-popup .leaflet-popup-content { margin: 0; }
+.leaflet-popup.veh-popup .leaflet-popup-content-wrapper {
+    border-radius: 18px 18px 18px 4px;
+    border: 1px solid color-mix(in srgb, var(--border-strong) 65%, transparent);
+    background: linear-gradient(180deg,
+        color-mix(in srgb, var(--card) 96%, #fff), var(--card));
+}
+.veh-pop {
+    width: min(300px, calc(100vw - 40px));
+    min-width: min(260px, calc(100vw - 40px));
+    max-width: min(300px, calc(100vw - 40px));
+    padding: 13px 14px 12px;
+    font-size: .9rem; line-height: 1.3; gap: 10px;
+    color: var(--text);
+}
+.veh-pop .vp-cab {
+    display: flex; align-items: flex-start; gap: 10px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+}
+.veh-pop .vp-l {
+    flex: none; background: linear-gradient(165deg,
+        color-mix(in srgb, var(--c) 82%, #fff), var(--c) 55%,
+        color-mix(in srgb, var(--c) 82%, #000));
+    color: var(--ct, #fff);
+    font-weight: 900; font-size: 1.05rem; letter-spacing: .3px;
+    border-radius: 10px; padding: 5px 11px;
+    border: 1.5px solid rgba(10,14,20,.45);
+    box-shadow: 0 3px 9px -2px rgba(10,18,40,.45),
+        inset 0 1px 0 rgba(255,255,255,.45), inset 0 -2px 4px rgba(0,0,0,.18);
+    text-shadow: 0 1px 2px rgba(0,0,0,.4);
+}
+.veh-pop .vp-cab-txt { flex: 1 1 auto; min-width: 0; }
+.veh-pop .vp-rotulo {
+    color: var(--text-faint); font-size: .64rem; font-weight: 800;
+    text-transform: uppercase; letter-spacing: .07em;
+}
+.veh-pop .vp-destino {
+    font-weight: 900; font-size: 1.08rem; line-height: 1.18;
+    overflow-wrap: normal; word-break: normal; hyphens: none;
+}
+.veh-pop .vp-origen { color: var(--text-soft); font-size: .76rem; font-weight: 650; margin-top: 2px; }
+.veh-pop .ficha-estado { flex: none; margin-top: 2px; }
+.veh-pop .vp-tramo {
+    display: grid; gap: 7px;
+    background: color-mix(in srgb, var(--c) 8%, var(--card));
+    border: 1px solid color-mix(in srgb, var(--c) 30%, var(--border));
+    border-radius: 14px; padding: 10px 12px;
+}
+.veh-pop .vp-tramo-fila {
+    display: flex; align-items: center; gap: 10px;
+}
+.veh-pop .vp-punto {
+    flex: none; width: 13px; height: 13px; border-radius: 50%;
+    border: 3px solid var(--cg, var(--primary)); background: var(--card);
+    box-shadow: 0 1px 4px rgba(10,18,40,.3);
+    font-style: normal; display: grid; place-items: center;
+}
+.veh-pop .vp-punto-aqui {
+    width: auto; height: auto; border: none; background: none;
+    box-shadow: none; font-size: .95rem;
+}
+.veh-pop .vp-punto-siguiente { background: var(--cg, var(--primary)); }
+.veh-pop .vp-tramo-txt { flex: 1 1 auto; min-width: 0; }
+.veh-pop .vp-parada {
+    font-weight: 850; font-size: .98rem; line-height: 1.2;
+    overflow-wrap: normal; word-break: normal; hyphens: none;
+}
+.veh-pop .vp-hora-grande {
+    flex: none; font-weight: 900; font-size: 1.02rem;
+    font-variant-numeric: tabular-nums; letter-spacing: .2px;
+    color: var(--text);
+}
+.veh-pop .vp-progreso {
+    height: 6px; border-radius: 999px; margin: 1px 2px 1px 23px;
+    background: color-mix(in srgb, var(--c) 18%, var(--bg-deep));
+    overflow: hidden;
+}
+.veh-pop .vp-progreso i {
+    display: block; height: 100%; border-radius: 999px;
+    background: linear-gradient(90deg,
+        color-mix(in srgb, var(--c) 70%, #fff), var(--c));
+    transition: width 1s linear;
+}
+.veh-pop .vp-cuenta-caja { flex: none; text-align: right; }
+.veh-pop .vp-cuenta {
+    display: block; font-weight: 900; font-size: 1.22rem; line-height: 1.05;
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+    color: color-mix(in srgb, var(--cg, var(--primary)) 88%, var(--text));
+}
+.veh-pop .vp-cuenta.llegando { color: var(--primary); text-transform: uppercase; font-size: 1rem; }
+.veh-pop .vp-llega-hora {
+    color: var(--text-soft); font-size: .72rem; font-weight: 750;
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.veh-pop .vp-tit {
+    color: var(--text-faint); font-size: .66rem; font-weight: 800;
+    text-transform: uppercase; letter-spacing: .06em;
+    border-top: none; padding-top: 0;
+}
+.veh-pop .vp-prox-lista {
+    list-style: none; margin: 0; padding: 0; display: grid; gap: 5px;
+}
+.veh-pop .vp-prox-lista li {
+    display: flex; align-items: baseline; gap: 8px;
+    background: color-mix(in srgb, var(--text) 4%, transparent);
+    border-radius: 10px; padding: 6px 9px;
+}
+.veh-pop .vp-prox-num {
+    flex: none; width: 17px; height: 17px; border-radius: 50%;
+    text-align: center; align-self: center;
+    background: color-mix(in srgb, var(--c) 22%, transparent);
+    color: var(--text); font-size: .66rem; font-weight: 900; line-height: 17px;
+}
+.veh-pop .vp-prox-lista .vp-n { flex: 1 1 auto; min-width: 0; font-weight: 750; }
+.veh-pop .vp-prox-cuenta {
+    flex: none; font-weight: 850; font-size: .82rem;
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+    color: var(--text-soft);
+}
+.veh-pop .vp-prox-lista .vp-t {
+    flex: none; font-weight: 900; font-variant-numeric: tabular-nums;
+}
+.veh-pop .vp-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.veh-pop .vp-chip {
+    font-size: .72rem; font-weight: 800; padding: 3px 9px; border-radius: 999px;
+    background: color-mix(in srgb, var(--text) 7%, transparent);
+    color: var(--text-soft); font-variant-numeric: tabular-nums;
+    border: 1px solid color-mix(in srgb, var(--border-strong) 45%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+    .veh-pop .vp-progreso i { transition: none; }
+}
+
+/* v184: iconos metro/TMB/AMB — borde gris bastante más clarito y más 3D.
+   El borde gris oscuro de v180 (#3d4451) pesaba demasiado (foto de
+   Josep): ahora gris claro plateado, tesela con volumen: brillo superior
+   fuerte, degradado blanco->gris suave, sombra exterior suave y filo
+   inferior que da grosor. El color del modo queda en marca y resplandor. */
+.capa-btn[data-modo="bus"], .capa-btn[data-modo="amb"], .capa-btn[data-modo="metro"],
+.capa-btn[data-modo="bus"].on, .capa-btn[data-modo="amb"].on, .capa-btn[data-modo="metro"].on,
+.capa-btn[data-modo="bus"]:hover, .capa-btn[data-modo="amb"]:hover, .capa-btn[data-modo="metro"]:hover,
+.capa-btn[data-modo="bus"].abierto, .capa-btn[data-modo="amb"].abierto, .capa-btn[data-modo="metro"].abierto {
+    background:
+        radial-gradient(130% 95% at 50% -18%, rgba(255,255,255,1), rgba(255,255,255,0) 58%),
+        linear-gradient(168deg, #ffffff 0%, #f7f9fb 45%, #e8ecf1 100%);
+    border: 1.5px solid #c3cad4;
+    box-shadow:
+        0 0 0 1px rgba(255,255,255,.75),
+        0 5px 12px -3px rgba(30,45,75,.32),
+        0 2px 0 #d5dbe3,
+        inset 0 1.5px 0 #ffffff,
+        inset 0 -4px 7px rgba(120,135,160,.20),
+        inset 2px 0 5px rgba(255,255,255,.65),
+        inset -2px 0 5px rgba(120,135,160,.12);
+}
+.capa-btn[data-modo="bus"].on, .capa-btn[data-modo="amb"].on, .capa-btn[data-modo="metro"].on {
+    border-color: #b7bfca;
+    box-shadow:
+        0 0 0 1px rgba(255,255,255,.8),
+        0 6px 16px -3px color-mix(in srgb, var(--modo) 55%, transparent),
+        0 2px 0 #ccd3dd,
+        inset 0 1.5px 0 #ffffff,
+        inset 0 -4px 7px rgba(120,135,160,.18),
+        inset 2px 0 5px rgba(255,255,255,.65),
+        inset -2px 0 5px rgba(120,135,160,.12);
+}
+.capa-btn[data-modo="bus"]:active, .capa-btn[data-modo="amb"]:active,
+.capa-btn[data-modo="metro"]:active {
+    box-shadow:
+        0 1px 5px -2px rgba(30,45,75,.35),
+        0 0 0 #d5dbe3,
+        inset 0 2px 6px rgba(120,135,160,.28),
+        inset 0 -1px 0 #ffffff;
+}

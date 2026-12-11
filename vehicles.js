@@ -220,51 +220,108 @@
         return l > 0.62 ? '#12161c' : '#fff';
     }
 
-    // La ficha, con cada dato etiquetado: sin etiquetas, dos nombres seguidos
-    // no dicen cuál es el destino y cuál la estación que viene.
-    function ficha(v) {
-        const c = colorDe(v.linea, v.red);
-        const limpia = n => String(n || '').replace(/^(Barcelona|BCN)\s*[-–]\s*/i, '').trim();
-        let h = `<div class="vp-h"><span class="vp-l">${esc(v.linea)}</span></div>`;
+    // Hora de llegada a la siguiente parada, en ms: Renfe manda ISO u
+    // «HH:MM»; FGC puede traerla en properes_parades. Sin hora válida, null:
+    // la ficha no inventa una cuenta atrás.
+    function etaMs(v) {
+        const e = v && v.eta;
+        if (!e) return null;
+        if (typeof e === 'number') return e;
+        const d = new Date(e);
+        if (!isNaN(d)) return d.getTime();
+        const m = String(e).match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+        if (!m) return null;
+        const hoy = new Date();
+        hoy.setHours(+m[1], +m[2], +(m[3] || 0), 0);
+        let t = hoy.getTime();
+        if (t < Date.now() - 30 * 60000) t += 24 * 3600000;   // pasada la medianoche
+        return t;
+    }
 
-        const pares = [];
-        if (v.destino) pares.push([T('Destino'), esc(limpia(v.destino))]);
-        if (pares.length) h += `<dl class="vp-dl">${pares.map(
-            ([k, val]) => `<dt>${esc(k)}</dt><dd>${val}</dd>`).join('')}</dl>`;
+    const distM = (aLat, aLon, bLat, bLon) => Math.hypot(
+        (aLat - bLat) * 111320,
+        (aLon - bLon) * 111320 * Math.cos(aLat * Math.PI / 180));
 
-        if (v.saliendoDe && !v.parado)
-            h += `<div class="vp-de">${esc(T('ha salido de {x}', { x: limpia(v.saliendoDe) }))}</div>`;
+    function estacionDe(v, codigo, nombre) {
+        const busca = typeof renfeStation === 'function' && v.red === 'renfe' ? renfeStation
+            : typeof fgcStation === 'function' && v.red === 'fgc' ? fgcStation : null;
+        if (busca && codigo) { const e = busca(codigo); if (e) return e; }
+        const lista = v.red === 'renfe'
+            ? (typeof RENFE_STATIONS !== 'undefined' ? RENFE_STATIONS : [])
+            : (typeof FGC_STATIONS !== 'undefined' ? FGC_STATIONS : []);
+        const e = lista.find(x => mismoNombre(x[1], nombre));
+        return e ? { name: e[1], lat: e[2], lon: e[3] } : null;
+    }
 
-        // v180: aturat primero, próximas paradas después. Antes el estado
-        // iba DEBAJO de «Pròximes parades» y Torredembarra se partía en
-        // dos líneas por el overflow-wrap:anywhere de la ficha.
+    // ¿A qué hora salió de la parada indicada? Si la app lo vio arrancar
+    // (parado -> en marcha), esa hora es observada. Si ya venía en marcha
+    // al abrir, se estima por el avance entre las dos estaciones y la ETA
+    // oficial, y la ficha la marca «aprox.»: honesto, sin inventar precisión.
+    function registraSalida(vivo, v) {
+        const ahora = Date.now();
         if (v.parado) {
-            h += `<div class="vp-estado"><span aria-hidden="true">🛑</span>`
-                + `<span>${esc(T('Parado en'))} <b class="vp-n">${esc(limpia(v.parado))}</b></span></div>`;
+            if (vivo.paradoEn !== v.parado) {
+                vivo.paradoEn = v.parado;
+                vivo.paradoDesde = ahora;
+            }
+            return;
         }
-        if (v.siguiente && limpia(v.siguiente) !== limpia(v.parado)) {
-            h += `<div class="vp-tit">${esc(T('Próximas paradas'))}</div>`;
-            const hora = () => {
-                const t2 = v.eta ? new Date(v.eta) : null;
-                return t2 && !isNaN(t2) ? t2.toTimeString().slice(0, 5) : '';
-            };
-            h += '<dl class="vp-dl vp-prox">'
-                + `<dt>1</dt><dd><span class="vp-n">${esc(limpia(v.siguiente))}</span>`
-                + `<b class="vp-t">${hora()}</b></dd>`
-                + '</dl>';
+        if (vivo.paradoEn) {
+            vivo.salida = { de: vivo.paradoEn, en: ahora, aprox: false };
+            vivo.paradoEn = '';
+            vivo.paradoDesde = null;
+            return;
         }
+        const de = v.saliendoDe || '';
+        if (!de) return;
+        if (vivo.salida && vivo.salida.de === de) return;
+        const eta = etaMs(v);
+        const eDe = estacionDe(v, v.deCodigo, de);
+        const eSig = estacionDe(v, v.sigCodigo, v.siguiente);
+        if (!eta || eta <= ahora || eta - ahora > 90 * 60000 || !eDe || !eSig) {
+            vivo.salida = { de, en: null, aprox: true };
+            return;
+        }
+        const dDe = distM(v.lat, v.lon, eDe.lat, eDe.lon);
+        const dSig = distM(v.lat, v.lon, eSig.lat, eSig.lon);
+        const frac = Math.max(0.02, Math.min(0.98, dDe / Math.max(1, dDe + dSig)));
+        vivo.salida = { de, en: Math.round(ahora - (frac / (1 - frac)) * (eta - ahora)), aprox: true };
+    }
 
-        const pie = [];
-        if (v.red === 'renfe') pie.push(v.retraso > 0
-            ? `<b class="vp-mal">+${v.retraso} min</b>` : T('en hora'));
-        else pie.push(v.enHora ? T('en hora') : T('con retraso'));
-        if (v.via) pie.push(T('vía') + ' ' + esc(v.via));
-        if (v.ocupacion != null) pie.push(`👥 ${v.ocupacion}%`);
-        if (v.accesible) pie.push('♿');
+    // La ficha (v184): destino en grande, salida de la parada indicada con
+    // su hora (segundos) y siguiente parada con cuenta atrás viva en
+    // minutos y segundos. El diseño vive en fichas.js, compartido con
+    // bus/metro estimados.
+    function ficha(v, vivo) {
+        const c = colorDe(v.linea, v.red);
+        const chips = [];
+        if (v.red === 'renfe') chips.push(v.retraso > 0
+            ? { texto: `+${v.retraso} min`, clase: 'vp-chip-mal' }
+            : { texto: T('en hora'), clase: 'vp-chip-ok' });
+        else chips.push(v.enHora
+            ? { texto: T('en hora'), clase: 'vp-chip-ok' }
+            : { texto: T('con retraso'), clase: 'vp-chip-mal' });
+        if (v.via) chips.push({ texto: T('vía') + ' ' + v.via });
+        if (v.ocupacion != null) chips.push({ texto: `👥 ${v.ocupacion}%` });
+        if (v.accesible) chips.push({ texto: '♿' });
         const id = String(v.id || '').replace(/^[a-z]+:/, '');
-        pie.push((v.red === 'fgc' ? 'FGC' : 'Renfe') + (id.length <= 8 ? ' ' + esc(id) : ''));
-        h += `<div class="vp-pie">${pie.join(' · ')}</div>`;
-        return `<div class="veh-pop" style="--c:${c};--ct:${tinta(c)};--cg:${sobreBlanco(c)}">${h}</div>`;
+        chips.push({ texto: (v.red === 'fgc' ? 'FGC' : 'Renfe') + (id.length <= 8 ? ' ' + id : '') });
+        const salida = vivo && vivo.salida;
+        const datos = {
+            linea: v.linea, destino: v.destino, color: c, tinta: tinta(c), sobre: sobreBlanco(c),
+            estadoTipo: 'gps', estadoDesde: vivo ? vivo.visto : null, estadoUmbral: 50000,
+            paradoEn: v.parado || '',
+            paradoDesde: v.parado && vivo ? vivo.paradoDesde : null,
+            salioDe: !v.parado ? ((salida && salida.de) || v.saliendoDe || '') : '',
+            salioEn: !v.parado && salida ? salida.en : null,
+            salioAprox: !!(salida && salida.aprox),
+            siguiente: v.siguiente && !mismoNombre(v.siguiente, v.parado) ? v.siguiente : '',
+            llegaEn: etaMs(v),
+            chips
+        };
+        if (window.Fichas && window.Fichas.vehiculoHTML) return window.Fichas.vehiculoHTML(datos);
+        return `<div class="veh-pop" style="--c:${c};--ct:${tinta(c)};--cg:${sobreBlanco(c)}">`
+            + `<div class="vp-h"><span class="vp-l">${esc(v.linea)}</span></div></div>`;
     }
 
     // --- lectura de los dos orígenes ---------------------------------------
@@ -305,10 +362,13 @@
             const id = 'fgc:' + (x.id || x.ut || `${x.lin}|${lat}|${lon}`);
             if (vistos.has(id)) return null;
             vistos.add(id);
-            let prox = '';
+            let prox = '', proxCodigo = '', proxHora = '';
             try {
-                const m = String(x.properes_parades || '').match(/"parada":\s*"([^"]+)"/);
-                if (m) prox = nombreFgc(m[1]) || m[1];
+                const txt = String(x.properes_parades || '');
+                const m = txt.match(/"parada":\s*"([^"]+)"/);
+                if (m) { proxCodigo = m[1]; prox = nombreFgc(m[1]) || m[1]; }
+                const mh = txt.match(/"(?:hora|temps|arribada)":\s*"([^"]+)"/);
+                if (mh) proxHora = mh[1];
             } catch { /* el campo viene como texto con JSON dentro */ }
             const ocs = ['ocupacio_mi_percent', 'ocupacio_ri_percent', 'ocupacio_m1_percent', 'ocupacio_m2_percent']
                 .map(k => parseFloat(x[k])).filter(n => !isNaN(n));
@@ -317,7 +377,8 @@
                 red: 'fgc', linea: String(x.lin || '?').trim().toUpperCase(),
                 lineaFiltro: lineaFiltroFgc(x.lin), lat, lon,
                 destino: nombreFgc(x.desti) || x.desti || '',
-                siguiente: prox,
+                siguiente: prox, sigCodigo: proxCodigo, eta: proxHora,
+                deCodigo: x.estacionat_a || '',
                 parado: x.estacionat_a ? (nombreFgc(x.estacionat_a) || x.estacionat_a) : '',
                 enHora: String(x.en_hora) !== 'False',
                 retraso: 0,
@@ -338,6 +399,7 @@
             red: 'renfe', linea: t.l || '?', lat: t.lat, lon: t.lon,
             destino: nombreRenfe(t.dst) || '',
             siguiente: nombreRenfe(t.sig) || '',
+            deCodigo: t.act || '', sigCodigo: t.sig || '',
             eta: t.eta || '', via: t.via || '', accesible: !!t.acc,
             retraso: t.r || 0, enHora: (t.r || 0) < 3, ocupacion: null,
             ...situacion(t)
@@ -423,7 +485,8 @@
                 // quieto en el sitio: pero si acaba de entrar o de salir de una
                 // estación, el icono tiene que decirlo
                 if (!!vivo.datos.parado !== !!v.parado) vivo.marker.setIcon(icono(v));
-                if (vivo.marker.isPopupOpen()) vivo.marker.setPopupContent(ficha(v));
+                registraSalida(vivo, v);
+                if (vivo.marker.isPopupOpen()) vivo.marker.setPopupContent(ficha(v, vivo));
                 vivo.datos = v;
                 return;
             }
@@ -449,16 +512,19 @@
                 || !!vivo.datos.parado !== !!v.parado;
             vivo.datos = v;
             if (cambiaIcono) { vivo.marker.setIcon(icono(v)); tapa(vivo.marker); }
-            if (vivo.marker.isPopupOpen()) vivo.marker.setPopupContent(ficha(v));
+            registraSalida(vivo, v);
+            if (vivo.marker.isPopupOpen()) vivo.marker.setPopupContent(ficha(v, vivo));
             return;
         }
         const proy0 = proyectaGPS(v, v.lat, v.lon);
         const pos0 = proy0 ? [proy0.lat, proy0.lon] : [v.lat, v.lon];
-        const marker = L.marker(pos0, { icon: icono(v), zIndexOffset: v.red === 'fgc' ? 950 : 900, interactive: true })
-            .bindPopup(ficha(v), { className: 'veh-popup', closeButton: false, autoPan: false, maxWidth: 250, offset: [0, -4] });
+        const marker = L.marker(pos0, { icon: icono(v), zIndexOffset: v.red === 'fgc' ? 950 : 900, interactive: true });
         enganchaTapa(marker);
         marker.addTo(capa);
-        vivos.set(v.id, { marker, de: pos0, a: pos0, crudo: [v.lat, v.lon], camino: null, t0: ahora - DESLIZA, llegado: true, visto: Date.now(), datos: v });
+        const vivo0 = { marker, de: pos0, a: pos0, crudo: [v.lat, v.lon], camino: null, t0: ahora - DESLIZA, llegado: true, visto: Date.now(), datos: v, paradoEn: '', paradoDesde: null, salida: null };
+        registraSalida(vivo0, v);
+        marker.bindPopup(ficha(v, vivo0), { className: 'veh-popup', closeButton: false, autoPan: false, maxWidth: 320, offset: [0, -4] });
+        vivos.set(v.id, vivo0);
     }
 
     function hayCapaTrenActiva() {
