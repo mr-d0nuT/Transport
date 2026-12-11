@@ -24,7 +24,9 @@ jobs:
         with:
           python-version: '3.12'
       - name: Tests sintéticos de deduplicación y celdas
-        run: python3 tests/test_nap.py
+        run: |
+          python3 tests/test_nap.py
+          node tests/test_nap_cliente.js
       - name: Regenerar el manifiesto del catálogo
         env:
           NAP_API_KEY: ${{ secrets.NAP_API_KEY }}
@@ -35,48 +37,10 @@ jobs:
           NAP_CACHE: /tmp/nap-cache
         run: PYTHONPATH=scripts python3 scripts/build_nap.py --jobs 4
       - name: Comprobar que el resultado tiene sentido
-        run: |
-          python3 - <<'PY'
-          import json, os, sys, datetime
-          celdas = json.load(open('nap/celdas.json'))
-          info = celdas['celdas']
-          paradas = celdas['paradas']
-          comunidades = {c for v in info.values() for c in v['comunidades']}
-          print(f"{paradas} paradas · {celdas['lineas']} líneas · "
-                f"{len(info)} celdas · comunidades {sorted(comunidades)}")
-          # España deduplicada tiene que seguir siendo España: si el NAP
-          # entrega a medias, el total se desploma y no se commitea.
-          if paradas < 80000:
-              sys.exit(f'Solo {paradas} paradas: la ingesta ha venido a medias')
-          if len(info) < 400:
-              sys.exit(f'Solo {len(info)} celdas: falta territorio')
-          if len(comunidades) < 12:
-              sys.exit(f'Solo {len(comunidades)} comunidades representadas')
-          vacias = [k for k, v in info.items() if not v['n']]
-          if vacias:
-              sys.exit(f'Celdas vacías: {vacias[:10]}')
-          # Cuenca, el caso que lo destapó: su celda tiene que existir.
-          cuenca = info.get('200_-11')
-          if not cuenca or not cuenca['n']:
-              sys.exit('La celda de Cuenca (200_-11) no tiene paradas')
-          print(f"Cuenca: {cuenca['n']} paradas en su celda")
-          # Calendario vivo en una muestra de trozos de horarios.
-          hoy = datetime.date.today().strftime('%Y%m%d')
-          muestra = sorted({h for k, v in list(info.items())[:50]
-                            for h in v.get('h', [k])})[:20]
-          vivos = 0
-          for trozo in muestra:
-              d = json.load(open(f'nap/h/{trozo}.json'))
-              if any(f >= hoy for f in d.get('dates') or {}):
-                  vivos += 1
-          if muestra and vivos < len(muestra) // 2:
-              sys.exit(f'Calendarios muertos en la muestra: {vivos}/{len(muestra)}')
-          mb = sum(os.path.getsize(os.path.join(r, f))
-                   for r, _d, fs in os.walk('nap') for f in fs) / 1e6
-          print(f'{mb:.1f} MB en nap/ · manifiesto {os.path.getsize("nap/celdas.json")/1024:.0f} KB')
-          if os.path.getsize('nap/celdas.json') > 512_000:
-              sys.exit('celdas.json ya no es ligero: el teléfono lo baja siempre')
-          PY
+        # Totales, capitales, comunidades y conjunto a conjunto contra el
+        # manifiesto: un agujero regional (Cuenca con 1 parada, Zaragoza
+        # sin bus urbano) no puede volver a pasar verde.
+        run: python3 scripts/validate_nap.py
       - name: Commit si hay cambios
         run: |
           git config user.name "github-actions[bot]"
