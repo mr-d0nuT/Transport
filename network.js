@@ -187,7 +187,26 @@
         return Trayecto.subPolilinea(piezas, desde, hasta);
     }
 
-    function aseguraCapa() { if (!capa) capa = L.layerGroup(); return capa; }
+    // v177: pane PROPIO por encima del canvas de MapLibre. Las líneas iban
+    // al overlayPane por defecto (z 400), el mismo donde el plugin
+    // maplibre-gl-leaflet cuelga su canvas: al recrearse la capa base
+    // (tema claro/oscuro, cambio de capa) el canvas quedaba DESPUÉS en el
+    // DOM y tapaba todos los trazados — geometría cargada, contador de
+    // vehículos bien, y ni una línea de color en pantalla. Con pane propio
+    // a z 450 (sobre overlay, bajo markers 600) eso no puede pasar.
+    let renderRed = null;
+    function aseguraPane() {
+        const m = elMapa();
+        if (!m || !m.getPane) return null;
+        if (!m.getPane('redPane')) {
+            const p = m.createPane('redPane');
+            p.style.zIndex = 450;
+            p.style.pointerEvents = 'none';
+        }
+        if (!renderRed && window.L && L.svg) renderRed = L.svg({ pane: 'redPane', padding: .5 });
+        return renderRed;
+    }
+    function aseguraCapa() { aseguraPane(); if (!capa) capa = L.layerGroup(); return capa; }
     function dibuja(puntos, color, carril, nombre, red) {
         aseguraCapa();
         registraGeometria(nombre, puntos);
@@ -197,10 +216,12 @@
         const grosor = (elMapa().getZoom() >= 13 ? GROSOR.base : GROSOR.lejos) * (flojo ? .78 : 1);
         // Un filo oscuro debajo para que el color se despegue del fondo.
         const filo = L.polyline(puntos, {
+            pane: 'redPane', renderer: aseguraPane() || undefined,
             color: '#000', weight: grosor + 2, opacity: flojo ? .22 : .38, smoothFactor: 0,
             offset: desvio(carril), lineCap: 'round', lineJoin: 'round', interactive: false
         });
         const via = L.polyline(puntos, {
+            pane: 'redPane', renderer: aseguraPane() || undefined,
             color, weight: grosor, opacity: flojo ? .88 : 1, smoothFactor: 0, interactive: false,
             offset: desvio(carril), lineCap: 'round', lineJoin: 'round',
             className: 'red-linea'
@@ -221,7 +242,7 @@
     }
 
     async function pintaCompiladas() {
-        const r = await fetchConTimeout('rail-lines.json', 20000);
+        const r = await fetchConTimeout('./rail-lines.json', 20000);
         if (!r.ok) throw new Error('rail-lines.json ' + r.status);
         const d = await r.json();
         Object.entries(d).forEach(([nombre, l]) => {
@@ -236,7 +257,7 @@
     // encima de su recorrido, y sin esto el A1 iba en línea recta cruzando
     // media ciudad por donde no hay calle.
     async function pintaAmb() {
-        const r = await fetchConTimeout('amb-lines.json', 20000);
+        const r = await fetchConTimeout('./amb-lines.json', 20000);
         if (!r.ok) throw new Error('amb-lines.json ' + r.status);
         const d = await r.json();
         Object.entries(d).forEach(([nombre, l]) => {
@@ -371,6 +392,9 @@
         if (!escuchando) {
             escuchando = true;
             m.on('zoomend', aplicaZoom);
+            // Si la capa base se recrea encima o algo quita la red del mapa,
+            // al mover se reafirma: las líneas no pueden desaparecer en silencio.
+            m.on('moveend', () => { aseguraPane(); if (capa && m.getZoom() >= ZOOM_MIN && !m.hasLayer(capa)) capa.addTo(m); });
             window.addEventListener('capaschange', aplicaCapas);
         }
         aplicaZoom();   // la capa, al mapa desde el primer momento
@@ -437,6 +461,7 @@
     // cargaBus se expone para el desplegable de líneas: hasta que TMB no
     // contesta, su catálogo está vacío y el 47 no sale por ningún lado.
     window.Red = { pinta, aplicaCapas, destaca, cargaBus: pintaBus, cargaMetro: pintaMetro, enganchaFondo,
+                   estado: () => { let n = 0; if (capa) capa.eachLayer(() => n++); return { trazas: n, fuentes: [...fuentesHechas] }; },
                    desvioPx: carril => desvio(carril || 0),
                    geometria, trazadoEntre,
                    get capa() { return capa; } };

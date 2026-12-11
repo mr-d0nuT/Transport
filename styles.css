@@ -2674,3 +2674,135 @@ body.ar-abierta { overflow: hidden; }
 .pi-ok { margin-left: 16px; padding: 10px 22px; border: 0; border-radius: 999px; background: #fff;
     color: var(--primary-dark, #8f1d14); font-weight: 900; font-size: .95em; cursor: pointer; vertical-align: middle; }
 .pi-ok:active { transform: scale(.97); }
+
+/* ===== v176: panel España (NAP) compacto y bonito =====
+   Foto de Josep: panel enorme, select truncado y gris flojo. Caja
+   estrecha, texto oscuro, opciones cortas y botones claros. */
+.capas-lineas.nap-caja {
+    width: min(264px, calc(100vw - 76px));
+    max-height: min(420px, calc(100dvh - 150px));
+    padding: 12px; border-radius: 16px;
+}
+.nap-panel { display: flex; flex-direction: column; gap: 8px; color: var(--text); }
+.nap-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.nap-cab strong { font-size: 1rem; font-weight: 900; letter-spacing: -.2px; }
+.nap-cerrar {
+    flex: none; width: 34px; height: 34px; border-radius: 999px; cursor: pointer;
+    border: 1px solid var(--border-strong); background: var(--bg-deep);
+    color: var(--text); font: 800 .9rem/1 system-ui, sans-serif;
+}
+.nap-cerrar:active { transform: scale(.94); }
+.nap-cifra { margin: 0; font-size: .92rem; font-weight: 700; color: var(--text); }
+.nap-cifra b { font-size: 1.35rem; font-weight: 900; letter-spacing: -.5px; font-variant-numeric: tabular-nums; }
+.nap-sub { margin: -4px 0 0; font-size: .8rem; line-height: 1.35; color: var(--text-soft); }
+.nap-toggle {
+    display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px;
+    padding: 8px 12px; border-radius: 999px; cursor: pointer;
+    border: 1.5px solid var(--border-strong); background: var(--bg-deep);
+    color: var(--text); font: 800 .85rem/1.15 system-ui, sans-serif; text-align: left;
+}
+.nap-toggle i { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #9aa3b2; }
+.nap-toggle.on { border-color: #1a9e54; background: color-mix(in srgb, #1a9e54 12%, var(--card)); }
+.nap-toggle.on i { background: #1a9e54; box-shadow: 0 0 0 3px color-mix(in srgb, #1a9e54 25%, transparent); }
+.nap-toggle:active { transform: scale(.98); }
+.nap-etiqueta { margin-top: 2px; font-size: .78rem; font-weight: 800; color: var(--text); }
+.nap-select {
+    width: 100%; min-height: 44px; padding: 8px 10px; border-radius: 12px;
+    border: 1.5px solid var(--border-strong); background: var(--card);
+    color: var(--text); font: 700 16px/1.2 system-ui, sans-serif;
+}
+.nap-detalle { margin: 0; font-size: .8rem; line-height: 1.4; font-weight: 600; color: var(--text-soft); }
+.nap-precarga {
+    width: 100%; min-height: 42px; padding: 9px 12px; border-radius: 999px; cursor: pointer;
+    border: 0; background: var(--primary); color: #fff;
+    font: 900 .88rem/1.15 system-ui, sans-serif;
+}
+.nap-precarga:disabled { background: color-mix(in srgb, #1a9e54 16%, var(--card)); color: #127a40; cursor: default; }
+.nap-precarga:active:not(:disabled) { transform: scale(.98); }
+@media (max-width: 699px) {
+    .capas-lineas.nap-caja { width: min(252px, calc(100vw - 70px)); padding: 11px; }
+}
+
+/* ===== v177: iconos de filtro 3D luminosos + selector de capa a color =====
+   Josep: calidad, volumen y brillo; nada gris. Cada modo con su color
+   (--modo, capas.js): encendido = tesela glossy que resplandece, apagado =
+   hundido y desaturado. El icono home no se toca. */
+.capas-ctl {
+    gap: 5px; padding: 5px; overflow: visible;
+    background: color-mix(in srgb, var(--card) 82%, transparent);
+    -webkit-backdrop-filter: blur(10px) saturate(1.4); backdrop-filter: blur(10px) saturate(1.4);
+    border: 1px solid color-mix(in srgb, #fff 35%, var(--border)) !important;
+    border-radius: 16px;
+    box-shadow: 0 10px 28px rgba(10,18,40,.28), inset 0 1px 0 rgba(255,255,255,.55) !important;
+}
+.capa-btn {
+    --modo: #888;
+    width: 42px; height: 38px; border: 1px solid transparent; border-bottom: 1px solid transparent;
+    border-radius: 12px; filter: none; opacity: 1;
+    background: linear-gradient(165deg, color-mix(in srgb, var(--modo) 10%, var(--card)), var(--bg-deep));
+    box-shadow: inset 0 2px 5px rgba(10,18,40,.18), inset 0 -1px 0 rgba(255,255,255,.35);
+    transition: transform .16s cubic-bezier(.2,.8,.3,1.4), box-shadow .18s ease, background .18s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+.capa-btn .mk { width: 25px; height: 25px; filter: grayscale(.9) opacity(.5); transition: filter .18s ease, transform .16s ease; }
+.capa-btn.on {
+    background:
+        radial-gradient(120% 90% at 50% -10%, rgba(255,255,255,.75), rgba(255,255,255,0) 55%),
+        linear-gradient(165deg, color-mix(in srgb, var(--modo) 42%, #fff), color-mix(in srgb, var(--modo) 78%, var(--card)));
+    border-color: color-mix(in srgb, var(--modo) 65%, #fff);
+    box-shadow:
+        0 4px 14px color-mix(in srgb, var(--modo) 55%, transparent),
+        0 0 0 1px color-mix(in srgb, var(--modo) 35%, transparent),
+        inset 0 1px 0 rgba(255,255,255,.85),
+        inset 0 -3px 6px color-mix(in srgb, var(--modo) 45%, transparent);
+}
+.capa-btn.on .mk { filter: drop-shadow(0 2px 3px rgba(10,18,40,.35)) saturate(1.25); }
+.capa-btn.on::after {
+    width: 7px; height: 7px; transform: translate(15px, 13px);
+    background: radial-gradient(circle at 35% 30%, #fff, var(--modo) 65%);
+    box-shadow: 0 0 7px var(--modo), 0 1px 2px rgba(10,18,40,.4);
+}
+.capa-btn:hover { background: linear-gradient(165deg, color-mix(in srgb, var(--modo) 30%, #fff), color-mix(in srgb, var(--modo) 45%, var(--card))); transform: translateY(-1px) scale(1.05); }
+.capa-btn:hover .mk { filter: saturate(1.3) drop-shadow(0 2px 3px rgba(10,18,40,.3)); transform: scale(1.08); }
+.capa-btn:active { transform: scale(.93); box-shadow: inset 0 3px 7px rgba(10,18,40,.3); }
+.capa-btn.abierto {
+    background: radial-gradient(120% 90% at 50% -10%, rgba(255,255,255,.8), rgba(255,255,255,0) 55%),
+        linear-gradient(165deg, color-mix(in srgb, var(--modo) 55%, #fff), var(--modo));
+    box-shadow: 0 6px 18px color-mix(in srgb, var(--modo) 65%, transparent), inset 0 1px 0 rgba(255,255,255,.9);
+}
+.capa-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--modo) 55%, transparent); }
+@media (max-height: 620px) { .capa-btn { width: 38px; height: 33px; } .capa-btn .mk { width: 22px; height: 22px; } }
+@media (prefers-reduced-motion: reduce) { .capa-btn, .capa-btn .mk { transition: none; } .capa-btn:hover { transform: none; } }
+
+/* Chips de línea: pastilla 3D con el color de la línea, resplandor al estar viva */
+.cl-chip {
+    border-radius: 10px; opacity: 1; color: color-mix(in srgb, var(--c, #888) 55%, var(--text-faint));
+    background: linear-gradient(165deg, color-mix(in srgb, var(--c, #888) 12%, var(--card)), var(--bg-deep));
+    box-shadow: inset 0 2px 4px rgba(10,18,40,.14);
+    transition: transform .14s ease, box-shadow .16s ease, background .16s ease;
+}
+.cl-chip.on {
+    color: #fff; border-color: color-mix(in srgb, var(--c, #888) 70%, #fff);
+    background: radial-gradient(120% 100% at 50% -20%, rgba(255,255,255,.65), rgba(255,255,255,0) 55%),
+        linear-gradient(165deg, color-mix(in srgb, var(--c, #888) 72%, #fff), var(--c, #888));
+    box-shadow: 0 3px 10px color-mix(in srgb, var(--c, #888) 55%, transparent),
+        inset 0 1px 0 rgba(255,255,255,.8), inset 0 -2px 4px rgba(0,0,0,.18);
+    text-shadow: 0 1px 2px rgba(0,0,0,.35);
+}
+.cl-chip:hover { transform: translateY(-1px); }
+.cl-chip:active { transform: scale(.94); }
+
+/* Selector de capa del mapa: color vivo por tipo, jamás gris */
+.map-fab.capas-mapa { color: var(--fab-acento); }
+.map-fab.capas-mapa[data-capa="transporte"] { --fab-acento: #00a896; }
+.map-fab.capas-mapa[data-capa="callejero"]  { --fab-acento: #f76707; }
+.map-fab.capas-mapa[data-capa="satelite"]   { --fab-acento: #7c4dff; }
+.map-fab.capas-mapa {
+    background: radial-gradient(120% 90% at 50% -10%, rgba(255,255,255,.8), rgba(255,255,255,0) 55%),
+        linear-gradient(165deg, color-mix(in srgb, var(--fab-acento) 30%, #fff), color-mix(in srgb, var(--fab-acento) 55%, var(--card)));
+    border: 1px solid color-mix(in srgb, var(--fab-acento) 60%, #fff);
+    box-shadow: 0 6px 18px color-mix(in srgb, var(--fab-acento) 50%, transparent),
+        inset 0 1px 0 rgba(255,255,255,.9), inset 0 -3px 6px color-mix(in srgb, var(--fab-acento) 40%, transparent);
+}
+.map-fab.capas-mapa .fab-ico { stroke: var(--fab-acento); filter: drop-shadow(0 1px 2px rgba(10,18,40,.25)); }
+.map-fab.capas-mapa .capa-ico path[fill] { fill-opacity: .45; }

@@ -124,7 +124,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v175'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v177'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -146,9 +146,9 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v175<') &&
-    swSrc.includes('transport-bcn-v175'),
-    'document, versió i caché en v175 amb lang=ca');
+assert(html.includes('<html lang="ca">') && html.includes('>v177<') &&
+    swSrc.includes('transport-bcn-v177'),
+    'document, versió i caché en v177 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
 
@@ -493,3 +493,42 @@ assert(net175.includes('opacity: flojo ? .88 : 1') && net175.includes('base: 4.2
 assert(capas175.includes('tram: 1 }; // v175'),
     'v175: tram encendido al abrir como el resto');
 console.log('✓ v175: líneas de colores al abrir');
+
+// v176: panel España (NAP) compacto: opciones cortas sin truncar, título,
+// cifra, interruptor con estado y ✕ que cierra de verdad.
+const nap176 = fs.readFileSync(path.join(ROOT, 'nap.js'), 'utf8');
+const css176 = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8');
+const capas176 = fs.readFileSync(path.join(ROOT, 'capas.js'), 'utf8');
+assert(nap176.includes("T('Automática')") && !nap176.includes('Automática (la zona que miras)'),
+    'v176: opción automática corta, sin truncar en el select');
+assert(nap176.includes('nap-cab') && nap176.includes('data-nap-cerrar') &&
+    nap176.includes('nap-cifra') && nap176.includes('nap-toggle') &&
+    nap176.includes('nap-detalle') && nap176.includes('boton.hidden = true'),
+    'v176: título, ✕, cifra, interruptor y detalle; precarga solo con región');
+assert(capas176.includes('pintaPanel(p, () => abre(modo, boton), cierra)'),
+    'v176: capas pasa su cierra al panel NAP');
+assert(css176.includes('.capas-lineas.nap-caja') && css176.includes('width: min(264px') &&
+    css176.includes('.nap-select') && css176.includes('min-height: 44px'),
+    'v176: caja estrecha y select tocable en móvil y escritorio');
+assert(appSrc.includes('"Espanya · NAP"') && appSrc.includes('"Automàtica"') &&
+    appSrc.includes('"Regió sense connexió"'),
+    'v176: panel en catalán por defecto');
+console.log('✓ v176: panel NAP compacto y legible');
+
+// v177: iconos de filtro 3D luminosos, selector de capa a color y trazados
+// en pane propio sobre el canvas de MapLibre (no pueden quedar tapados).
+const css177 = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8');
+const capas177 = fs.readFileSync(path.join(ROOT, 'capas.js'), 'utf8');
+const red177 = fs.readFileSync(path.join(ROOT, 'network.js'), 'utf8');
+assert(capas177.includes("setProperty('--modo'") && (capas177.match(/color: '#[0-9a-f]{6}'/g) || []).length >= 8,
+    'v177: cada modo con su color para el icono 3D');
+assert(css177.includes('.capa-btn.on') && css177.includes('radial-gradient(120% 90%') &&
+    css177.includes('box-shadow:') && css177.includes('var(--modo)'),
+    'v177: tesela glossy con resplandor del color del modo');
+assert(css177.includes('[data-capa="transporte"]') && css177.includes('[data-capa="callejero"]') &&
+    css177.includes('[data-capa="satelite"]') && css177.includes('.map-fab.capas-mapa .fab-ico'),
+    'v177: selector de capa con color vivo por tipo, nada gris');
+assert(red177.includes("createPane('redPane')") && red177.includes('zIndex = 450') &&
+    red177.includes("pane: 'redPane'") && red177.includes('estado:'),
+    'v177: trazados en pane propio z450 sobre MapLibre, con estado comprobable');
+console.log('✓ v177: iconos 3D luminosos, capa a color y líneas sobre el fondo');
