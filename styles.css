@@ -80,8 +80,10 @@
         }
         #splash-screen.intro-fuera { opacity: 0; transform: scale(1.04); pointer-events: none; }
         .intro-lineas {
-            position: absolute; left: 50%; top: 50%; width: min(92vmin, 560px); height: auto;
-            transform: translate(-50%, -54%); opacity: .9; pointer-events: none;
+            /* v188: las líneas convergen en el dónut, bajo el título:
+               nunca cruzan ni tapan el nombre. */
+            position: absolute; left: 50%; top: calc(50% + 42px); width: min(92vmin, 560px); height: auto;
+            transform: translate(-50%, -50%); opacity: .9; pointer-events: none; z-index: 0;
         }
         .intro-trazo {
             stroke-width: 5; stroke-dasharray: 420; stroke-dashoffset: 420;
@@ -91,7 +93,7 @@
         @keyframes intro-dibuja { to { stroke-dashoffset: 0; } }
         @keyframes intro-punto { to { opacity: 1; } }
         .img-donut {
-            position: relative; width: 128px; border-radius: 30px; box-shadow: var(--shadow-lg);
+            position: relative; z-index: 1; width: 128px; border-radius: 30px; box-shadow: var(--shadow-lg);
             animation: intro-donut 1.5s cubic-bezier(.2,.9,.3,1.25) both;
         }
         @keyframes intro-donut {
@@ -100,8 +102,14 @@
             100% { transform: scale(1) rotate(0); opacity: 1; }
         }
         .splash-name {
-            position: relative; font-size: 1.15rem; font-weight: 800; letter-spacing: -.3px;
+            /* v188: título encima del logo, en pastilla de cristal sobre
+               las líneas: legible siempre, sin que lo cruce ningún trazo. */
+            position: relative; z-index: 2; font-size: 1.15rem; font-weight: 800; letter-spacing: -.3px;
             color: var(--text); animation: intro-nombre .7s ease-out .55s both;
+            padding: 9px 18px; border-radius: 999px; text-align: center;
+            background: color-mix(in srgb, var(--bg) 78%, transparent);
+            -webkit-backdrop-filter: saturate(160%) blur(10px); backdrop-filter: saturate(160%) blur(10px);
+            box-shadow: var(--shadow-sm);
         }
         @keyframes intro-nombre { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
         .intro-acciones {

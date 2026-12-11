@@ -21,6 +21,7 @@
 
     const REFRESCO = 20000;      // cada cuánto se pregunta (lo que tarda el origen)
     const DESLIZA = 19000;       // cuánto dura el viaje del icono entre dos lecturas
+    const DESLIZA_PARADO = 2500; // v188: si ya consta parado, el icono llega ya
     const ZOOM_MIN = 9;          // por debajo de esto la pantalla es media Catalunya
     const CADUCA = 150000;       // sin noticias de un tren en 2,5 min, fuera
 
@@ -372,6 +373,14 @@
             } catch { /* el campo viene como texto con JSON dentro */ }
             const ocs = ['ocupacio_mi_percent', 'ocupacio_ri_percent', 'ocupacio_m1_percent', 'ocupacio_m2_percent']
                 .map(k => parseFloat(x[k])).filter(n => !isNaN(n));
+            // v188: «estacionat a» no basta: si el GPS aún está lejos de
+            // esa estación, viene de camino y no está aturat todavía.
+            let paradoFgc = x.estacionat_a ? (nombreFgc(x.estacionat_a) || x.estacionat_a) : '';
+            if (paradoFgc) {
+                const e = estacionDe({ red: 'fgc' }, x.estacionat_a, paradoFgc);
+                if (e && distM(lat, lon, e.lat, e.lon) > 160) paradoFgc = '';
+                else if (prox && mismoNombre(prox, paradoFgc) && e && distM(lat, lon, e.lat, e.lon) > 45) paradoFgc = '';
+            }
             return {
                 id,
                 red: 'fgc', linea: String(x.lin || '?').trim().toUpperCase(),
@@ -379,7 +388,7 @@
                 destino: nombreFgc(x.desti) || x.desti || '',
                 siguiente: prox, sigCodigo: proxCodigo, eta: proxHora,
                 deCodigo: x.estacionat_a || '',
-                parado: x.estacionat_a ? (nombreFgc(x.estacionat_a) || x.estacionat_a) : '',
+                parado: paradoFgc,
                 enHora: String(x.en_hora) !== 'False',
                 retraso: 0,
                 ocupacion: ocs.length ? Math.round(ocs.reduce((a, b) => a + b, 0) / ocs.length) : null
@@ -402,7 +411,7 @@
             deCodigo: t.act || '', sigCodigo: t.sig || '',
             eta: t.eta || '', via: t.via || '', accesible: !!t.acc,
             retraso: t.r || 0, enHora: (t.r || 0) < 3, ocupacion: null,
-            ...situacion(t)
+            ...situacion(t, previoDe(t.id))
         }));
     }
 
@@ -414,17 +423,59 @@
     // forma más rápida de que nadie se vuelva a fiar del mapa.
     // Así que manda la posición: si el tren no está encima de una estación no
     // está parado en ninguna; viene de la que el visor nombra.
-    function situacion(t) {
-        const aqui = enEstacion(t.lat, t.lon);
+    //
+    // v188 (foto v185 de Josep): tampoco basta estar CERCA. Entrar en el
+    // radio de 130 m de Torredembarra a velocidad de llegada son 5-10 s
+    // antes de parar, y la ficha ya decía «aturat a Torredembarra» con el
+    // tren aún rodando. v186 arregló el «va sortir» anticipado, no este.
+    // Ahora «aturat» exige evidencia de parada: GPS en el andén (<=45 m si
+    // es la siguiente estación), o velocidad entre lecturas casi nula, o
+    // visor y posición de acuerdo sin ser la siguiente. Llegando o pasando
+    // de largo, no está aturat.
+    function estaParado({ dist, esSiguiente, diceAqui, velocidad, etaEnSeg }) {
+        if (!(dist <= 130)) return false;
+        if (velocidad != null && velocidad > 4 && dist > 25) return false; // rodando
+        if (esSiguiente && etaEnSeg != null && etaEnSeg > 8 && dist > 25) return false; // aún no ha llegado
+        if (esSiguiente && dist > 45) return false;                          // llegando
+        if (dist <= 70) return true;                                         // en el andén
+        if (velocidad != null && velocidad <= 1.5) return true;             // GPS quieto
+        return !!diceAqui && !esSiguiente;
+    }
+    function previoDe(id) {
+        const vivo = vivos.get('renfe:' + id);
+        if (!vivo || !vivo.datos) return null;
+        return { lat: vivo.datos.lat, lon: vivo.datos.lon, cuando: vivo.visto };
+    }
+    function velocidadEntre(previo, lat, lon) {
+        if (!previo || !previo.cuando) return null;
+        const dt = (Date.now() - previo.cuando) / 1000;
+        if (!(dt >= 4 && dt <= 60)) return null;
+        return distM(previo.lat, previo.lon, lat, lon) / dt;
+    }
+    function situacion(t, previo) {
+        const aqui = estacionCercana(t.lat, t.lon);
         const dice = (t.act && nombreRenfe(t.act)) || '';
-        if (aqui) return { parado: mismoNombre(aqui, dice) ? dice : aqui, saliendoDe: '' };
-        // Coherencia ficha/posición (foto R14 de Josep): codEstAct a veces
-        // nombra la estación a la que el tren AÚN no ha llegado. Si es la
-        // siguiente, o el tren está de camino hacia ella (más lejos de la
-        // siguiente que ella misma de la siguiente), no ha salido de ahí:
-        // decir «va sortir d'Altafulla-Tamarit» con el icono antes de llegar
-        // es mentira. Sin salida conocida, la ficha solo dice la siguiente.
         const sig = (t.sig && nombreRenfe(t.sig)) || '';
+        if (aqui) {
+            const eta = etaMs({ eta: t.eta });
+            const parado = estaParado({
+                dist: aqui.dist,
+                esSiguiente: !!sig && mismoNombre(aqui.nombre, sig),
+                diceAqui: !!dice && mismoNombre(aqui.nombre, dice),
+                velocidad: velocidadEntre(previo, t.lat, t.lon),
+                etaEnSeg: eta ? (eta - Date.now()) / 1000 : null
+            });
+            if (parado) return { parado: mismoNombre(aqui.nombre, dice) ? dice : aqui.nombre, saliendoDe: '' };
+            // Cerca pero aún llegando/pasando: no aturat, y tampoco ha
+            // salido de la estación a la que se acerca.
+            if (dice && !mismoNombre(dice, aqui.nombre) && !mismoNombre(dice, sig))
+                return { parado: '', saliendoDe: dice };
+            return { parado: '', saliendoDe: '' };
+        }
+        // Coherencia ficha/posición (foto R14 de Josep, v186): codEstAct a
+        // veces nombra la estación a la que el tren AÚN no ha llegado. Si es
+        // la siguiente, o el tren está de camino hacia ella, no ha salido
+        // de ahí: sin salida conocida, la ficha solo dice la siguiente.
         if (dice && sig && mismoNombre(dice, sig)) return { parado: '', saliendoDe: '' };
         if (dice && sig && typeof RENFE_STATIONS !== 'undefined') {
             const eDe = RENFE_STATIONS.find(e => mismoNombre(e[1], dice));
@@ -446,20 +497,20 @@
         return !!x && !!y && (x === y || x.includes(y) || y.includes(x));
     }
 
-    // Parado en una estación: el visor de Renfe no manda cuál es la estación
-    // actual, solo la siguiente, así que se mira si el tren está encima de una.
-    // 130 m es el largo de un andén: si está dentro, está en la estación.
-    function enEstacion(lat, lon) {
-        if (typeof RENFE_STATIONS === 'undefined') return '';
-        const dLat = 130 / 111320, dLon = 130 / (111320 * Math.cos(lat * Math.PI / 180));
-        let mejor = '', mejorD = Infinity;
+    // Estación más cercana dentro del andén (130 m) y a qué distancia está
+    // el GPS de su centro: la distancia decide si ya ha parado (v188).
+    function estacionCercana(lat, lon) {
+        if (typeof RENFE_STATIONS === 'undefined') return null;
+        let mejor = null;
         for (const e of RENFE_STATIONS) {
-            const a = Math.abs(e[2] - lat), b = Math.abs(e[3] - lon);
-            if (a > dLat || b > dLon) continue;
-            const d = a * a + b * b;
-            if (d < mejorD) { mejorD = d; mejor = e[1]; }
+            const d = distM(lat, lon, e[2], e[3]);
+            if (d <= 130 && (!mejor || d < mejor.dist)) mejor = { nombre: e[1], dist: d };
         }
         return mejor;
+    }
+    function enEstacion(lat, lon) {
+        const e = estacionCercana(lat, lon);
+        return e ? e.nombre : '';
     }
 
     // --- sobre su línea (v179) ----------------------------------------------
@@ -521,7 +572,10 @@
                 ? caminoGPS(v, proyectaGPS(v, p.lat, p.lng), proyA) : null;
             // Un tren parado en la estación (o tras un salto grande) no se desliza.
             const directo = salto;   // v185: llegar a la estación deslizando, sin teletransporte
-            vivo.t0 = directo ? ahora - DESLIZA : ahora;
+            // v188: si la ficha ya dice aturat, el icono no puede seguir
+            // llegando 19 s más: termina de entrar en 2,5 s.
+            vivo.dur = v.parado ? DESLIZA_PARADO : DESLIZA;
+            vivo.t0 = directo ? ahora - vivo.dur : ahora;
             vivo.llegado = directo;
             if (directo) vivo.marker.setLatLng(vivo.a);
             else arrancaDesliza();
@@ -565,7 +619,7 @@
             const modo = MODO_RED[v.datos.red] || 'renfe';
             if (window.Capas && (!window.Capas.on(modo)
                 || (window.Capas.lineaOn && !window.Capas.lineaOn(modo, v.datos.lineaFiltro || v.datos.linea)))) return;
-            const k = Math.min(1, (ahora - v.t0) / DESLIZA);
+            const k = Math.min(1, (ahora - v.t0) / (v.dur || DESLIZA));
             if (v.camino && window.SobreLinea && window.SobreLinea.enArco) {
                 const q = window.SobreLinea.enArco(v.camino, v.camino.largo * k);
                 v.marker.setLatLng([q.lat, q.lon]);
@@ -778,6 +832,7 @@
         destaca,
         marcadoresVisibles,
         get cuantos() { return vivos.size; },
+        _test: { estaParado, situacion },
         apaga() {
             encendido = false;
             clearInterval(reloj); reloj = null;
