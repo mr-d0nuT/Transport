@@ -5,12 +5,17 @@ on:
     - cron: '20 3 * * 2'   # martes 03:20 UTC, un día después del catbus
   workflow_dispatch:
 
+concurrency:
+  group: datos-main
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

@@ -26,7 +26,18 @@
     const GROSOR = { base: 3.2, lejos: 2.2 };
     const CARRIL = 2.6;         // píxeles de separación entre carriles
 
-    let capa = null, dibujado = false, metroHecho = false;
+    let capa = null, metroHecho = false;
+    const fuentesHechas = new Set();   // compiladas, metro, amb, tram
+    let pintando = null, escuchando = false;
+    const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
+        ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    function fetchConTimeout(url, ms) {
+        const opts = {};
+        if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) {
+            opts.signal = AbortSignal.timeout(ms || 10000);
+        }
+        return fetch(url, opts);
+    }
     const elMapa = () => window.map || (typeof map !== 'undefined' ? map : null);
 
     // --- 1. callar el fondo -------------------------------------------------
@@ -143,7 +154,11 @@
     }
 
     function traza(coords, color, carril, nombre, red) {
-        const crudo = coords.map(([x, y]) => [y, x]);
+        if (!Array.isArray(coords)) return null;
+        const crudo = coords
+            .filter(c => Array.isArray(c) && Number.isFinite(c[0]) && Number.isFinite(c[1]))
+            .map(([x, y]) => [y, x]);
+        if (crudo.length < 2) return null;
         const trozos = parteEnPliegues(crudo);
         if (trozos.length > 1) {
             let ultima = null;
@@ -168,7 +183,7 @@
             offset: desvio(carril), lineCap: 'round', lineJoin: 'round',
             className: 'red-linea'
         });
-        via.bindTooltip(`${nombre}`, { sticky: true, direction: 'top', className: 'red-tip' });
+        via.bindTooltip(esc(nombre), { sticky: true, direction: 'top', className: 'red-tip' });
         const modo = MODO[red] || 'renfe';
         filo._modo = via._modo = modo;
         filo._carril = via._carril = carril;
@@ -179,11 +194,11 @@
     }
 
     async function pintaCompiladas() {
-        const r = await fetch('rail-lines.json');
+        const r = await fetchConTimeout('rail-lines.json', 20000);
         if (!r.ok) throw new Error('rail-lines.json ' + r.status);
         const d = await r.json();
         Object.entries(d).forEach(([nombre, l]) => {
-            (l.g || []).forEach(tramo => traza(tramo, l.color, l.c || 0, nombre, l.red));
+            (l.g || []).forEach(tramo => { try { traza(tramo, l.color, l.c || 0, nombre, l.red); } catch {} });
         });
         return Object.keys(d).length;
     }
@@ -194,11 +209,11 @@
     // encima de su recorrido, y sin esto el A1 iba en línea recta cruzando
     // media ciudad por donde no hay calle.
     async function pintaAmb() {
-        const r = await fetch('amb-lines.json');
+        const r = await fetchConTimeout('amb-lines.json', 20000);
         if (!r.ok) throw new Error('amb-lines.json ' + r.status);
         const d = await r.json();
         Object.entries(d).forEach(([nombre, l]) => {
-            (l.g || []).forEach(tramo => traza(tramo, l.color, l.c || 0, nombre, 'amb'));
+            (l.g || []).forEach(tramo => { try { traza(tramo, l.color, l.c || 0, nombre, 'amb'); } catch {} });
         });
         return Object.keys(d).length;
     }
@@ -208,7 +223,7 @@
     async function pintaMetro() {
         if (metroHecho) return 0;
         if (typeof TMB_AUTH === 'undefined') return 0;
-        const r = await fetch(`https://api.tmb.cat/v1/transit/linies/metro?${TMB_AUTH}`);
+        const r = await fetchConTimeout(`https://api.tmb.cat/v1/transit/linies/metro?${TMB_AUTH}`, 8000);
         if (!r.ok) throw new Error('TMB ' + r.status);
         const d = await r.json();
         let n = 0;
@@ -218,7 +233,7 @@
             const color = '#' + (p.COLOR_LINIA || 'CE1126');
             const tramos = g.type === 'MultiLineString' ? g.coordinates : [g.coordinates];
             // El metro va por su eje: es el que manda en el plano de Barcelona.
-            tramos.forEach(t => { traza(t, color, 0, p.NOM_LINIA || '', 'metro'); n++; });
+            tramos.forEach(t => { try { if (traza(t, color, 0, p.NOM_LINIA || '', 'metro')) n++; } catch {} });
         });
         metroHecho = true;
         return n;
@@ -247,7 +262,7 @@
         if (busHecho) return Promise.resolve(0);
         if (busPidiendo) return busPidiendo;
         if (typeof TMB_AUTH === 'undefined') return Promise.resolve(0);
-        busPidiendo = fetch(`https://api.tmb.cat/v1/transit/linies/bus?${TMB_AUTH}`)
+        busPidiendo = fetchConTimeout(`https://api.tmb.cat/v1/transit/linies/bus?${TMB_AUTH}`, 8000)
             .then(r => { if (!r.ok) throw new Error('TMB ' + r.status); return r.json(); })
             .then(d => {
                 let n = 0;
@@ -258,7 +273,7 @@
                     if (p.NOM_FAMILIA === 'BusTuristic') return;
                     const color = '#' + (p.COLOR_LINIA || 'DA291C');
                     const tramos = g.type === 'MultiLineString' ? g.coordinates : [g.coordinates];
-                    tramos.forEach(t => { traza(t, color, 0, p.NOM_LINIA || '', 'bus'); n++; });
+                    tramos.forEach(t => { try { if (traza(t, color, 0, p.NOM_LINIA || '', 'bus')) n++; } catch {} });
                 });
                 busHecho = true;
                 aplicaCapas();
@@ -284,23 +299,37 @@
 
     async function pinta() {
         const m = elMapa();
-        if (dibujado || !m) return;
-        dibujado = true;
-        capa = L.layerGroup();
-        try {
-            await pintaCompiladas();
-        } catch (e) { console.warn('[red] líneas compiladas:', e.message); }
-        try {
-            await pintaMetro();
-        } catch (e) { console.warn('[red] metro de TMB:', e.message); }
-        try {
-            await pintaAmb();
-        } catch (e) { console.warn('[red] bus de AMB:', e.message); }
-        try { pintaTram(); } catch (e) { console.warn('[red] tram:', e.message); }
-        aplicaCapas();
-        aplicaZoom();
-        m.on('zoomend', aplicaZoom);
-        window.addEventListener('capaschange', aplicaCapas);
+        if (!m) return;
+        if (pintando) return pintando;
+        if (!capa) capa = L.layerGroup();
+        // Cada fuente se marca hecha solo si cargó: si una falla, la
+        // siguiente llamada a pinta() la reintenta en vez de quedarse sin
+        // esa red toda la sesión. Al completar una se avisa con 'redlista'
+        // para que los estimados se recoloquen sobre el trazado real.
+        const fuentes = [
+            ['compiladas', pintaCompiladas],
+            ['metro', pintaMetro],
+            ['amb', pintaAmb],
+            ['tram', async () => pintaTram()]
+        ];
+        pintando = (async () => {
+            for (const [nombre, fn] of fuentes) {
+                if (fuentesHechas.has(nombre)) continue;
+                try {
+                    await fn();
+                    fuentesHechas.add(nombre);
+                    window.dispatchEvent(new CustomEvent('redlista', { detail: nombre }));
+                } catch (e) { console.warn('[red] ' + nombre + ':', e.message); }
+            }
+            aplicaCapas();
+            aplicaZoom();
+            if (!escuchando) {
+                escuchando = true;
+                m.on('zoomend', aplicaZoom);
+                window.addEventListener('capaschange', aplicaCapas);
+            }
+        })().finally(() => { pintando = null; });
+        return pintando;
     }
 
     // Alejado se quita: a escala de Catalunya entera la red es ruido, y es
@@ -337,11 +366,12 @@
     window.Red = { pinta, aplicaCapas, destaca, cargaBus: pintaBus, enganchaFondo,
                    get capa() { return capa; } };
 
+    let intentosEspera = 0;
     const espera = setInterval(() => {
         if (elMapa() && window.L) {
             clearInterval(espera);
             enganchaFondo();
             pinta();
-        }
+        } else if (++intentosEspera > 75) clearInterval(espera);
     }, 400);
 })();

@@ -1557,7 +1557,9 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
     display: flex; flex-direction: column; align-items: center;
     font: 800 11px/1.22 system-ui, -apple-system, sans-serif; letter-spacing: .01em;
     white-space: nowrap;
-    transition: transform .22s ease, opacity .25s ease, filter .25s ease;
+    /* Sin transición de transform: al cambiar el tamaño de la cápsula
+       parecía que el vehículo se movía solo. */
+    transition: opacity .25s ease, filter .25s ease;
 }
 /* La punta, que baja desde la chapa hasta el punto exacto */
 .veh::after {
@@ -1594,7 +1596,13 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
     max-width: 108px; overflow: hidden; text-overflow: ellipsis;
 }
 .veh.veh-apinado .veh-r2 { display: none; }
-.veh.veh-apinado::before { display: none; }
+/* Desplazado por antisolape, la punta y el punto apuntarían a un sitio
+   falso: se retiran y la cápsula se lee como apartada, no como posición. */
+.veh.veh-apinado::before, .veh.veh-apinado::after { display: none; }
+/* Posición calculada, distinguible a cualquier zoom: aro discontinuo y ≈
+   en la pestaña. El GPS real lleva aro continuo y sin ≈. */
+.veh-est .veh-chapa { border-style: dashed; }
+.veh-est .veh-l::after { content: '≈'; font-size: .82em; opacity: .85; }
 /* A dónde va y cuánto le falta: encima de todo y solo de cerca (ver
    .veh-lejos), que de lejos son veinte carteles tapando el mapa. */
 .veh-r2 {
@@ -1631,7 +1639,15 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
 }
 /* Con una parada abierta, los trenes de otras líneas se apagan */
 .veh-off { opacity: .28; filter: saturate(.3); }
+/* Atenuado no roba toques a paradas ni al mapa. */
+.veh-icon.veh-off { pointer-events: none !important; }
 .veh-off .veh-pulse { display: none; }
+/* Dato obsoleto: sin pulso y desaturado. El pulso significa «acaba de
+   llegar»; si el origen lleva casi un minuto sin dar noticias, el icono
+   no puede seguir fingiendo que es en vivo. */
+.veh-obsoleto { opacity: .5; filter: grayscale(.75); }
+.veh-obsoleto .veh-pulse { display: none; }
+.veh-obsoleto.veh-parado { animation: none; }
 /* Ficha de un vehículo: desplazada arriba y a la derecha del icono para no
    taparlo, con una punta en diagonal que enlaza el globo con el vehículo. */
 .leaflet-popup.veh-popup {
@@ -2032,6 +2048,7 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
 .veh-icon.veh-seleccionado .veh-chapa {
     box-shadow: 0 0 0 3px rgba(255,255,255,.92), 0 3px 10px rgba(0,0,0,.55);
 }
+.veh-icon.veh-seleccionado .veh { opacity: 1; filter: none; }
 .veh-icon { transition: opacity .14s ease; }
 
 /* ---------- LA PARADA ELEGIDA: UNA AUREOLA, NO OTRO ICONO ----------

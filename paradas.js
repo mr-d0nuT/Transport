@@ -335,6 +335,7 @@
     // Todas devuelven ya el objeto que entiende fetchArrivals().
     async function todas() {
         const out = [];
+        let incompleto = false;   // alguna fuente activa llegó vacía: no memorizar
         const mete = (arr) => { for (const s of arr) out.push(s); };
 
         if (activo('renfe') && typeof RENFE_STATIONS !== 'undefined') {
@@ -351,6 +352,7 @@
         }
         if (activo('metro') && typeof getMetroStations === 'function') {
             const est = await getMetroStations().catch(() => []);
+            if (!est.length) incompleto = true;
             mete(est.map(s => ({ type: 'metro', id: s.id, name: s.name, lines: s.lines, lat: s.lat, lon: s.lon })));
         }
         const verTmb = activo('bus'), verAmb = activo('amb');
@@ -358,6 +360,7 @@
         const porParadaTmb = (verTmb || (verAmb && cruce && cruce.ambMix.size)) ? await lineasTmb() : new Map();
         if (verTmb && typeof getTmbBusStops === 'function') {
             const b = await getTmbBusStops().catch(() => []);
+            if (!b.length) incompleto = true;
             mete(b.map(([code, name, lat, lon]) => {
                 const cod = String(code);
                 const linAmb = cruce && cruce.tmbMix.get(cod);
@@ -372,6 +375,7 @@
         }
         if (verAmb && typeof ensureAmbStops === 'function') {
             const a = await ensureAmbStops().catch(() => []);
+            if (!a.length) incompleto = true;
             mete(a.map(x => {
                 const cod = String(x[0]);
                 const codTmb = cruce && cruce.ambMix.get(cod);
@@ -398,24 +402,35 @@
             // solo se pide cuando de verdad vas a ver paradas de bus.
             if (quiereCat && typeof ensureCatStops === 'function') {
                 const c = await ensureCatStops().catch(() => []);
+                if (!c.length) incompleto = true;
                 mete(c.map(x => ({
                     type: 'cbus', code: x[0], name: x[1], lat: x[2], lon: x[3],
                     shard: x[4], lines: (x[5] || []).join(' ')
                 })));
             }
         }
+        out._incompleto = incompleto;
         return out;
     }
 
-    let memo = null, memoClave = '';
+    let memo = null, memoClave = '', memoPromesa = null, memoPromesaClave = '';
     async function listado() {
         const clave = JSON.stringify(window.Capas ? window.Capas.estado : {}) +
             (typeof catBusData !== 'undefined' && catBusData ? '+cat' : '') +
             (quiereCat ? '+tot' : '');
         if (memo && memoClave === clave) return memo;
-        memo = await todas();
-        memoClave = clave;
-        return memo;
+        // Concurrentes con la misma clave comparten carga; una lista que
+        // llegó incompleta (fuente caída o tardía) no se memoriza, para que
+        // el siguiente repintado reintente en vez de quedarse sin paradas
+        // toda la sesión.
+        if (memoPromesa && memoPromesaClave === clave) return memoPromesa;
+        memoPromesaClave = clave;
+        memoPromesa = (async () => {
+            const lista = await todas();
+            if (!lista._incompleto) { memo = lista; memoClave = clave; }
+            return lista;
+        })().finally(() => { memoPromesa = null; memoPromesaClave = ''; });
+        return memoPromesa;
     }
 
     const clave = s => `${s.type}:${s.code || s.id || s.out || s.name}${s.boca ? '#' + s.boca : ''}`;
@@ -498,9 +513,13 @@
         });
     }
 
+    let generacionPinta = 0;
     async function pinta() {
         const m = elMapa();
         if (!m) return;
+        // Token de generación: si mientras esperábamos fuentes el mapa se
+        // ha movido y otra llamada ha empezado, esta ya no pinta nada.
+        const miGeneracion = ++generacionPinta;
         if (!capa) capa = L.layerGroup().addTo(m);
         const z = m.getZoom();
         const b = m.getBounds().pad(0.12);
@@ -510,6 +529,7 @@
         if (z >= DESDE.cbus && activo('altres')) quiereCat = true;
 
         const lista = await listado();
+        if (miGeneracion !== generacionPinta) return;
         const quiero = new Map();
         // Las paradas de bus vienen de cuatro listas que se solapan: la misma
         // marquesina está en TMB, en AMB y en el fichero del Ministerio con tres
@@ -522,6 +542,11 @@
             for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++)
                 if (ocupadas.has((a + i) + '_' + (b + j))) return true;
             return false;
+        };
+        const candidatos = new Map();   // tipo -> paradas, para repartir el tope
+        const apunta = (pt) => {
+            if (!candidatos.has(pt.type)) candidatos.set(pt.type, []);
+            candidatos.get(pt.type).push(pt);
         };
         for (const s of lista) {
             if (z < (DESDE[s.type] || 14)) continue;
@@ -537,9 +562,8 @@
                     const pt = Object.assign({}, s, {
                         lat: k.lat, lon: k.lon, boca: k.nom || String(k.id), asc: k.asc
                     });
-                    quiero.set(clave(pt), pt);
+                    apunta(pt);
                 }
-                if (quiero.size > TOPE) break;
                 continue;
             }
             if (!b.contains([s.lat, s.lon])) continue;
@@ -547,8 +571,30 @@
                 if (yaHay(s.lat, s.lon)) continue;
                 ocupadas.add(celda(s.lat, s.lon));
             }
-            quiero.set(clave(s), s);
-            if (quiero.size > TOPE) break;
+            apunta(s);
+        }
+        // Tope repartido por turnos entre tipos y, dentro de cada tipo, por
+        // cercanía al centro: antes el orden fijo de operador dejaba a
+        // AMB/altres sin paradas en zonas densas aunque su capa estuviera on.
+        const centro = b.getCenter();
+        const ordenTipos = ['train', 'fgc', 'tram', 'metro', 'bus', 'hbus', 'cbus'];
+        for (const tipo of ordenTipos) {
+            const arr = candidatos.get(tipo);
+            if (arr) arr.sort((p, q) =>
+                (Math.abs(p.lat - centro.lat) + Math.abs(p.lon - centro.lng))
+                - (Math.abs(q.lat - centro.lat) + Math.abs(q.lon - centro.lng)));
+        }
+        let quedan = true;
+        while (quiero.size < TOPE && quedan) {
+            quedan = false;
+            for (const tipo of ordenTipos) {
+                const arr = candidatos.get(tipo);
+                if (!arr || !arr.length) continue;
+                quedan = true;
+                const s = arr.shift();
+                quiero.set(clave(s), s);
+                if (quiero.size >= TOPE) break;
+            }
         }
 
         const grande = talla(z);
@@ -601,9 +647,11 @@
         clearTimeout(pendiente); pendiente = setTimeout(pinta, 220);
     }
 
+    let encendido = false;
     function enciende() {
         const m = elMapa();
-        if (!m) return;
+        if (!m || encendido) return;
+        encendido = true;
         m.on('moveend zoomend', luego);
         window.addEventListener('capaschange', () => { aplicaLineas(); luego(); });
         pinta();
@@ -674,6 +722,13 @@
             items.push({ k, mk, pd, x: p.x, y: p.y, prio: ORDEN_TIPO[mk._tipo] ?? 9 });
         });
 
+        // Rejilla espacial: vecinos solo en celdas contiguas.
+        const rejilla = new Map();
+        items.forEach((it, i) => {
+            const k = Math.floor(it.x / radio) + ':' + Math.floor(it.y / radio);
+            if (!rejilla.has(k)) rejilla.set(k, []);
+            rejilla.get(k).push(i);
+        });
         const usado = new Uint8Array(items.length);
         for (let i = 0; i < items.length; i++) {
             if (usado[i]) continue;
@@ -681,11 +736,14 @@
             usado[i] = 1;
             for (let g = 0; g < grupo.length; g++) {
                 const base = grupo[g];
-                for (let j = i + 1; j < items.length; j++) {
-                    if (usado[j]) continue;
-                    if (Math.hypot(items[j].x - base.x, items[j].y - base.y) <= radio) {
-                        usado[j] = 1;
-                        grupo.push(items[j]);
+                const ci = Math.floor(base.x / radio), cj = Math.floor(base.y / radio);
+                for (let a = ci - 1; a <= ci + 1; a++) for (let bb = cj - 1; bb <= cj + 1; bb++) {
+                    for (const j of (rejilla.get(a + ':' + bb) || [])) {
+                        if (usado[j]) continue;
+                        if (Math.hypot(items[j].x - base.x, items[j].y - base.y) <= radio) {
+                            usado[j] = 1;
+                            grupo.push(items[j]);
+                        }
                     }
                 }
             }
@@ -720,11 +778,14 @@
         if (!m || !m.latLngToContainerPoint || !puestas.size) return [];
         const out = [];
         puestas.forEach(mk => {
-            if (ES_BUS[mk._tipo]) return;
             const el = mk.getElement && mk.getElement();
             if (!el || el.style.display === 'none') return;
             const p = m.latLngToContainerPoint(mk.getLatLng());
-            out.push({ x: p.x, y: p.y });
+            // Con el desplazamiento antisolape aplicado, que es donde se ve.
+            const pd = el.querySelector('.pd');
+            const dx = pd ? parseFloat(pd.style.getPropertyValue('--dx')) || 0 : 0;
+            const dy = pd ? parseFloat(pd.style.getPropertyValue('--dy')) || 0 : 0;
+            out.push({ x: p.x + dx, y: p.y + dy });
         });
         return out;
     }
@@ -766,7 +827,9 @@
                        puntosPantalla, separaSolapadas,
                        get cuantas() { return puestas.size; } };
 
+    let intentosEspera = 0;
     const espera = setInterval(() => {
         if (elMapa() && window.L) { clearInterval(espera); enciende(); }
+        else if (++intentosEspera > 75) clearInterval(espera);   // 30 s y basta
     }, 400);
 })();

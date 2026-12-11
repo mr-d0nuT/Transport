@@ -6,8 +6,12 @@ let db;
 const dbPromise = new Promise((resolve, reject) => {
     if (!window.indexedDB) return resolve(null); // Silent fail
     const request = indexedDB.open(DB_NAME, DB_VERSION);
-    request.onerror = () => resolve(null); // Silent fail on block
-    request.onsuccess = () => { db = request.result; resolve(db); };
+    // Apertura bloqueada (otra pestaña con versión vieja): no colgar para
+    // siempre; a los 3 s se sigue sin caché.
+    const limite = setTimeout(() => resolve(null), 3000);
+    request.onerror = () => { clearTimeout(limite); resolve(null); };
+    request.onblocked = () => { clearTimeout(limite); resolve(null); };
+    request.onsuccess = () => { clearTimeout(limite); db = request.result; resolve(db); };
     request.onupgradeneeded = (e) => {
         const _db = e.target.result;
         if (!_db.objectStoreNames.contains('jsons')) {
@@ -18,15 +22,18 @@ const dbPromise = new Promise((resolve, reject) => {
 
 async function setJSON(key, data) {
     const _db = await dbPromise;
-    if (!_db) return; // DB not available, just ignore cache
+    if (!_db) return false; // DB not available, just ignore cache
     return new Promise((resolve) => {
         try {
             const tx = _db.transaction('jsons', 'readwrite');
             const store = tx.objectStore('jsons');
-            const req = store.put(data, key);
-            req.onsuccess = () => resolve();
-            req.onerror = () => resolve(); // Ignore errors
-        } catch(e) { resolve(); }
+            store.put(data, key);
+            // Resuelve cuando la transacción confirma, no cuando encola:
+            // antes se daba por guardado algo que aún podía abortar.
+            tx.oncomplete = () => resolve(true);
+            tx.onerror = () => resolve(false);
+            tx.onabort = () => resolve(false);
+        } catch(e) { resolve(false); }
     });
 }
 

@@ -47,6 +47,36 @@ const TTL = {
     tmbVivo: 15, tmbPlan: 30, tmbRed: 3600
 }; // segundos
 
+const ESPERA_UPSTREAM = 8000;
+// Ningún upstream puede colgar el relé: aborta a los 8 s y cacheado()
+// sirve el último dato válido marcado como obsoleto si lo hay.
+function fetchConTimeout(url, opciones) {
+    const opts = { ...(opciones || {}) };
+    if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) {
+        opts.signal = AbortSignal.timeout(ESPERA_UPSTREAM);
+    }
+    return fetch(url, opts);
+}
+
+// Rate limit por IP y ventana de un minuto. Es por isolate de Cloudflare
+// (no global perfecto), pero corta el abuso trivial desde curl que el
+// control de Origin no puede ver.
+const LIMITE_MINUTO = 240;
+const CUBOS = new Map();
+function superaLimite(request) {
+    const ip = request.headers.get('CF-Connecting-IP')
+        || (request.headers.get('X-Forwarded-For') || '').split(',')[0].trim()
+        || 'sin-ip';
+    const ventana = Math.floor(Date.now() / 60000);
+    const clave = ip + ':' + ventana;
+    const n = (CUBOS.get(clave) || 0) + 1;
+    CUBOS.set(clave, n);
+    if (CUBOS.size > 2000) {
+        for (const k of CUBOS.keys()) if (!k.endsWith(':' + ventana)) CUBOS.delete(k);
+    }
+    return n > LIMITE_MINUTO;
+}
+
 function esOrigenPermitido(origen) {
     return !!origen && ORIGENES.some(r => r.test(origen));
 }
@@ -95,23 +125,51 @@ async function leerCuerpoLimitado(request, maxBytes) {
 // Caché en memoria del propio worker: con varios usuarios mirando la misma
 // parada, el origen recibe una petición cada 15 s y no una por persona.
 const MEM = new Map();
+const EN_CURSO = new Map();
 async function cacheado(clave, ttl, producir) {
     const hit = MEM.get(clave);
     if (hit && hit.exp > Date.now()) {
         return new Response(hit.cuerpo, { status: hit.status, headers: hit.cabeceras });
     }
-    const res = await producir();
-    const cuerpo = await res.arrayBuffer();
-    const cabeceras = { 'Content-Type': res.headers.get('Content-Type') || 'application/octet-stream' };
-    if (res.ok) {
-        MEM.set(clave, { exp: Date.now() + ttl * 1000, status: res.status, cabeceras, cuerpo });
-        if (MEM.size > 800) MEM.delete(MEM.keys().next().value);
-    }
-    return new Response(cuerpo, { status: res.status, headers: cabeceras });
+    // Coalescing: N peticiones con la caché expirada comparten un solo
+    // fetch upstream en vez de lanzar N.
+    if (EN_CURSO.has(clave)) return EN_CURSO.get(clave).then(r => r.clone());
+    const promesa = (async () => {
+        try {
+            const res = await producir();
+            const cuerpo = await res.arrayBuffer();
+            const cabeceras = { 'Content-Type': res.headers.get('Content-Type') || 'application/octet-stream' };
+            if (res.ok) {
+                MEM.set(clave, { exp: Date.now() + ttl * 1000, status: res.status, cabeceras, cuerpo });
+                if (MEM.size > 800) MEM.delete(MEM.keys().next().value);
+                return new Response(cuerpo, { status: res.status, headers: cabeceras });
+            }
+            // Stale-if-error: mejor el último dato válido, marcado, que un 502.
+            if (res.status >= 500 && hit) {
+                return new Response(hit.cuerpo, {
+                    status: 200,
+                    headers: { ...hit.cabeceras, 'X-Transport-Stale': '1' }
+                });
+            }
+            return new Response(cuerpo, { status: res.status, headers: cabeceras });
+        } catch (e) {
+            if (hit) {
+                return new Response(hit.cuerpo, {
+                    status: 200,
+                    headers: { ...hit.cabeceras, 'X-Transport-Stale': '1' }
+                });
+            }
+            throw e;
+        } finally {
+            EN_CURSO.delete(clave);
+        }
+    })();
+    EN_CURSO.set(clave, promesa);
+    return promesa.then(r => r.clone());
 }
 
 async function ambRealtimes(codigo, env) {
-    const r = await fetch(`${AMB_API}/stops/${codigo}/realtimes`, {
+    const r = await fetchConTimeout(`${AMB_API}/stops/${codigo}/realtimes`, {
         headers: { 'x-api-key': env.AMB_API_KEY, 'Accept': 'application/json' }
     });
     // 204: la parada no tiene buses previstos ahora mismo
@@ -128,7 +186,7 @@ const sinHtml = s => String(s || '')
     .replace(/\s+/g, ' ').trim();
 
 async function ambDisruptions(idioma, env) {
-    const r = await fetch(`${AMB_API}/disruptions?language=${idioma}`, {
+    const r = await fetchConTimeout(`${AMB_API}/disruptions?language=${idioma}`, {
         headers: { 'x-api-key': env.AMB_API_KEY, 'Accept': 'application/json' }
     });
     if (!r.ok) return r;
@@ -144,7 +202,7 @@ async function ambDisruptions(idioma, env) {
 }
 
 async function ambParada(codigo, env) {
-    const r = await fetch(`${AMB_API}/stops/${codigo}`, {
+    const r = await fetchConTimeout(`${AMB_API}/stops/${codigo}`, {
         headers: { 'x-api-key': env.AMB_API_KEY, 'Accept': 'application/json' }
     });
     if (!r.ok) return r;
@@ -166,8 +224,9 @@ async function tmbProxy(subpath, searchParams, env) {
         : subpath.startsWith('v1/planner/') ? TTL.tmbPlan : TTL.tmbVivo;
     const claveCache = `tmb:${subpath}?${[...searchParams.entries()]
         .filter(([k]) => k !== 'app_id' && k !== 'app_key')
-        .map(([k, v]) => `${k}=${v}`).join('&')}`;
-    return cacheado(claveCache, ttl, () => fetch(destino.href, {
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&')}`;
+    return cacheado(claveCache, ttl, () => fetchConTimeout(destino.href, {
         headers: { 'Accept': 'application/json', 'User-Agent': 'transport-bcn-relay/1.0' }
     }));
 }
@@ -177,32 +236,61 @@ let flotaMem = { exp: 0, trenes: [], hora: '' };
 
 async function flotaRenfe() {
     if (flotaMem.exp > Date.now()) return flotaMem;
-    const r = await fetch(FLOTA_URL, { headers: { 'User-Agent': 'transport-bcn-relay/1.0' } });
-    if (!r.ok) throw new Error('visor de Renfe: ' + r.status);
-    const d = await r.json();
-    const trenes = (d.trenes || [])
-        .filter(t => typeof t.latitud === 'number' && typeof t.longitud === 'number')
-        .map(t => ({
-            id: String(t.codTren || t.tripId || ''),
-            l: String(t.codLinea || ''),
-            lat: +(+t.latitud).toFixed(5),
-            lon: +(+t.longitud).toFixed(5),
-            r: parseInt(t.retrasoMin, 10) || 0,
-            act: String(t.codEstAct || ''),
-            sig: String(t.codEstSig || ''),
-            eta: t.horaLlegadaSigEst || '',
-            dst: String(t.codEstDest || ''),
-            via: String(t.nextVia || t.via || ''),
-            acc: !!t.accesible
-        }));
-    flotaMem = { exp: Date.now() + TTL.flota * 1000, trenes, hora: d.fechaActualizacion || '' };
+    let d;
+    try {
+        const r = await fetchConTimeout(FLOTA_URL, { headers: { 'User-Agent': 'transport-bcn-relay/1.0' } });
+        if (!r.ok) throw new Error('visor de Renfe: ' + r.status);
+        d = await r.json();
+    } catch (e) {
+        // Última flota válida marcada obsoleta: el cliente la trata como
+        // dato viejo (sus iconos envejecen) en vez de fingir frescura.
+        if (flotaMem.trenes.length) {
+            flotaMem = { ...flotaMem, exp: Date.now() + TTL.flota * 1000, obsoleto: true };
+            return flotaMem;
+        }
+        throw e;
+    }
+    const vistos = new Set();
+    const trenes = (Array.isArray(d.trenes) ? d.trenes : [])
+        .filter(t => {
+            const id = String(t.codTren || t.tripId || '').trim();
+            const lat = +t.latitud, lon = +t.longitud;
+            if (!id || vistos.has(id)) return false;
+            if (!Number.isFinite(lat) || !Number.isFinite(lon)) return false;
+            if (lat < -90 || lat > 90 || lon < -180 || lon > 180 || (lat === 0 && lon === 0)) return false;
+            vistos.add(id);
+            return true;
+        })
+        .map(t => {
+            const retraso = parseInt(t.retrasoMin, 10);
+            return {
+                id: String(t.codTren || t.tripId || '').trim(),
+                l: String(t.codLinea || ''),
+                lat: +(+t.latitud).toFixed(5),
+                lon: +(+t.longitud).toFixed(5),
+                r: Number.isFinite(retraso) ? retraso : null,
+                act: String(t.codEstAct || ''),
+                sig: String(t.codEstSig || ''),
+                eta: t.horaLlegadaSigEst || '',
+                dst: String(t.codEstDest || ''),
+                via: String(t.nextVia || t.via || ''),
+                acc: !!t.accesible
+            };
+        });
+    flotaMem = { exp: Date.now() + TTL.flota * 1000, trenes, hora: d.fechaActualizacion || '', obsoleto: false };
     return flotaMem;
 }
 
-function recortaBbox(trenes, bbox) {
-    const p = String(bbox || '').split(',').map(Number);
-    if (p.length !== 4 || p.some(isNaN)) return trenes;
+function bboxValido(bbox) {
+    if (!bbox) return true;
+    const p = String(bbox).split(',').map(Number);
+    if (p.length !== 4 || p.some(x => !Number.isFinite(x))) return false;
     const [s, o, n, e] = p;
+    return s >= -90 && n <= 90 && o >= -180 && e <= 180 && s <= n && o <= e;
+}
+function recortaBbox(trenes, bbox) {
+    if (!bbox) return trenes;
+    const [s, o, n, e] = String(bbox).split(',').map(Number);
     return trenes.filter(t => t.lat >= s && t.lat <= n && t.lon >= o && t.lon <= e);
 }
 
@@ -214,6 +302,11 @@ export default {
         // Bloquea peticiones de otros sitios web antes de consumir cuota de AMB/TMB
         if (origen && !esOrigenPermitido(origen)) {
             return json({ error: 'origen no permitido' }, 403, cors);
+        }
+        if (superaLimite(request)) {
+            const r429 = json({ error: 'demasiadas peticiones' }, 429, cors);
+            r429.headers.set('Retry-After', '60');
+            return r429;
         }
         if (request.method !== 'GET' && request.method !== 'POST') {
             return json({ error: 'método no permitido' }, 405, cors);
@@ -241,11 +334,18 @@ export default {
                     return json({ error: 'faltan los secretos TMB_APP_ID / TMB_APP_KEY' }, 503, cors);
                 }
                 if (mTmb[1].includes('..')) return json({ error: 'ruta no válida' }, 400, cors);
+                const PREFIJOS_TMB = ['v1/itransit/', 'v1/imetro/', 'v1/ibus/', 'v1/transit/', 'v1/planner/'];
+                if (!PREFIJOS_TMB.some(p => mTmb[1].startsWith(p))) {
+                    return json({ error: 'ruta TMB no permitida' }, 403, cors);
+                }
                 res = await tmbProxy(mTmb[1], url.searchParams, env);
             } else if (url.pathname === '/renfe/flota') {
+                if (!bboxValido(url.searchParams.get('bbox'))) {
+                    return json({ error: 'bbox no válido' }, 400, cors);
+                }
                 const f = await flotaRenfe();
                 const trenes = recortaBbox(f.trenes, url.searchParams.get('bbox'));
-                res = json({ hora: f.hora, trenes }, 200, cors);
+                res = json({ hora: f.hora, obsoleto: !!f.obsoleto, trenes }, 200, cors);
             } else if (url.searchParams.has('url')) {
                 let destino;
                 try { destino = new URL(url.searchParams.get('url')); } catch { return json({ error: 'url no válida' }, 400, cors); }
@@ -253,23 +353,45 @@ export default {
                     return json({ error: 'destino no permitido' }, 403, cors);
                 }
                 if (request.method === 'POST') {
+                    if (destino.hostname !== 'horarios.renfe.com') {
+                        return json({ error: 'POST solo a horarios de Renfe' }, 403, cors);
+                    }
                     const cuerpoPost = await leerCuerpoLimitado(request, MAX_POST_BYTES);
                     if (cuerpoPost === null) return json({ error: 'cuerpo demasiado grande' }, 413, cors);
-                    res = await fetch(destino.href, {
-                        method: 'POST', body: cuerpoPost,
+                    res = await fetchConTimeout(destino.href, {
+                        method: 'POST', body: cuerpoPost, redirect: 'manual',
                         headers: { 'Content-Type': request.headers.get('Content-Type') || 'application/json' }
                     });
                 } else {
-                    res = await cacheado('paso:' + destino.href, TTL.paso,
-                        () => fetch(destino.href, { headers: { 'User-Agent': 'transport-bcn-relay/1.0' } }));
+                    res = await cacheado('paso:' + destino.href, TTL.paso, async () => {
+                        // Redirecciones revalidadas contra la allowlist, no
+                        // seguidas a ciegas fuera de ella.
+                        let actual = destino;
+                        for (let salto = 0; salto < 4; salto++) {
+                            const r = await fetchConTimeout(actual.href, {
+                                redirect: 'manual',
+                                headers: { 'User-Agent': 'transport-bcn-relay/1.0' }
+                            });
+                            if (r.status < 300 || r.status >= 400) return r;
+                            const loc = r.headers.get('Location');
+                            if (!loc) return r;
+                            actual = new URL(loc, actual);
+                            if (actual.protocol !== 'https:' || !HOSTS.has(actual.hostname)) {
+                                return json({ error: 'redirección no permitida' }, 403, cors);
+                            }
+                        }
+                        return json({ error: 'demasiadas redirecciones' }, 502, cors);
+                    });
                 }
-            } else {
+            } else if (url.pathname === '/') {
                 return json({
                     ok: true,
                     servicio: 'Relé de Som-hi!',
                     clave: !!env.AMB_API_KEY,
                     tmb: !!(env.TMB_APP_ID && env.TMB_APP_KEY)
                 }, 200, cors);
+            } else {
+                return json({ error: 'ruta no encontrada' }, 404, cors);
             }
         } catch (e) {
             const msg = e instanceof Error ? e.message : String(e);
