@@ -171,7 +171,7 @@
         // línea encima. Forma distinta y colores al revés, para no
         // confundirlos ni de lejos.
         return L.divIcon({
-            className: 'veh-icon',
+            className: 'veh-icon veh-' + v.red,
             html: `<div class="veh${v.parado ? ' veh-parado' : ''}" style="--c:${c};--ct:${tinta(c)};--cg:${sobreBlanco(c)}">
                      ${abajo}
                      <b class="veh-l">${esc(v.linea)}</b>
@@ -266,14 +266,41 @@
     // --- lectura de los dos orígenes ---------------------------------------
     const conPlazo = (u, ms) => fetch(u, { cache: 'no-store',
         signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(ms) : undefined });
+    // La API publica variantes (R61/R62/R5R…) que no están en el panel de
+    // líneas: sin normalizar, aislar R6/R5 las escondía y parecía que FGC
+    // no pintaba. La etiqueta conserva la línea real; el filtro usa la base.
+    const lineaFiltroFgc = l => {
+        const n = String(l || '?').trim().toUpperCase();
+        if (/^R6[123R]$/.test(n)) return 'R6';
+        if (/^R5[3R]$/.test(n)) return 'R5';
+        return n;
+    };
     async function deFgc() {
-        const u = `${fgcApi()}/posicionament-dels-trens/records?limit=100`;
-        const r = await conPlazo(u, 8000);
-        if (!r.ok) throw new Error('FGC ' + r.status);
-        const d = await r.json();
+        const base = `${fgcApi()}/posicionament-dels-trens/records?limit=100`;
+        const campos = 'id,lin,geo_point_2d,desti,properes_parades,estacionat_a,en_hora,ut,'
+            + 'ocupacio_mi_percent,ocupacio_ri_percent,ocupacio_m1_percent,ocupacio_m2_percent';
+        let d = null, ultimoError = null;
+        // v174: ODS a veces tarda >8 s en navegador con todo lo demás
+        // cargando; el plazo corto de v173 abortaba FGC en cada ciclo y
+        // Renfe sí salía. 15 s + un reintento sin select.
+        for (const u of [`${base}&select=${campos}`, base]) {
+            try {
+                const r = await conPlazo(u, 15000);
+                if (!r.ok) throw new Error('FGC ' + r.status);
+                d = await r.json();
+                if (d && Array.isArray(d.results)) break;
+                throw new Error('FGC sin resultados');
+            } catch (e) { ultimoError = e; d = null; }
+        }
+        if (!d) throw ultimoError || new Error('FGC');
+        const vistos = new Set();
         return (d.results || []).map(x => {
             const g = x.geo_point_2d || {};
-            if (typeof g.lat !== 'number' || typeof g.lon !== 'number') return null;
+            const lat = Number(g.lat), lon = Number(g.lon);
+            if (!Number.isFinite(lat) || !Number.isFinite(lon) || (!lat && !lon)) return null;
+            const id = 'fgc:' + (x.id || x.ut || `${x.lin}|${lat}|${lon}`);
+            if (vistos.has(id)) return null;
+            vistos.add(id);
             let prox = '';
             try {
                 const m = String(x.properes_parades || '').match(/"parada":\s*"([^"]+)"/);
@@ -282,8 +309,9 @@
             const ocs = ['ocupacio_mi_percent', 'ocupacio_ri_percent', 'ocupacio_m1_percent', 'ocupacio_m2_percent']
                 .map(k => parseFloat(x[k])).filter(n => !isNaN(n));
             return {
-                id: 'fgc:' + (x.id || x.ut || Math.random()),
-                red: 'fgc', linea: x.lin || '?', lat: g.lat, lon: g.lon,
+                id,
+                red: 'fgc', linea: String(x.lin || '?').trim().toUpperCase(),
+                lineaFiltro: lineaFiltroFgc(x.lin), lat, lon,
                 destino: nombreFgc(x.desti) || x.desti || '',
                 siguiente: prox,
                 parado: x.estacionat_a ? (nombreFgc(x.estacionat_a) || x.estacionat_a) : '',
@@ -388,7 +416,7 @@
             if (vivo.marker.isPopupOpen()) vivo.marker.setPopupContent(ficha(v));
             return;
         }
-        const marker = L.marker([v.lat, v.lon], { icon: icono(v), zIndexOffset: 900, interactive: true })
+        const marker = L.marker([v.lat, v.lon], { icon: icono(v), zIndexOffset: v.red === 'fgc' ? 950 : 900, interactive: true })
             .bindPopup(ficha(v), { className: 'veh-popup', closeButton: false, autoPan: false, maxWidth: 250, offset: [0, -4] });
         enganchaTapa(marker);
         marker.addTo(capa);
@@ -414,7 +442,7 @@
             if (v.llegado) return;
             const modo = MODO_RED[v.datos.red] || 'renfe';
             if (window.Capas && (!window.Capas.on(modo)
-                || (window.Capas.lineaOn && !window.Capas.lineaOn(modo, v.datos.linea)))) return;
+                || (window.Capas.lineaOn && !window.Capas.lineaOn(modo, v.datos.lineaFiltro || v.datos.linea)))) return;
             const k = Math.min(1, (ahora - v.t0) / DESLIZA);
             const lat = v.de[0] + (v.a[0] - v.de[0]) * k;
             const lon = v.de[1] + (v.a[1] - v.de[1]) * k;
@@ -449,7 +477,7 @@
         vivos.forEach(v => {
             const modo = MODO_RED[v.datos.red] || 'renfe';
             const ver = window.Capas.on(modo)
-                && (!window.Capas.lineaOn || window.Capas.lineaOn(modo, v.datos.linea));
+                && (!window.Capas.lineaOn || window.Capas.lineaOn(modo, v.datos.lineaFiltro || v.datos.linea));
             const el = v.marker.getElement();
             if (el) el.style.display = ver ? '' : 'none';
         });
@@ -471,7 +499,7 @@
         vivos.forEach(v => {
             const el = v.marker.getElement();
             if (!el) return;
-            el.classList.toggle('veh-off', suyas.size > 0 && !suyas.has(String(v.datos.linea).toUpperCase()));
+            el.classList.toggle('veh-off', suyas.size > 0 && !suyas.has(String(v.datos.lineaFiltro || v.datos.linea).toUpperCase()));
         });
     }
 
@@ -486,18 +514,20 @@
             const bbox = [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()].map(n => n.toFixed(4));
             const pedirFgc = !window.Capas || window.Capas.on('fgc');
             const pedirRenfe = !window.Capas || window.Capas.on('renfe');
-            const [fgc, renfe] = await Promise.all([
-                pedirFgc ? deFgc().catch(e => { console.warn('[en marcha] FGC', e.message); return []; }) : Promise.resolve([]),
-                pedirRenfe ? deRenfe(bbox).catch(e => { console.warn('[en marcha] Renfe', e.message); return []; }) : Promise.resolve([])
+            // Cada fuente pinta en cuanto llega: con Promise.all, la lenta
+            // (FGC/ODS) retenía también a la rápida y, si abortaba, el
+            // ciclo entero parecía sin trenes de esa red.
+            const pinta = lista => {
+                lista.filter(v => b.contains([v.lat, v.lon])).forEach(coloca);
+                barreLosIdos();
+                destaca();
+                aplicaCapas();
+                reparteVehiculos();
+            };
+            await Promise.all([
+                pedirFgc ? deFgc().then(pinta).catch(e => console.warn('[en marcha] FGC', e.message)) : Promise.resolve(),
+                pedirRenfe ? deRenfe(bbox).then(pinta).catch(e => console.warn('[en marcha] Renfe', e.message)) : Promise.resolve()
             ]);
-            const dentro = b;
-            [...fgc, ...renfe]
-                .filter(v => dentro.contains([v.lat, v.lon]))
-                .forEach(coloca);
-            barreLosIdos();
-            destaca();
-            aplicaCapas();
-            reparteVehiculos();
         } finally { pidiendo = false; }
     }
 
