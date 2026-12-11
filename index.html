@@ -13,7 +13,16 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Som-hi!">
-    <meta name="description" content="Consulta en temps real els pròxims busos, metros i trams de la parada més propera a la teva ubicació.">
+    <meta name="description" content="Bus, metro, tram i tren en temps real a tot Espanya: vehicles sobre la seva línia, horaris i rutes porta a porta.">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Som-hi! Amb transport públic">
+    <meta property="og:description" content="Transport públic en temps real a tot Espanya, sobre el mapa.">
+    <meta property="og:image" content="icon-512.png">
+    <meta name="twitter:card" content="summary">
+    <!-- Preconnexió als orígens crítics: el primer pintat no espera DNS+TLS -->
+    <link rel="preconnect" href="https://unpkg.com" crossorigin>
+    <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
+    <link rel="preconnect" href="https://transport-bcn-relay.mr-d0nut.workers.dev" crossorigin>
     <title>Som-hi! Amb transport públic</title>
     <link rel="icon" href="favicon-64.png" type="image/png" sizes="64x64">
     <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
@@ -34,14 +43,14 @@
 
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-    <script src="assets/leaflet.polylineoffset.js?v=189"></script>
+    <script src="assets/leaflet.polylineoffset.js?v=190"></script>
 
     <!-- Teselas vectoriales de OpenFreeMap (gratis y sin API key) sobre Leaflet -->
     <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
     <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
     <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js"></script>
 
-    <link rel="stylesheet" href="styles.css?v=189">
+    <link rel="stylesheet" href="styles.css?v=190">
 </head>
 <body>
 
@@ -50,7 +59,7 @@
     <!-- Rail de iconos del mapa: SVG propios de un mismo sistema (trazo 1.9,
          esquinas redondas, acento de color por botón). La chincheta emoji
          se jubiló: «cerca de mí» es un pulso de ubicación, no un pin. -->
-    <button class="map-fab gps" onclick="searchGPS()" title="Buscar transporte cerca de mí" data-i18n-label="Buscar transporte cerca de mí">
+    <button type="button" class="map-fab gps" onclick="searchGPS()" title="Buscar transporte cerca de mí" data-i18n-label="Buscar transporte cerca de mí">
         <svg class="fab-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
             <circle class="ico-pulso" cx="12" cy="12" r="8.6" stroke="var(--fab-acento)" opacity=".45"/>
             <path d="M12 2.4v3M12 18.6v3M2.4 12h3M18.6 12h3"/>
@@ -58,7 +67,7 @@
             <circle cx="12" cy="12" r="2.15" fill="var(--fab-acento)" stroke="none"/>
         </svg>
     </button>
-    <button class="map-fab ar" onclick="openAR()" title="Ver en realidad aumentada" data-i18n-label="Ver en realidad aumentada">
+    <button type="button" class="map-fab ar" onclick="openAR()" title="Ver en realidad aumentada" data-i18n-label="Ver en realidad aumentada">
         <svg class="fab-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
             <path d="M3.6 8.2V5.4a1.8 1.8 0 0 1 1.8-1.8h2.8M15.8 3.6h2.8a1.8 1.8 0 0 1 1.8 1.8v2.8M20.4 15.8v2.8a1.8 1.8 0 0 1-1.8 1.8h-2.8M8.2 20.4H5.4a1.8 1.8 0 0 1-1.8-1.8v-2.8"/>
             <circle cx="11" cy="13" r="3.6"/>
@@ -66,7 +75,7 @@
             <path d="M17.9 6.1l.75 1.9 1.9.75-1.9.75-.75 1.9-.75-1.9-1.9-.75 1.9-.75z" fill="var(--fab-acento)" stroke="none"/>
         </svg>
     </button>
-    <button class="map-fab capas-mapa" id="mapLayerFab" data-capa="transporte" onclick="cambiaCapaMapa()" title="Cambiar capa del mapa" data-i18n-label="Cambiar capa del mapa">
+    <button type="button" class="map-fab capas-mapa" id="mapLayerFab" data-capa="transporte" onclick="cambiaCapaMapa()" title="Cambiar capa del mapa" data-i18n-label="Cambiar capa del mapa">
         <svg class="fab-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
             <g class="capa-ico capa-transporte">
                 <path d="M12 3.4 21 8l-9 4.6L3 8z" fill="var(--fab-acento)" fill-opacity=".18"/>
@@ -88,7 +97,7 @@
             </g>
         </svg>
     </button>
-    <button class="map-fab lupa" id="searchFab" onclick="abreBuscador()" title="Buscar" data-i18n-label="Buscar">
+    <button type="button" class="map-fab lupa" id="searchFab" onclick="abreBuscador()" title="Buscar" data-i18n-label="Buscar">
         <svg class="fab-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="10.6" cy="10.6" r="6.9"/>
             <path d="M15.7 15.7 20.6 20.6"/>
@@ -148,7 +157,7 @@
             <path class="hb-flecha" d="M42.1 33.2l-8.9 4c-.6.26-.55 1.1.06 1.3l3.5 1.25 1.25 3.5c.2.6 1.05.66 1.3.06z" fill="#fff"/>
         </svg>
     </button>
-    <button id="tripRecenter" onclick="recenterTrip()" title="Centrar en mi posición" data-i18n-label="Centrar en mi posición">
+    <button type="button" id="tripRecenter" onclick="recenterTrip()" title="Centrar en mi posición" data-i18n-label="Centrar en mi posición">
         <svg class="fab-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="8.8"/>
             <path d="M12 3.2v2.2M12 18.6v2.2M3.2 12h2.2M18.6 12h2.2"/>
@@ -157,11 +166,13 @@
             <circle cx="12" cy="12" r="1.25" fill="currentColor" stroke="none"/>
         </svg>
     </button>
-    <button type="button" id="installFab" hidden>
+    <div id="installFab" hidden>
+        <button type="button" class="install-main">
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11m0 0 4.2-4.2M12 14 7.8 9.8"/><path d="M4 17v2.2A1.8 1.8 0 0 0 5.8 21h12.4A1.8 1.8 0 0 0 20 19.2V17"/></svg>
         <span class="install-text">Instal·la Som-hi!</span>
-        <span class="install-tanca" role="button" aria-label="Tanca">✕</span>
-    </button>
+        </button>
+        <button type="button" class="install-tanca" aria-label="Tanca">✕</button>
+    </div>
     <div class="map-hint-pill"><span data-i18n="Mantén pulsado el mapa para explorar">Mantén pulsado el mapa para explorar</span></div>
 
     <!-- Intro: las líneas convergen en el dónut mientras el mapa carga
@@ -180,7 +191,7 @@
             <circle class="intro-punto" r="6" fill="#7b3fa0"><animateMotion dur="1.15s" begin=".46s" fill="freeze" path="M180 370 C180 300 180 240 180 180"/></circle>
         </svg>
         <div class="splash-name" data-i18n="¡Vamos! En transporte público">Som-hi! Amb transport públic</div>
-        <img src="./icon-512.png" alt="" class="img-donut" onerror="this.style.display='none'">
+        <img src="./icon-512.png" alt="" width="128" height="128" decoding="async" class="img-donut" onerror="this.style.display='none'">
         <div class="intro-acciones">
             <button type="button" class="intro-sonido" aria-pressed="false" aria-label="Activar el so de la intro">
                 <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
@@ -198,15 +209,15 @@
         <div>
             <div class="topbar-title-row">
                 <h1 data-i18n="¡Vamos!">Som-hi!</h1>
-                <span class="app-ver" id="appVer">v189</span>
+                <span class="app-ver" id="appVer">v190</span>
             </div>
             <div class="subtitle" data-i18n="en transporte público">amb transport públic</div>
         </div>
         <div class="lang-wrap">
-            <button class="lang-btn" id="langBtn" onclick="toggleLangMenu(event)" aria-haspopup="true" aria-expanded="false" data-i18n-label="Idioma"></button>
+            <button type="button" class="lang-btn" id="langBtn" onclick="toggleLangMenu(event)" aria-haspopup="true" aria-expanded="false" data-i18n-label="Idioma"></button>
             <div class="lang-menu" id="langMenu"></div>
         </div>
-        <button class="tema-btn" id="temaBtn" onclick="cambiaTema()" data-i18n-label="Modo claro u oscuro" aria-label="Modo claro u oscuro"></button>
+        <button type="button" class="tema-btn" id="temaBtn" onclick="cambiaTema()" data-i18n-label="Modo claro u oscuro" aria-label="Modo claro u oscuro"></button>
     </header>
 
     <!-- Panel de navegación en vivo (Iniciar trayecto) -->
@@ -217,7 +228,7 @@
             <div class="trip-stat"><b id="tripRemDist">—</b><span data-i18n="restante">restante</span></div>
             <div class="trip-stat"><b id="tripRemTime">—</b><span data-i18n="aprox.">aprox.</span></div>
             <div class="trip-stat trip-stat-eta"><b id="tripEta">—</b><span data-i18n="llegada">llegada</span></div>
-            <button class="trip-sound" id="tripSound" onclick="cambiaSonido()" aria-pressed="true"
+            <button type="button" class="trip-sound" id="tripSound" onclick="cambiaSonido()" aria-pressed="true"
                     title="Avisos con sonido y voz" data-i18n-label="Avisos con sonido y voz">🔔</button>
         </div>
         <div class="trip-mejora" id="tripMejora"></div>
@@ -225,13 +236,13 @@
         <div class="trip-stops" id="tripStops"></div>
         <div class="trip-alert" id="tripAlert">
             <span id="tripAlertText" data-i18n="Te has desviado de la ruta.">Te has desviado de la ruta.</span>
-            <button onclick="replanFromTrip()" data-i18n="Recalcular">Recalcular</button>
+            <button type="button" onclick="replanFromTrip()" data-i18n="Recalcular">Recalcular</button>
         </div>
         <div class="trip-actions">
-            <button class="trip-ar" onclick="openAR()">📷 AR</button>
-            <button class="trip-alt" onclick="tripAlternatives()">🔀 <span data-i18n="Alternativa">Alternativa</span></button>
-            <button class="trip-share" onclick="compartirLlegada()" title="Compartir mi llegada" data-i18n-label="Compartir mi llegada">📤</button>
-            <button class="trip-end" onclick="stopTrip()">■ <span data-i18n="Finalizar">Finalizar</span></button>
+            <button type="button" class="trip-ar" onclick="openAR()">📷 AR</button>
+            <button type="button" class="trip-alt" onclick="tripAlternatives()">🔀 <span data-i18n="Alternativa">Alternativa</span></button>
+            <button type="button" class="trip-share" onclick="compartirLlegada()" title="Compartir mi llegada" data-i18n-label="Compartir mi llegada">📤</button>
+            <button type="button" class="trip-end" onclick="stopTrip()">■ <span data-i18n="Finalizar">Finalizar</span></button>
         </div>
         <div id="tripAltPanel"></div>
     </div>
@@ -246,9 +257,12 @@
         <div class="search-bar">
             <div class="dest-wrap">
                 <input type="text" id="destInput" class="dest-input" placeholder="Parada o destino…" data-i18n-ph="Parada o destino…"
-                       autocomplete="off" enterkeyhint="search" oninput="onDestInput()" onkeydown="onBuscaTecla(event)">
-                <button class="dest-clear" id="destClear" onclick="clearDest()" data-i18n-label="Borrar destino">✕</button>
-                <div class="dest-suggestions" id="destSuggestions"></div>
+                       autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"
+                       role="combobox" aria-expanded="false" aria-controls="destSuggestions" aria-autocomplete="list"
+                       aria-label="Parada o destino" data-i18n-label="Parada o destino"
+                       oninput="onDestInput()" onkeydown="onBuscaTecla(event)">
+                <button type="button" class="dest-clear" id="destClear" onclick="clearDest()" data-i18n-label="Borrar destino">✕</button>
+                <div class="dest-suggestions" id="destSuggestions" role="listbox" aria-label="Parada o destino" data-i18n-label="Parada o destino"></div>
             </div>
             <button class="home-btn" id="homeBtn" type="button">🏠</button>
         </div>
@@ -270,8 +284,8 @@
                     <div class="journey-head-title" id="journeyTitle"></div>
                     <div class="journey-head-sub" id="journeySub"></div>
                 </div>
-                <button onclick="replanJourney()" title="Recalcular rutas" data-i18n-label="Recalcular rutas">🔄</button>
-                <button onclick="closeJourney()" title="Cerrar rutas" data-i18n-label="Cerrar rutas">✕</button>
+                <button type="button" onclick="replanJourney()" title="Recalcular rutas" data-i18n-label="Recalcular rutas">🔄</button>
+                <button type="button" onclick="closeJourney()" title="Cerrar rutas" data-i18n-label="Cerrar rutas">✕</button>
             </div>
             <div id="journeyResults" class="bus-list"></div>
         </div>
@@ -294,15 +308,15 @@
                     <div class="stop-aviso" id="stopAviso" style="display:none"></div>
                 </div>
                 <div class="stop-actions">
-                    <button class="share-btn" onclick="shareStop()" title="Compartir parada" data-i18n-label="Compartir parada">📤</button>
-                    <button class="fav-btn" id="favBtn" onclick="toggleFav()" title="Guardar en favoritas" data-i18n-label="Guardar en favoritas">★</button>
-                    <button class="close-stop-btn" onclick="cierraFicha()" title="Cerrar parada" data-i18n-label="Cerrar parada">✕</button>
+                    <button type="button" class="share-btn" onclick="shareStop()" title="Compartir parada" data-i18n-label="Compartir parada">📤</button>
+                    <button type="button" class="fav-btn" id="favBtn" onclick="toggleFav()" title="Guardar en favoritas" data-i18n-label="Guardar en favoritas">★</button>
+                    <button type="button" class="close-stop-btn" onclick="cierraFicha()" title="Cerrar parada" data-i18n-label="Cerrar parada">✕</button>
                 </div>
             </div>
             <div class="refresh-row">
                 <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
                 <span class="refresh-text" id="refreshText"></span>
-                <button class="refresh-now" onclick="refreshNow()" title="Actualizar ahora" data-i18n-label="Actualizar ahora">🔄</button>
+                <button type="button" class="refresh-now" onclick="refreshNow()" title="Actualizar ahora" data-i18n-label="Actualizar ahora">🔄</button>
             </div>
         </div>
 
@@ -316,6 +330,7 @@
     <!-- El error y el «buscando…» viven FUERA del panel: dentro, ocupaban la
          columna de la derecha y empujaban los botones del mapa cada vez que la
          app arrancaba. Flotando centrados no mueven nada de su sitio. -->
+    <div id="offlinePill" class="offline-pill" role="status" aria-live="polite" hidden></div>
     <div id="errorBox" class="error-msg" role="alert"></div>
     <div id="loading" class="status-msg" aria-live="polite"></div>
 
@@ -325,7 +340,7 @@
          la tarjeta de vuelta a casa; al cerrarla vuelven a su sitio. -->
     <div id="casaDialog" class="casa-dialog" style="display:none" onclick="if(event.target===this) cierraDialogoCasa()">
         <div class="casa-dialog-caja" role="dialog" aria-modal="true" aria-label="Casa">
-            <button class="casa-dialog-x" onclick="cierraDialogoCasa()" aria-label="Cerrar" data-i18n-label="Cerrar">✕</button>
+            <button type="button" class="casa-dialog-x" onclick="cierraDialogoCasa()" aria-label="Cerrar" data-i18n-label="Cerrar">✕</button>
             <div class="casa-dialog-cuerpo"></div>
         </div>
     </div>
@@ -375,19 +390,19 @@
         <div class="ar-topbar">
             <div class="ar-title" data-i18n="Paradas alrededor">Paradas alrededor</div>
             <span class="ar-tier" id="arTier">…</span>
-            <button class="ar-close" onclick="closeAR()" data-i18n-label="Cerrar realidad aumentada">✕ <span data-i18n="Salir">Salir</span></button>
+            <button type="button" class="ar-close" onclick="closeAR()" data-i18n-label="Cerrar realidad aumentada">✕ <span data-i18n="Salir">Salir</span></button>
         </div>
         <div class="ar-hint" id="arHint" data-i18n="Mueve el móvil para calibrar la brújula 🔄">Mueve el móvil para calibrar la brújula 🔄</div>
     </div>
 
-    <script src="./logos.js?v=189"></script>
-    <script src="db.js?v=189"></script>
-    <script src="fichas.js?v=189"></script>
-    <script src="viaje.js?v=189"></script>
-    <script src="trayecto.js?v=189"></script>
-    <script src="intro.js?v=189"></script>
-    <script src="./pwa.js?v=189"></script>
-    <script src="app.js?v=189"></script>
+    <script src="./logos.js?v=190"></script>
+    <script src="db.js?v=190"></script>
+    <script src="fichas.js?v=190"></script>
+    <script src="viaje.js?v=190"></script>
+    <script src="trayecto.js?v=190"></script>
+    <script src="intro.js?v=190"></script>
+    <script src="./pwa.js?v=190"></script>
+    <script src="app.js?v=190"></script>
 <!-- ===== dOnuT badge · mr_d0nuT ===== -->
 <script>
 /* Distintivo de autoría de mr_d0nuT: botón flotante con el dónut que abre
@@ -492,16 +507,16 @@
 })();
 </script>
 <!-- ===== /dOnuT badge ===== -->
-<script src="./bottom_sheet.js?v=189"></script>
-<script src="./capas.js?v=189"></script>
-<script src="./linea.js?v=189"></script>
-    <script src="./network.js?v=189"></script>
-<script src="./nap.js?v=189"></script>
-<script src="./paradas.js?v=189"></script>
-<script src="./nap-rt.js?v=189"></script>
-<script src="./vehicles.js?v=189"></script>
-<script src="./estimados.js?v=189"></script>
-    <script src="./encuadre.js?v=189"></script>
-    <script src="./timeline.js?v=189"></script>
+<script src="./bottom_sheet.js?v=190"></script>
+<script src="./capas.js?v=190"></script>
+<script src="./linea.js?v=190"></script>
+    <script src="./network.js?v=190"></script>
+<script src="./nap.js?v=190"></script>
+<script src="./paradas.js?v=190"></script>
+<script src="./nap-rt.js?v=190"></script>
+<script src="./vehicles.js?v=190"></script>
+<script src="./estimados.js?v=190"></script>
+    <script src="./encuadre.js?v=190"></script>
+    <script src="./timeline.js?v=190"></script>
 </body>
 </html>
