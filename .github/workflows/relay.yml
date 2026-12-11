@@ -6,10 +6,11 @@ name: Despliega el relé de Cloudflare
 # cualquier arreglo del relé se quedaba sin publicar hasta que alguien se
 # acordaba.
 #
-# Ahora se despliega solo cada vez que cambia algo de relay/. El secreto
-# AMB_API_KEY se sube al worker en la misma tirada desde el secreto del
-# repositorio: un worker recién creado funciona sin tocar nada a mano, y la
-# clave no pasa en ningún momento por el código ni por la web pública.
+# Ahora se despliega solo cada vez que cambia algo de relay/. Los secretos
+# AMB_API_KEY y NAP_API_KEY se suben al worker en la misma tirada desde los
+# secretos del repositorio (NAP_API_KEY ya existe: lo usan los workflows
+# del catálogo/celdas): un worker recién creado funciona sin tocar nada a
+# mano, y ninguna clave pasa por el código ni por la web pública.
 #
 # ÚNICO PASO MANUAL, y una sola vez: crear un token en Cloudflare
 # (My Profile → API Tokens → Create Token → plantilla «Edit Cloudflare
@@ -48,7 +49,9 @@ jobs:
           fi
 
       - name: Probar el worker antes de desplegarlo
-        run: node tests/test_syntax.js
+        run: |
+          node tests/test_syntax.js
+          node tests/test_nap_rt.js
 
       - name: Publicar el worker
         uses: cloudflare/wrangler-action@v4
@@ -59,14 +62,16 @@ jobs:
           workingDirectory: relay
           secrets: |
             AMB_API_KEY
+            NAP_API_KEY
         env:
           AMB_API_KEY: ${{ secrets.AMB_API_KEY }}
+          NAP_API_KEY: ${{ secrets.NAP_API_KEY }}
 
       # Desplegar sin comprobar es justo lo que nos ha tenido semanas con
       # workflows muertos sin enterarnos. Aquí se le pregunta al propio relé
       # si está vivo y si tiene la clave; Cloudflare tarda unos segundos en
       # propagar la versión nueva, de ahí los reintentos.
-      - name: Comprobar que el relé responde y tiene la clave
+      - name: Comprobar que el relé responde y tiene las claves
         run: |
           # La misma URL que llama la app (RELAY en app.js).
           URL="https://transport-bcn-relay.mr-d0nut.workers.dev/"
@@ -74,9 +79,9 @@ jobs:
             cuerpo=$(curl -fsS --max-time 20 "$URL" || true)
             echo "intento $intento: $cuerpo"
             case "$cuerpo" in
-              *'"clave":true'*) echo "El relé responde y tiene la clave de AMB"; exit 0 ;;
+              *'"clave":true'*'"nap":true'*) echo "El relé responde y tiene las claves de AMB y del NAP"; exit 0 ;;
             esac
             sleep 10
           done
-          echo "::error::El relé no ha contestado con clave:true. Último cuerpo: $cuerpo"
+          echo "::error::El relé no ha contestado con clave:true y nap:true. Último cuerpo: $cuerpo"
           exit 1
