@@ -289,11 +289,19 @@ class TestNap(unittest.TestCase):
                            comunidades=("Aragón",)), caducado),
                  (conjunto(22, "Muerta", "Muerta",
                            comunidades=("Andalucía",)), muerto)]
-        out, _resultado, _celdas, paradas = self._compila(feeds, "nap3")
+        out, resultado, _celdas, paradas = self._compila(feeds, "nap3")
         nombres = {p[1] for p in paradas}
         self.assertIn("A", nombres)          # empieza en 30 días: entra
         self.assertIn("C", nombres)          # caducó hace 100 días: entra
-        self.assertNotIn("E", nombres)       # caducó hace 500: papel viejo
+        # Caducó hace 500 días y es el único servicio de su feed: entra
+        # como presente caducado declarado, no desaparece en silencio.
+        self.assertIn("E", nombres)
+        informe = resultado["informe"]
+        self.assertEqual(informe["20"]["estado_calendario"], "futuro")
+        self.assertEqual(informe["21"]["estado_calendario"], "caducado")
+        self.assertEqual(informe["22"]["estado_calendario"], "caducado")
+        self.assertEqual(informe["22"]["fecha_max"],
+                         (hoy - datetime.timedelta(500)).isoformat())
         # Y con sus fechas reales, no con fechas inventadas de hoy.
         fechas = set()
         for raiz, _dirs, ficheros in os.walk(os.path.join(out, "h")):
@@ -500,6 +508,114 @@ class TestNap(unittest.TestCase):
                 self.assertEqual({p[1] for p in paradas},
                                  {"Puerto A", "Puerto B"}, nombre)
 
+    def test_ourense_y_balearia_caducados_presentes(self):
+        # Réplica exacta del diagnóstico CI 48792971787: feeds perfectos
+        # con viajes_vivos=0 porque su calendario real ya caducó.
+        # Ourense: calendar 539/540/541 en 20230101..20241231 y servicio
+        # centinela 999 en 99990101..99991231. Baleària: sin calendar,
+        # calendar_dates tipo 1 con service_id=fecha, todas pasadas.
+        d = self.tmp.name
+
+        def crudo(path, ficheros):
+            with zipfile.ZipFile(path, "w") as zf:
+                for nombre, texto in ficheros.items():
+                    zf.writestr(nombre, texto)
+
+        def base(rutas, paradas, viajes, horarios):
+            return {
+                "agency.txt": "agency_id,agency_name,agency_url,"
+                              "agency_timezone\nA,Op,https://x.invalid,"
+                              "Europe/Madrid\n",
+                "routes.txt": "route_id,agency_id,route_short_name,"
+                              "route_long_name,route_type\n" + rutas,
+                "stops.txt": "stop_id,stop_name,stop_lat,stop_lon,"
+                             "location_type\n" + paradas,
+                "trips.txt": "route_id,service_id,trip_id,trip_headsign\n"
+                             + viajes,
+                "stop_times.txt": "trip_id,arrival_time,departure_time,"
+                                  "stop_id,stop_sequence\n" + horarios,
+            }
+
+        ourense = os.path.join(d, "ourense.zip")
+        ficheros = base(
+            "".join(f"R{i},A,{i},A{i} - B{i},3\n" for i in range(12)),
+            "S1,Ourense Centro,42.336,-7.864,0\n"
+            "S2,Ourense Estación,42.340,-7.860,0\n",
+            "".join(f"R{i},{539 + i % 3},T{i},Estación\n" for i in range(12)),
+            "".join(f"T{i},08:00:00,08:00:00,S1,1\n"
+                    f"T{i},08:10:00,08:10:00,S2,2\n" for i in range(12)))
+        ficheros["calendar.txt"] = (
+            "service_id,monday,tuesday,wednesday,thursday,friday,saturday,"
+            "sunday,start_date,end_date\n"
+            "539,1,1,1,1,1,0,0,20230101,20241231\n"
+            "540,0,0,0,0,0,1,0,20230101,20241231\n"
+            "541,0,0,0,0,0,0,1,20230101,20241231\n"
+            "999,1,1,1,1,1,1,1,99990101,99991231\n")
+        crudo(ourense, ficheros)
+
+        balearia = os.path.join(d, "balearia.zip")
+        fechas = [datetime.date(2024, 6, 17) + datetime.timedelta(days=i)
+                  for i in range(288)]
+        ficheros = base(
+            "".join(f"F{i},A,F{i},Palma - Alcúdia {i},4\n" for i in range(12)),
+            "P1,Port de Palma,39.560,2.640,1\n"
+            "P2,Port d'Alcúdia,39.835,3.140,1\n",
+            "".join(f"F{i},{fechas[i * 24].strftime('%Y%m%d')},V{i},Alcúdia\n"
+                    for i in range(12)),
+            "".join(f"V{i},09:00:00,09:00:00,P1,1\n"
+                    f"V{i},11:00:00,11:00:00,P2,2\n" for i in range(12)))
+        ficheros["calendar_dates.txt"] = (
+            "service_id,date,exception_type\n" + "".join(
+                f"{f.strftime('%Y%m%d')},{f.strftime('%Y%m%d')},1\n"
+                for f in fechas))
+        crudo(balearia, ficheros)
+
+        feeds = [(conjunto(1387, "Autobús urbano de Ourense", "Avanza",
+                           comunidades=("Galicia",)), ourense),
+                 (conjunto(1326, "Ferry Baleària", "Baleària",
+                           comunidades=("Islas Baleares",)), balearia)]
+        out, resultado, _celdas, paradas = self._compila(feeds, "nap-cad")
+        informe = resultado["informe"]
+        for cid in ("1387", "1326"):
+            self.assertEqual(informe[cid]["lineas_vivas"], 12, cid)
+            self.assertGreater(informe[cid]["viajes_vivos"], 0, cid)
+            self.assertEqual(informe[cid]["estado_calendario"], "caducado", cid)
+            self.assertNotIn("diagnostico", informe[cid], cid)
+        # Fechas reales más cercanas: Ourense cierra 2024-12-31 (martes,
+        # servicio 539) y el centinela 9999 no contamina; Baleària, su
+        # última fecha de calendar_dates.
+        self.assertEqual(informe["1387"]["fecha_max"], "2024-12-31")
+        self.assertEqual(informe["1326"]["fecha_max"],
+                         fechas[11 * 24].isoformat())
+        nombres = {p[1] for p in paradas}
+        self.assertTrue({"Ourense Centro", "Port de Palma"} <= nombres)
+        fechas_compiladas = set()
+        for raiz, _dirs, ficheros_h in os.walk(os.path.join(out, "h")):
+            for fichero in ficheros_h:
+                with open(os.path.join(raiz, fichero), encoding="utf-8") as f:
+                    fechas_compiladas.update(json.load(f)["dates"])
+        self.assertIn("20241231", fechas_compiladas)
+        self.assertFalse(any(f.startswith("9999")
+                             for f in fechas_compiladas))
+        # La validación los cuenta presente-caducados (aviso), no cero:
+        # ningún fallo puede nombrarlos aunque el manifiesto mienta
+        # (Ourense vigencia hasta 9999, Baleària hasta 2029).
+        catalogo = {"conjuntos": [
+            {**conjunto(1387, "Autobús urbano de Ourense", "Avanza",
+                        comunidades=("Galicia",)),
+             "ficheros": [{"id": 1, "tipo": "GTFS-ZIP", "paradas": 2,
+                           "rutas": 12, "desde": "2022-12-31T00:00:00",
+                           "hasta": "9999-12-30T00:00:00"}]},
+            {**conjunto(1326, "Ferry Baleària", "Baleària",
+                        comunidades=("Islas Baleares",)),
+             "ficheros": [{"id": 2, "tipo": "GTFS-ZIP", "paradas": 2,
+                           "rutas": 12, "desde": "2024-06-16T00:00:00",
+                           "hasta": "2029-12-31T00:00:00"}]}]}
+        fallos = validate_nap.valida(out, catalogo,
+                                     hoy=datetime.date(2026, 12, 11))
+        self.assertFalse(any("1387" in f or "1326" in f for f in fallos),
+                         fallos)
+
     def test_diagnostico_conjunto_a_cero(self):
         # Si aun así un conjunto queda a cero, el informe trae el embudo
         # estructural para saber en qué etapa muere, y validate lo imprime.
@@ -511,7 +627,10 @@ class TestNap(unittest.TestCase):
              [(f"R{i}", f"T{i}", "B") for i in range(12)],
              [(f"T{i}", "08:00:00", "S1", 1) for i in range(12)] +
              [(f"T{i}", "08:10:00", "S2", 2) for i in range(12)],
-             calendario=("20200101", "20201231"))
+             calendario=("20200101", "20201231"),
+             # Anulada su última fecha real: ni el rescate de caducados
+             # puede inventar servicio; queda a cero y con diagnóstico.
+             fechas=[["S1", "20201231", 2]])
         out, resultado, _celdas, _paradas = self._compila(
             [(conjunto(1387, "Autobús urbano de Ourense", "Avanza",
                        comunidades=("Galicia",)), ruta)], "nap-diag")

@@ -254,8 +254,11 @@
     const fmtFecha = yyyymmdd => {
         const d = new Date(+yyyymmdd.slice(0, 4), +yyyymmdd.slice(4, 6) - 1,
                            +yyyymmdd.slice(6, 8));
-        return d.toLocaleDateString(locale(),
-            { weekday: 'short', day: 'numeric', month: 'short' });
+        // Con año si no es el actual: un horario caducado en 2024 no
+        // puede leerse como si fuera de este diciembre.
+        const opts = { weekday: 'short', day: 'numeric', month: 'short' };
+        if (d.getFullYear() !== new Date().getFullYear()) opts.year = 'numeric';
+        return d.toLocaleDateString(locale(), opts);
     };
 
     async function salidas(stop, horizonteMin = 480) {

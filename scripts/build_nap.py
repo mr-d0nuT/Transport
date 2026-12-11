@@ -23,6 +23,7 @@ import hashlib
 import collections
 import concurrent.futures
 import csv
+import datetime
 import io
 import json
 import math
@@ -669,10 +670,24 @@ def construir(feeds, out_dir, days_ahead=10, merged_path=None):
     vivas = resultado.pop("lineas_vivas_por_conjunto", {})
     servidas = resultado.pop("paradas_por_conjunto", {})
     viajes_vivos = resultado.pop("viajes_vivos_por_conjunto", {})
+    fechas_conjunto = resultado.pop("fechas_por_conjunto", {})
+    hoy = datetime.date.today().isoformat()
     informe = {}
     for conjunto, _ruta in feeds:
         cid = conjunto["id"]
         st = fusion.stats_conjunto.get(cid, {})
+        rango = fechas_conjunto.get(str(cid))
+        # Estado honesto del calendario compilado: una línea presente con
+        # horario caducado/futuro no es una línea vigente ni una línea
+        # desaparecida; validate_nap.py lo avisa y la ficha lo declara.
+        if not rango:
+            estado = "sin_servicio"
+        elif rango[1] < hoy:
+            estado = "caducado"
+        elif rango[0] > hoy:
+            estado = "futuro"
+        else:
+            estado = "vigente"
         informe[str(cid)] = {
             "nombre": conjunto.get("nombre", ""),
             "comunidades": sorted({r["nombre"] for r in conjunto.get("regiones") or []
@@ -684,6 +699,9 @@ def construir(feeds, out_dir, days_ahead=10, merged_path=None):
             "paradas_canonicas": st.get("paradas_canonicas", 0),
             "paradas_servidas": servidas.get(str(cid), 0),
             "viajes_vivos": viajes_vivos.get(str(cid), 0),
+            "estado_calendario": estado,
+            "fecha_min": rango[0] if rango else None,
+            "fecha_max": rango[1] if rango else None,
         }
     # Diagnóstico definitivo de los conjuntos que quedaron a cero (o
     # bajo el umbral de validación): va en el informe y al log, y el

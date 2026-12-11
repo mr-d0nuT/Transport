@@ -130,7 +130,14 @@ compilado conjunto a conjunto:
   Santander 2026-06, Terrassa 2026-05) desaparecían enteros. Ahora se
   compilan con sus fechas reales (próximas si vienen, última si caducó
   hace <400 días) y la ficha dice «próximo servicio…» / «horario
-  caducado el…».
+  caducado el…». Si el feed entero caducó hace más (Ourense
+  2023..2024 con centinela 9999, Baleària solo con `calendar_dates`
+  pasadas pese a vigencia del manifiesto hasta 2029), compila igual con
+  su fecha real más cercana como **presente caducado declarado**: el
+  informe lleva `estado_calendario` y rango real, la validación avisa
+  sin bloquear y nunca lo cuenta como vigente; desaparecer en silencio
+  es lo único prohibido. Las fechas centinela (año ≥9000) no son
+  servicio real y no se rescatan.
 - **Cercanías fuera de Catalunya estaba excluido** por conjunto y por
   agencia, pero la fuente propia solo cubre Rodalies: Madrid, València o
   Sevilla se quedaban sin cercanías. Entra; en Catalunya manda la propia.

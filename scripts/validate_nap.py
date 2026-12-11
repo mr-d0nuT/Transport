@@ -10,10 +10,15 @@ Comprueba, con el manifiesto (nap-catalog.json) y el informe por conjunto
 que deja build_nap.py (nap/informe.json):
 
 1. Totales y manifiesto ligero (lo que ya miraba el workflow).
-2. Por conjunto vigente: las rutas que no se deduplicaron ni están
-   cubiertas por fuente propia tienen que estar vivas en los horarios.
-   Si un feed vigente se queda a cero (calendario, deduplicación, lo que
-   sea), el build falla y no se publica una España con un agujero nuevo.
+2. Por conjunto: las rutas que no se deduplicaron ni están cubiertas por
+   fuente propia tienen que estar presentes en los horarios. Si un feed
+   se queda a cero (calendario, deduplicación, lo que sea), el build
+   falla y no se publica una España con un agujero nuevo. Un feed entero
+   caducado o futuro (Ourense, Baleària) compila con sus fechas reales
+   más cercanas y cuenta como presente-caducado/futuro declarado: se
+   avisa con su rango real, no bloquea, y nunca se cuenta como vigente.
+   La vigencia del manifiesto no manda: puede decir 2029 o 9999 con el
+   calendario real caducado, así que no exime de esta comprobación.
 3. Por comunidad (conjuntos de una sola comunidad): paradas servidas
    frente a las que promete el manifiesto.
 4. Capitales de provincia: su celda tiene que tener paradas de verdad.
@@ -148,10 +153,6 @@ def valida(nap_dir, catalogo, hoy=None):
         cid = conjunto["id"]
         desde = fecha_manifiesto(fichero.get("desde"))
         hasta = fecha_manifiesto(fichero.get("hasta"))
-        # Caducado hace más de 400 días: ni el rescate de caducados lo
-        # pinta; es papel viejo del catálogo, no un agujero nuevo.
-        if hasta and hasta < hoy - datetime.timedelta(400):
-            continue
         datos = informe.get(str(cid))
         if datos is None:
             if (fichero.get("paradas") or 0) >= 50:
@@ -176,6 +177,13 @@ def valida(nap_dir, catalogo, hoy=None):
             if datos.get("diagnostico"):
                 print(f"DIAGNÓSTICO {cid} {conjunto['nombre']}: "
                       + json.dumps(datos["diagnostico"], ensure_ascii=False))
+        elif datos.get("estado_calendario") in ("caducado", "futuro"):
+            avisos.append(
+                f"Conjunto {cid} {conjunto['nombre']}: presente "
+                f"{datos['estado_calendario']} declarado "
+                f"({datos['lineas_vivas']} líneas, fechas reales "
+                f"{datos.get('fecha_min')}..{datos.get('fecha_max')}; "
+                f"vigencia del manifiesto {desde}..{hasta})")
         coms = datos.get("comunidades") or []
         if len(coms) == 1:
             e = por_comunidad[coms[0]]

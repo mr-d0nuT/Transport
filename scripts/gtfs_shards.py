@@ -370,6 +370,20 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
     # nunca una cuenta atrás inventada. Solo lo pide el build nacional;
     # el modo histórico (cat/amb/tmb) queda como estaba.
     candidatas = {}   # service_id -> fechas reales fuera de horizonte
+    # Rescate de feed entero caducado/futuro (Ourense 1387, Baleària 1326):
+    # sus calendarios reales acabaron hace más de 400 días (Ourense
+    # 2023-01-01..2024-12-31, con un servicio centinela 999 en
+    # 9999-01-01..9999-12-31) o solo traen calendar_dates pasadas, así que
+    # la ventana de rescate de 400/370 días los dejaba a cero pese a ser
+    # feeds estructuralmente perfectos. Criterio: si un conjunto no tiene
+    # NINGÚN servicio en horizonte ni en la ventana de rescate, se compila
+    # con sus fechas reales más cercanas aunque sean antiguas —presente
+    # caducado declarado, la ficha dice «horario caducado el…»— en vez de
+    # desaparecer del mapa en silencio. Si el conjunto sí tiene servicio
+    # vigente, los servicios viejos siguen fuera (papel viejo). Las fechas
+    # centinela (año >= 9000) no son servicio real y nunca se rescatan.
+    lejanas_pasadas = {}   # service_id -> última fecha real caducada
+    lejanas_futuras = {}   # service_id -> primera fecha real futura
     for c in rows("calendar.txt"):
         d0, d1 = fecha(c.get("start_date", "")), fecha(c.get("end_date", ""))
         sid = id_norm(c.get("service_id")) or "__sin_servicio"
@@ -392,12 +406,21 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
                 d += timedelta(1)
         if futuras:
             candidatas[sid] = futuras
-        elif d1 < today and d1 >= today - timedelta(400):
+        elif d1 < today:
             d = d1
             while d >= d0 and not circula(c, d):
                 d -= timedelta(1)
             if d >= d0:
-                candidatas[sid] = [d]
+                if d >= today - timedelta(400):
+                    candidatas[sid] = [d]
+                elif d > lejanas_pasadas.get(sid, date.min):
+                    lejanas_pasadas[sid] = d
+        elif d0 > today + timedelta(370) and d0.year < 9000:
+            d = d0
+            while d <= d1 and d < d0 + timedelta(7) and not circula(c, d):
+                d += timedelta(1)
+            if d <= d1 and d < lejanas_futuras.get(sid, date.max):
+                lejanas_futuras[sid] = d
     pasadas = {}      # service_id -> última fecha caducada (calendar_dates)
     for c in rows("calendar_dates.txt"):
         d = fecha(c.get("date", ""))
@@ -419,10 +442,20 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
             elif today - timedelta(400) <= d < today:
                 if d > pasadas.get(sid, date.min):
                     pasadas[sid] = d
+            elif d < today - timedelta(400):
+                if d > lejanas_pasadas.get(sid, date.min):
+                    lejanas_pasadas[sid] = d
+            elif d > today + timedelta(370) and d.year < 9000:
+                if d < lejanas_futuras.get(sid, date.max):
+                    lejanas_futuras[sid] = d
         elif fuera_de_horizonte and not excepcion_anade(c.get("exception_type")):
             # Excepción de anulación sobre una fecha candidata: fuera.
             if sid in candidatas and d in candidatas[sid]:
                 candidatas[sid].remove(d)
+            if lejanas_pasadas.get(sid) == d:
+                del lejanas_pasadas[sid]
+            if lejanas_futuras.get(sid) == d:
+                del lejanas_futuras[sid]
     if fuera_de_horizonte:
         for sid, fechas in candidatas.items():
             if fechas and not svc_dates.get(sid):
@@ -430,6 +463,18 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
         for sid, d in pasadas.items():
             if not svc_dates.get(sid):
                 svc_dates[sid] = {d}
+        # Feed entero sin servicio en horizonte ni en ventana de rescate:
+        # presente caducado/futuro declarado con su fecha real más cercana.
+        # Se prefiere el pasado real a un futuro lejano (un centinela o una
+        # temporada remota no debe tapar el último horario conocido).
+        def grupo(sid):
+            return sid.split(":", 1)[0] if ":" in sid else ""
+        con_servicio = {grupo(s) for s, ds in svc_dates.items() if ds}
+        for lejanas in (lejanas_pasadas, lejanas_futuras):
+            for sid, d in lejanas.items():
+                if grupo(sid) not in con_servicio and not svc_dates.get(sid):
+                    svc_dates[sid] = {d}
+            con_servicio |= {grupo(s) for s, ds in svc_dates.items() if ds}
     svc_dates = {s: ds for s, ds in svc_dates.items() if ds}
 
     # trip_id -> (route_id, service_id, headsign); tuplas, no dicts enteros.
@@ -801,4 +846,17 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
         # «stop_times que no casan» (viajes vivos, 0 paradas servidas).
         resultado["viajes_vivos_por_conjunto"] = dict(collections.Counter(
             t[0].split(":")[0] for t in trips.values()))
+        # Rango real de fechas compiladas por conjunto: permite declarar
+        # presente-caducado/futuro en el informe y en la validación, en
+        # vez de contar una línea caducada como si estuviera vigente.
+        fechas_por_conjunto = {}
+        for rid, sid, _head in trips.values():
+            cid = rid.split(":")[0]
+            for d in svc_dates.get(sid, ()):
+                rango = fechas_por_conjunto.setdefault(cid, [d, d])
+                rango[0] = min(rango[0], d)
+                rango[1] = max(rango[1], d)
+        resultado["fechas_por_conjunto"] = {
+            cid: [r[0].isoformat(), r[1].isoformat()]
+            for cid, r in fechas_por_conjunto.items()}
     return resultado
