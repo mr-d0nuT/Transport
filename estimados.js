@@ -998,22 +998,14 @@
     }
 
     function destaca() {
-        const sel = (typeof currentStop !== 'undefined' && currentStop) ? currentStop : null;
-        const suyas = new Set();
-        if (sel) {
-            String(sel.lines || '').split(/[^A-Za-z0-9]+/).filter(Boolean).forEach(x => suyas.add(x.toUpperCase()));
-            ((sel.dirs) || []).forEach(d => d && d[0] && suyas.add(String(d[0]).toUpperCase()));
-            if (typeof window._departures !== 'undefined' && Array.isArray(window._departures)) {
-                window._departures.forEach(d => d && d.line && suyas.add(String(d.line).toUpperCase()));
-            }
-        }
+        // v182: abrir una parada ya no atenúa los vehículos de otras
+        // líneas. Todos opacos y legibles; solo se limpia la clase
+        // heredada veh-off si un icono viejo la trajera puesta.
         vivos.forEach(x => {
             const el = x.marker.getElement && x.marker.getElement();
-            if (!el) return;
-            el.classList.toggle('veh-off', suyas.size > 0 && !suyas.has(String(x.datos.linea).toUpperCase()));
+            if (el) el.classList.remove('veh-off');
         });
     }
-
     function aplicaCapas() {
         vivos.forEach(x => {
             const el = x.marker.getElement && x.marker.getElement();
