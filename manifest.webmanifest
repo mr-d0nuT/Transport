@@ -1,8 +1,8 @@
 {
   "name": "Som-hi! Amb transport públic",
   "short_name": "Som-hi!",
-  "description": "Bus, metro y tram de Barcelona en tiempo real, cerca de ti.",
-  "lang": "es",
+  "description": "Bus, metro i tram en temps real, a prop teu.",
+  "lang": "ca",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

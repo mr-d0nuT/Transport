@@ -143,7 +143,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v157'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v158'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -153,6 +153,68 @@ assert(introSrc.includes('prefers-reduced-motion'), 'la intro respeta prefers-re
 const durIntro = Number((introSrc.match(/DURACION_MS = (\d+)/) || [])[1]);
 assert(durIntro > 0 && durIntro <= 1800, `la intro dura como mucho 1,8 s (${durIntro} ms)`);
 console.log('✓ Intro verificada: líneas al dónut, saltable, sonido con gesto y mute');
+
+// 3E. Català per defecte, elecció guardada respectada (app + intro)
+// Sense preferència guardada s'obre en català encara que el dispositiu
+// estigui en castellà/anglès; si l'usuari va triar un idioma, es respecta.
+assert(appSrc.includes("let lang = 'ca';") &&
+    appSrc.includes("localStorage.getItem('busbcn_lang') || 'ca'") &&
+    appSrc.includes("if (!LANGS[lang]) lang = 'ca';"),
+    'app.js: sense idioma guardat, català per defecte');
+assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(navigator.language ||'),
+    'ni app ni intro dedueixen l’idioma de navigator.language');
+assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
+    'setLang guarda l’elecció per a la propera obertura');
+assert(html.includes('<html lang="ca">') && html.includes('>v158<') &&
+    swSrc.includes('transport-bcn-v158'),
+    'document, versió i caché en v158 amb lang=ca');
+const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
+assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
+
+// Flux real de la intro amb DOM mínim: primera vegada sense guardar ->
+// català; amb elecció guardada (recàrrega) -> aquell idioma.
+function introConIdiomaGuardado(guardado) {
+    const attrs = {};
+    const nombre = { textContent: '' };
+    const saltar = { textContent: '' };
+    const sonido = {
+        setAttribute() {}, addEventListener() {},
+        classList: { toggle() {} }
+    };
+    const splash = {
+        setAttribute(k, v) { attrs[k] = v; },
+        querySelector(sel) {
+            return sel === '.splash-name' ? nombre
+                : sel === '.intro-saltar' ? saltar : sonido;
+        },
+        addEventListener() {}, classList: { add() {} }, remove() {}
+    };
+    const sandbox = {
+        window: { matchMedia: () => ({ matches: false }) },
+        document: {
+            readyState: 'complete',
+            getElementById: () => splash,
+            addEventListener() {}, removeEventListener() {}
+        },
+        localStorage: { getItem: k => k === 'busbcn_lang' ? guardado : null, setItem() {} },
+        sessionStorage: { getItem: () => null, setItem() {} },
+        navigator: { language: 'es-ES' }, // el dispositiu no mana
+        setTimeout: () => 1, clearTimeout() {}
+    };
+    sandbox.window.window = sandbox.window;
+    vm.runInNewContext(introSrc, sandbox);
+    return { nombre: nombre.textContent, saltar: saltar.textContent, etiqueta: attrs['aria-label'] };
+}
+assert.deepStrictEqual(introConIdiomaGuardado(null),
+    { nombre: 'Som-hi! Amb transport públic', saltar: 'Saltar', etiqueta: 'Presentació de Som-hi!' },
+    'primera obertura sense guardar: intro en català');
+assert.strictEqual(introConIdiomaGuardado('es').nombre, '¡Vamos! En transporte público',
+    'amb castellà guardat, la intro recarrega en castellà');
+assert.strictEqual(introConIdiomaGuardado('en').saltar, 'Skip',
+    'amb anglès guardat, la intro recarrega en anglès');
+assert.strictEqual(introConIdiomaGuardado('xx').nombre, 'Som-hi! Amb transport públic',
+    'valor guardat invàlid: torna al català per defecte');
+console.log('✓ Idioma verificat: català per defecte, elecció guardada respectada a app i intro');
 
 
 // 4. Pruebas unitarias del Cloudflare Worker (relay/worker.js)

@@ -71,6 +71,11 @@
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
         ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const T = s => (typeof window.t === 'function' ? window.t(s) : s);
+    const locale = () => {
+        const l = typeof document !== 'undefined' && document.documentElement
+            ? document.documentElement.lang : 'ca';
+        return l === 'en' ? 'en-GB' : l === 'es' ? 'es-ES' : 'ca-ES';
+    };
     const norm = x => String(x || '').toLowerCase().normalize('NFD')
         .replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -249,7 +254,7 @@
     const fmtFecha = yyyymmdd => {
         const d = new Date(+yyyymmdd.slice(0, 4), +yyyymmdd.slice(4, 6) - 1,
                            +yyyymmdd.slice(6, 8));
-        return d.toLocaleDateString(undefined,
+        return d.toLocaleDateString(locale(),
             { weekday: 'short', day: 'numeric', month: 'short' });
     };
 
@@ -412,13 +417,13 @@
             .concat(Object.keys(REGIONES).sort().map(nombre => {
                 const r = manifiesto ? resumenRegion(nombre) : { paradas: 0, bytes: 0 };
                 return `<option value="${esc(nombre)}"${nombre === region ? ' selected' : ''}>` +
-                    `${esc(nombre)} · ${r.paradas.toLocaleString()} ${esc(T('paradas'))} · ${fmtBytes(r.bytes)}</option>`;
+                    `${esc(nombre)} · ${r.paradas.toLocaleString(locale())} ${esc(T('paradas'))} · ${fmtBytes(r.bytes)}</option>`;
             })).join('');
         panel.innerHTML =
             `<div class="cl-cab"><button type="button" class="cl-todas" data-nap-toggle>` +
             `${esc(T(encendida ? 'Apagar España (NAP)' : 'Encender España (NAP)'))}</button></div>` +
             `<div class="nap-panel">` +
-            `<p>${esc(T('{n} paradas de toda España (NAP), por zonas: solo se baja lo que miras.', { n: total.toLocaleString() }))}</p>` +
+            `<p>${esc(T('{n} paradas de toda España (NAP), por zonas: solo se baja lo que miras.', { n: total.toLocaleString(locale()) }))}</p>` +
             `<label>${esc(T('Región precargada (offline y búsqueda)'))}` +
             `<select data-nap-region>${opciones}</select></label>` +
             `<button type="button" class="cl-todas" data-nap-precarga></button>` +
@@ -436,7 +441,7 @@
                 const r = resumenRegion(nombre);
                 boton.disabled = false;
                 boton.textContent = (nombre === region ? T('Precargada') + ' · ' : T('Precargar') + ' ') +
-                    `${nombre}: ${r.paradas.toLocaleString()} ${T('paradas')}, ${fmtBytes(r.bytes)}`;
+                    `${nombre}: ${r.paradas.toLocaleString(locale())} ${T('paradas')}, ${fmtBytes(r.bytes)}`;
                 nota.textContent = SIN_FUENTE[nombre] || '';
             }
         };

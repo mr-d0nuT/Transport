@@ -10,19 +10,20 @@
     'use strict';
 
     var DURACION_MS = 1750;
-    var CLAVE_SESION = 'somhi_intro_v157';
+    var CLAVE_SESION = 'somhi_intro_v158';
     var CLAVE_SONIDO = 'somhi_intro_sonido';
 
     var TEXTOS = {
-        es: { saltar: 'Saltar', sonido: 'Activar sonido de la intro', silencio: 'Silenciar la intro', etiqueta: 'Presentación de ¡Vamos!' },
-        ca: { saltar: 'Saltar', sonido: 'Activar el so de la intro', silencio: 'Silenciar la intro', etiqueta: 'Presentació de Som-hi!' },
-        en: { saltar: 'Skip', sonido: 'Turn intro sound on', silencio: 'Mute the intro', etiqueta: '¡Vamos! introduction' }
+        es: { nombre: '¡Vamos! En transporte público', saltar: 'Saltar', sonido: 'Activar sonido de la intro', silencio: 'Silenciar la intro', etiqueta: 'Presentación de ¡Vamos!' },
+        ca: { nombre: 'Som-hi! Amb transport públic', saltar: 'Saltar', sonido: 'Activar el so de la intro', silencio: 'Silenciar la intro', etiqueta: 'Presentació de Som-hi!' },
+        en: { nombre: "Let's go! With public transport", saltar: 'Skip', sonido: 'Turn intro sound on', silencio: 'Mute the intro', etiqueta: "Let's go! introduction" }
     };
 
     function idioma() {
-        var lang = 'es';
-        try { lang = localStorage.getItem('busbcn_lang') || (navigator.language || '').slice(0, 2).toLowerCase(); } catch (e) {}
-        return TEXTOS[lang] ? lang : 'es';
+        // La intro segueix l'idioma guardat; sense elecció, català per defecte.
+        var lang = 'ca';
+        try { lang = localStorage.getItem('busbcn_lang') || 'ca'; } catch (e) {}
+        return TEXTOS[lang] ? lang : 'ca';
     }
 
     function sonidoActivado() {
@@ -86,6 +87,8 @@
         var btnSaltar = splash.querySelector('.intro-saltar');
         var btnSonido = splash.querySelector('.intro-sonido');
         if (btnSaltar) btnSaltar.textContent = t.saltar;
+        var nombre = splash.querySelector('.splash-name');
+        if (nombre) nombre.textContent = t.nombre;
 
         var sonado = false;
         function pintaSonido() {
