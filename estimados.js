@@ -588,7 +588,7 @@
         const ya = vivos.get(v.clave);
         if (!ya) {
             const mk = L.marker(v.pos, { icon: icono(v), zIndexOffset: 400, riseOnHover: true })
-                .bindPopup(ficha(v), { className: 'veh-popup', closeButton: false, autoPan: false, maxWidth: 320, offset: [0, -4] });
+                .bindPopup(ficha(v), { className: 'veh-popup', closeButton: false, autoPan: true, keepInView: true, autoPanPaddingTopLeft: [58, 76], autoPanPaddingBottomRight: [58, 64], maxWidth: 308, offset: [0, -4] });
             enganchaTapa(mk);
             mk.addTo(capa);
             vivos.set(v.clave, {

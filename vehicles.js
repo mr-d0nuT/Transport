@@ -541,7 +541,7 @@
         marker.addTo(capa);
         const vivo0 = { marker, de: pos0, a: pos0, crudo: [v.lat, v.lon], camino: null, t0: ahora - DESLIZA, llegado: true, visto: Date.now(), datos: v, paradoEn: '', paradoDesde: null, salida: null };
         registraSalida(vivo0, v);
-        marker.bindPopup(ficha(v, vivo0), { className: 'veh-popup', closeButton: false, autoPan: false, maxWidth: 320, offset: [0, -4] });
+        marker.bindPopup(ficha(v, vivo0), { className: 'veh-popup', closeButton: false, autoPan: true, keepInView: true, autoPanPaddingTopLeft: [58, 76], autoPanPaddingBottomRight: [58, 64], maxWidth: 308, offset: [0, -4] });
         vivos.set(v.id, vivo0);
     }
 
