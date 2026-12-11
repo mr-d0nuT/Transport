@@ -316,6 +316,6 @@
         creaRegistro, mide, enArco, aplicaCarril, dist,
         MAX_DESVIO_GPS, MAX_DESVIO_EST
     };
-    if (typeof window !== 'undefined') window.Linea = api;
+    if (typeof window !== 'undefined') { window.SobreLinea = api; window.Linea = api; }
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

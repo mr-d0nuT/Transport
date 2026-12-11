@@ -124,7 +124,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v177'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v179'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -146,9 +146,9 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v177<') &&
-    swSrc.includes('transport-bcn-v177'),
-    'document, versió i caché en v177 amb lang=ca');
+assert(html.includes('<html lang="ca">') && html.includes('>v179<') &&
+    swSrc.includes('transport-bcn-v179'),
+    'document, versió i caché en v178 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
 
@@ -309,7 +309,7 @@ console.log('✓ PWA verificada: manifest, icones reals, instal·lació Android 
 
 // Sobre la línea, siempre: la geometría pintada manda y no hay recta de
 // respaldo ni en GPS ni en estimados.
-assert(netSrc.includes('Linea.registra'), 'network.js debe registrar la geometría pintada en Linea');
+assert(netSrc.includes('SobreLinea') && netSrc.includes('regGeo.registra'), 'network.js debe registrar la geometría pintada en SobreLinea');
 assert(html.includes('linea.js'), 'index.html debe cargar linea.js');
 assert(swSrc.includes('linea.js'), 'el SW debe cachear linea.js en la carcasa');
 console.log('✓ Sobre la línea: geometría registrada, GPS proyectado, sin rectas de respaldo');
@@ -532,3 +532,31 @@ assert(red177.includes("createPane('redPane')") && red177.includes('zIndex = 450
     red177.includes("pane: 'redPane'") && red177.includes('estado:'),
     'v177: trazados en pane propio z450 sobre MapLibre, con estado comprobable');
 console.log('✓ v177: iconos 3D luminosos, capa a color y líneas sobre el fondo');
+
+// v178: la píldora del vehículo en el mapa lleva solo la línea, sin ≈.
+// La honestidad estimado/directo queda en la ficha («Posición calculada»
+// / «GPS en vivo») y en el aro discontinuo de la chapa.
+const css178 = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8');
+assert(!css178.includes("content: '≈'") && !css178.includes('.veh-aprox') &&
+    !css178.includes('.veh-l::after'),
+    'v178: sin símbolo ≈ en la píldora del vehículo');
+assert(css178.includes('.veh-est .veh-chapa { border-style: dashed; }'),
+    'v178: la chapa estimada sigue distinguible sin símbolo');
+assert(!estSrc.includes('≈') && !vehSrc.includes('≈'),
+    'v178: ni estimados ni GPS pintan ≈ en el icono');
+console.log('✓ v178: píldora solo con la línea, sin ≈');
+
+// v179: vehículos sobre su línea, estimado coherente por tiempos.
+const est179 = fs.readFileSync(path.join(ROOT, 'estimados.js'), 'utf8');
+const veh179 = fs.readFileSync(path.join(ROOT, 'vehicles.js'), 'utf8');
+const lin179 = fs.readFileSync(path.join(ROOT, 'linea.js'), 'utf8');
+const red179b = fs.readFileSync(path.join(ROOT, 'network.js'), 'utf8');
+assert(est179.includes('function fraccionArco') && est179.includes('function uEnInstante') &&
+    est179.includes('porLaVia(linea, modo, a, b, g)'),
+    'v179: estimado con parada/aceleración y deslizamiento a ritmo de horario');
+assert(lin179.includes('window.SobreLinea = api') &&
+    red179b.includes('window.SobreLinea || window.Linea'),
+    'v179: registro de geometría sin colisión con timeline (window.Linea)');
+assert(veh179.includes('proyectaGPS') && veh179.includes('enArco(v.camino'),
+    'v179: GPS proyectado a su vía y avance por arco, sin ocultar trenes');
+console.log('✓ v179: sobre la línea, estimado coherente');

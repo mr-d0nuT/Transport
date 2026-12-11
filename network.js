@@ -232,7 +232,8 @@
         // registra en Linea con su carril y todo icono se proyecta sobre
         // ella. smoothFactor 0: la línea que se ve es esta, sin simplificar
         // a espaldas de la proyección.
-        if (window.Linea) window.Linea.registra(modo, nombre, puntos, carril);
+        const regGeo = window.SobreLinea || window.Linea;
+        if (regGeo && regGeo.registra) regGeo.registra(modo, nombre, puntos, carril);
         filo._modo = via._modo = modo;
         filo._carril = via._carril = carril;
         filo._nombre = via._nombre = String(nombre || '').toUpperCase();
