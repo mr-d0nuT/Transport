@@ -264,9 +264,11 @@
     }
 
     // --- lectura de los dos orígenes ---------------------------------------
+    const conPlazo = (u, ms) => fetch(u, { cache: 'no-store',
+        signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(ms) : undefined });
     async function deFgc() {
         const u = `${fgcApi()}/posicionament-dels-trens/records?limit=100`;
-        const r = await fetch(u, { cache: 'no-store' });
+        const r = await conPlazo(u, 8000);
         if (!r.ok) throw new Error('FGC ' + r.status);
         const d = await r.json();
         return (d.results || []).map(x => {
@@ -296,7 +298,7 @@
         const R = rele();
         if (!R) return [];                       // sin relé, Renfe no se puede leer
         const q = bbox ? '?bbox=' + bbox.join(',') : '';
-        const r = await fetch(`${R}/renfe/flota${q}`, { cache: 'no-store' });
+        const r = await conPlazo(`${R}/renfe/flota${q}`, 8000);
         if (!r.ok) throw new Error('relé ' + r.status);
         const d = await r.json();
         return (d.trenes || []).map(t => ({
@@ -386,7 +388,7 @@
             if (vivo.marker.isPopupOpen()) vivo.marker.setPopupContent(ficha(v));
             return;
         }
-        const marker = L.marker([v.lat, v.lon], { icon: icono(v), zIndexOffset: 400, interactive: true })
+        const marker = L.marker([v.lat, v.lon], { icon: icono(v), zIndexOffset: 900, interactive: true })
             .bindPopup(ficha(v), { className: 'veh-popup', closeButton: false, autoPan: false, maxWidth: 250, offset: [0, -4] });
         enganchaTapa(marker);
         marker.addTo(capa);

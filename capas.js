@@ -230,10 +230,18 @@
         const fn = modo === 'bus' ? window.Red.cargaBus : modo === 'metro' ? window.Red.cargaMetro : null;
         if (fn) { const r = fn(); if (r && r.catch) r.catch(() => {}); }
     }
-    window.addEventListener('redlista', () => {
-        if (abierto && botonAbierto && document.body.contains(botonAbierto)) abre(abierto, botonAbierto);
+    // v173: redlista NO reabre un panel que ya enseña líneas. Antes cada
+    // redlista recreaba el panel y volvía a pedir geometría; si la geometría
+    // fallaba, bus-error -> abre -> pide -> falla: parpadeo en bucle y no se
+    // podía tocar ni un chip. Solo se rellena una vez si estaba vacío.
+    window.addEventListener('redlista', e => {
+        if (!abierto || !botonAbierto || !document.body.contains(botonAbierto)) return;
+        if (e && e.detail === 'bus-error') return;
+        const p = document.querySelector('.capas-lineas');
+        if (p && p.querySelector('.cl-chip')) return;   // ya hay líneas: quieto
+        abre(abierto, botonAbierto, true);
     });
-    function abre(modo, boton) {
+    function abre(modo, boton, sinPedir) {
         botonAbierto = boton;
         cierra();
         abierto = modo;
@@ -266,10 +274,29 @@
         btnTodas.className = 'cl-todas';
         btnTodas.textContent = T(todasFuera ? 'Todos' : 'Ninguno');
         cab.appendChild(btnTodas);
+        const btnCerrar = document.createElement('button');
+        btnCerrar.type = 'button';
+        btnCerrar.className = 'cl-cerrar';
+        btnCerrar.textContent = '✕';
+        btnCerrar.title = T('Cerrar');
+        btnCerrar.setAttribute('aria-label', T('Cerrar'));
+        btnCerrar.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); cierra(); });
+        cab.appendChild(btnCerrar);
+        // v173: tocar chips actualiza en el sitio, sin recrear el panel
+        // (recrear = parpadeo, perder el scroll y perder el toque en móvil).
+        const repintaChips = () => {
+            p.querySelectorAll('.cl-chip').forEach(ch => {
+                ch.classList.toggle('on', on(modo) && lineaOn(modo, ch.dataset.linea));
+            });
+            const fuera = !on(modo) || (lista.length > 0 && lista.every(l => !lineaOn(modo, l.nombre)));
+            btnTodas.textContent = T(fuera ? 'Todos' : 'Ninguno');
+            refrescaBotones();
+        };
         btnTodas.addEventListener('click', () => {
-            if (todasFuera) { estado[modo] = true; ocultas[modo].clear(); }
+            const fuera = !on(modo) || (lista.length > 0 && lista.every(l => !lineaOn(modo, l.nombre)));
+            if (fuera) { estado[modo] = true; ocultas[modo].clear(); }
             else { estado[modo] = false; }
-            avisa(); abre(modo, boton);
+            avisa(); repintaChips();
         });
         p.appendChild(cab);
 
@@ -289,7 +316,7 @@
             c.className = 'cl-chip' + (viva ? ' on' : '');
             c.style.setProperty('--c', l.color);
             c.textContent = l.nombre;
-            c.title = l.nombre;
+            c.title = l.nombre; c.dataset.linea = l.nombre;
             c.addEventListener('click', () => {
                 // «Seleccionar L1» tiene que enseñar la L1, no apagarla:
                 // con todas encendidas, tocar una la aísla; tocándola
@@ -304,7 +331,7 @@
                     ocultas[modo].clear();
                 } else if (ocultas[modo].has(l.nombre)) ocultas[modo].delete(l.nombre);
                 else ocultas[modo].add(l.nombre);
-                avisa(); abre(modo, boton);
+                avisa(); repintaChips();
             });
             rejilla.appendChild(c);
         });
@@ -313,13 +340,16 @@
         // Las 116 líneas de TMB no están cargadas hasta que alguien las pide:
         // sin esto el desplegable salía vacío (o con las de AMB, que sí están)
         // y líneas como el 47 no aparecían por ningún lado.
-        pideGeometria(modo); // bus/metro: sin geometría no hay líneas ni vehículos sobre su línea
+        if (!sinPedir) pideGeometria(modo);
         if (modo === 'bus' && !catalogoBus) {
             cargaCatalogoBus().then(() => {
-                if (abierto === 'bus' && document.body.contains(boton)) abre('bus', boton);
+                const p2 = document.querySelector('.capas-lineas');
+                if (abierto === 'bus' && document.body.contains(boton) && !(p2 && p2.querySelector('.cl-chip'))) abre('bus', boton, true);
             });
         }
 
+        ['pointerdown','touchstart','mousedown','click','dblclick'].forEach(ev =>
+            p.addEventListener(ev, e => e.stopPropagation(), { passive: true }));
         const ctl = boton.closest('.capas-ctl');
         ctl.parentNode.appendChild(p);
         const r = boton.getBoundingClientRect(), rc = ctl.parentNode.getBoundingClientRect();
