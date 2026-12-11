@@ -19,3 +19,4 @@ head_sampling_rate = 0.1
 #   npx wrangler secret put AMB_API_KEY
 #   npx wrangler secret put TMB_APP_ID
 #   npx wrangler secret put TMB_APP_KEY
+#   npx wrangler secret put NAP_API_KEY

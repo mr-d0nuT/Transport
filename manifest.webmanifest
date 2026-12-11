@@ -1,32 +1,65 @@
 {
-  "name": "Som-hi! Amb transport públic",
-  "short_name": "Som-hi!",
-  "description": "Bus, metro y tram de Barcelona en tiempo real, cerca de ti.",
-  "lang": "es",
-  "start_url": "./",
-  "scope": "./",
-  "display": "standalone",
-  "orientation": "portrait",
   "background_color": "#0c0f13",
-  "theme_color": "#da291c",
+  "categories": [
+    "travel",
+    "navigation",
+    "utilities"
+  ],
+  "description": "Bus, metro, tram i tren en temps real, a prop teu. Tot Espanya des del NAP.",
+  "dir": "ltr",
+  "display": "standalone",
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
   "icons": [
     {
-      "src": "icon-192.png",
+      "purpose": "any",
       "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any"
+      "src": "icon-192.png",
+      "type": "image/png"
     },
     {
+      "purpose": "any",
+      "sizes": "512x512",
       "src": "icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any"
+      "type": "image/png"
     },
     {
-      "src": "icon-maskable-512.png",
+      "purpose": "maskable",
+      "sizes": "192x192",
+      "src": "icon-maskable-192.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "maskable",
       "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "maskable"
+      "src": "icon-maskable-512.png",
+      "type": "image/png"
     }
-  ]
+  ],
+  "id": "./",
+  "lang": "ca",
+  "name": "Som-hi! Amb transport públic",
+  "orientation": "portrait",
+  "scope": "./",
+  "screenshots": [
+    {
+      "form_factor": "narrow",
+      "label": "Som-hi! al mòbil",
+      "sizes": "1080x1920",
+      "src": "screenshots/mobil.png",
+      "type": "image/png"
+    },
+    {
+      "form_factor": "wide",
+      "label": "Som-hi! a l’escriptori",
+      "sizes": "1920x1080",
+      "src": "screenshots/escriptori.png",
+      "type": "image/png"
+    }
+  ],
+  "short_name": "Som-hi!",
+  "start_url": "./?source=pwa",
+  "theme_color": "#da291c"
 }

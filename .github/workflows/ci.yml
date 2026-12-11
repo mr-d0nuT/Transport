@@ -28,6 +28,18 @@ jobs:
         run: |
           node tests/test_syntax.js
           node tests/test_live.js
+          node tests/test_viaje.js
+          node tests/test_linea.js
+          node tests/test_integracion.js
+          node tests/test_trayecto.js
+          node tests/test_nap_rt.js
+      - name: Sintaxis de los scripts de datos
+        run: python3 -m py_compile scripts/*.py tests/check_tmb.py tests/test_nap.py tests/test_nap_rt_table.py
+      - name: Deduplicación y celdas del NAP (sintético, sin red)
+        run: python3 tests/test_nap.py
+      - name: Tabla GTFS-RT del NAP (sintético, sin red)
+        run: python3 tests/test_nap_rt_table.py
+          node tests/test_nap_cliente.js
       - name: Sintaxis de los scripts de datos
         run: python3 -m py_compile scripts/*.py tests/check_tmb.py tests/test_nap.py
       - name: Deduplicación y celdas del NAP (sintético, sin red)

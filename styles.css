@@ -69,16 +69,64 @@
         .bus-time, .jcard-mins, .jcard-times, .trip-stat-val, .chip-dist, .refresh-text { font-variant-numeric: tabular-nums; }
         :focus-visible { outline: none; box-shadow: var(--ring); border-radius: 8px; }
 
-        /* ---------- SPLASH ---------- */
+        /* ---------- INTRO / SPLASH ----------
+           Las líneas se dibujan hacia el dónut y los puntos viajan por
+           ellas; el mapa carga detrás y la intro se va sola en 1,75 s. */
         #splash-screen {
             position: fixed; inset: 0; background: var(--bg);
             display: flex; flex-direction: column; justify-content: center; align-items: center;
-            z-index: 9999; transition: opacity .45s ease-out; gap: 34px;
+            z-index: 9999; transition: opacity .38s ease-out, transform .38s ease-out; gap: 20px;
+            overflow: hidden; cursor: pointer;
         }
-        #splash-screen { gap: 20px; }
-        .img-donut { width: 128px; border-radius: 30px; box-shadow: var(--shadow-lg); animation: pulse 1.8s infinite; }
-        .splash-name { font-size: 1.05rem; font-weight: 800; letter-spacing: -.3px; color: var(--text-soft); }
-        @keyframes pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.05); } }
+        #splash-screen.intro-fuera { opacity: 0; transform: scale(1.04); pointer-events: none; }
+        .intro-lineas {
+            position: absolute; left: 50%; top: 50%; width: min(92vmin, 560px); height: auto;
+            transform: translate(-50%, -54%); opacity: .9; pointer-events: none;
+        }
+        .intro-trazo {
+            stroke-width: 5; stroke-dasharray: 420; stroke-dashoffset: 420;
+            animation: intro-dibuja 1.15s cubic-bezier(.6,.05,.25,1) var(--d, 0s) forwards;
+        }
+        .intro-punto { opacity: 0; animation: intro-punto .2s ease-out .12s forwards; }
+        @keyframes intro-dibuja { to { stroke-dashoffset: 0; } }
+        @keyframes intro-punto { to { opacity: 1; } }
+        .img-donut {
+            position: relative; width: 128px; border-radius: 30px; box-shadow: var(--shadow-lg);
+            animation: intro-donut 1.5s cubic-bezier(.2,.9,.3,1.25) both;
+        }
+        @keyframes intro-donut {
+            0% { transform: scale(.72) rotate(-7deg); opacity: 0; }
+            55% { transform: scale(1.06) rotate(2deg); opacity: 1; }
+            100% { transform: scale(1) rotate(0); opacity: 1; }
+        }
+        .splash-name {
+            position: relative; font-size: 1.15rem; font-weight: 800; letter-spacing: -.3px;
+            color: var(--text); animation: intro-nombre .7s ease-out .55s both;
+        }
+        @keyframes intro-nombre { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+        .intro-acciones {
+            position: absolute; right: calc(14px + env(safe-area-inset-right));
+            bottom: calc(14px + env(safe-area-inset-bottom));
+            display: flex; gap: 8px; align-items: center;
+        }
+        .intro-saltar, .intro-sonido {
+            border: 1px solid var(--border-strong); background: var(--card); color: var(--text-soft);
+            border-radius: 999px; min-height: 40px; padding: 0 16px; font: inherit;
+            font-size: .9rem; font-weight: 700; cursor: pointer; box-shadow: var(--shadow-sm);
+        }
+        .intro-sonido { width: 40px; padding: 0; display: grid; place-items: center; }
+        .intro-sonido svg { width: 20px; height: 20px; }
+        .intro-sonido .intro-ondas { display: none; }
+        .intro-sonido-on { color: var(--primary); border-color: var(--primary); }
+        .intro-sonido-on .intro-ondas { display: block; }
+        .intro-sonido-on .intro-tacha { display: none; }
+        .intro-saltar:hover, .intro-sonido:hover { color: var(--text); }
+        @media (prefers-reduced-motion: reduce) {
+            .intro-trazo, .intro-punto, .img-donut, .splash-name { animation: none; }
+            .intro-trazo { stroke-dashoffset: 0; }
+            .intro-punto { opacity: 1; }
+            #splash-screen { transition: none; }
+        }
 
         /* ---------- HEADER ---------- */
         .topbar {
@@ -179,6 +227,42 @@
             transition: transform .15s, background .15s;
         }
         .map-fab:active { transform: scale(.92); }
+        /* Rail de iconos: un solo sistema SVG (trazo 1.9, esquinas redondas)
+           con acento de color por botón; la casa va por libre, es el botón. */
+        .map-fab, #tripRecenter { --fab-acento: var(--blue); -webkit-tap-highlight-color: transparent; }
+        .map-fab.gps { --fab-acento: var(--blue); }
+        .map-fab.ar { --fab-acento: #7c4dff; }
+        .map-fab.capas-mapa { --fab-acento: var(--tram); }
+        .map-fab.lupa { --fab-acento: var(--primary); }
+        #tripRecenter { --fab-acento: var(--primary); }
+        .map-fab .fab-ico, #tripRecenter .fab-ico {
+            width: 27px; height: 27px; display: block; flex-shrink: 0;
+            transition: transform .18s cubic-bezier(.2,.8,.3,1.4);
+        }
+        .map-fab:hover, #tripRecenter:hover {
+            border-color: color-mix(in srgb, var(--fab-acento) 55%, var(--border));
+            box-shadow: var(--shadow-lg), 0 0 0 3px color-mix(in srgb, var(--fab-acento) 16%, transparent);
+        }
+        .map-fab:hover .fab-ico, #tripRecenter:hover .fab-ico { transform: scale(1.1) rotate(-2deg); }
+        .map-fab:focus-visible, #tripRecenter:focus-visible {
+            outline: none;
+            box-shadow: var(--shadow-lg), 0 0 0 3px color-mix(in srgb, var(--fab-acento) 45%, transparent);
+        }
+        /* El pulso de «cerca de mí»: respira, no parpadea. La regla global de
+           prefers-reduced-motion lo deja quieto. */
+        .map-fab.gps .ico-pulso {
+            transform-box: fill-box; transform-origin: center;
+            animation: fabPulso 2.6s ease-in-out infinite;
+        }
+        @keyframes fabPulso {
+            0%, 100% { transform: scale(.82); opacity: .18; }
+            50% { transform: scale(1.04); opacity: .55; }
+        }
+        /* Capas: un icono por estado, sin reescribir el botón */
+        .map-fab.capas-mapa .capa-ico { display: none; }
+        .map-fab.capas-mapa[data-capa="transporte"] .capa-transporte,
+        .map-fab.capas-mapa[data-capa="callejero"] .capa-callejero,
+        .map-fab.capas-mapa[data-capa="satelite"] .capa-satelite { display: block; }
         /* el aviso del mapa, dentro del mapa: ocupaba una línea entera de la pantalla */
         .map-hint-pill {
             position: absolute; left: 12px; bottom: 32px; z-index: 1000; max-width: calc(100% - 90px);
@@ -1072,10 +1156,15 @@
         /* FAB de recentrar durante navegación */
         #tripRecenter {
             position: absolute; left: 12px; bottom: 12px; z-index: 1001; display: none;
-            width: 48px; height: 48px; border-radius: 50%; background: #0a84ff; color: #fff;
-            border: none; box-shadow: var(--shadow-lg); font-size: 22px; cursor: pointer;
+            width: 46px; height: 46px; border-radius: 14px; cursor: pointer;
+            background: color-mix(in srgb, var(--card) 92%, transparent);
+            -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+            color: var(--text); border: 1px solid var(--border);
+            box-shadow: var(--shadow-lg);
             align-items: center; justify-content: center;
+            transition: transform .15s, background .15s, border-color .15s, box-shadow .15s;
         }
+        #tripRecenter:active { transform: scale(.92); }
 
         /* ---- Panel de navegación en vivo ---- */
         #tripPanel {
@@ -1596,9 +1685,20 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
     max-width: 108px; overflow: hidden; text-overflow: ellipsis;
 }
 .veh.veh-apinado .veh-r2 { display: none; }
-/* Desplazado por antisolape, la punta y el punto apuntarían a un sitio
-   falso: se retiran y la cápsula se lee como apartada, no como posición. */
-.veh.veh-apinado::before, .veh.veh-apinado::after { display: none; }
+/* Desplazada por antisolape, la cápsula se aparta para leerse pero el ancla
+   se queda sobre la línea: el punto se contra-desplaza hasta el sitio real
+   y una guía une cápsula y ancla. Apartada sí; volando sin referencia, no. */
+.veh.veh-apinado::before {
+    transform: translate(calc(-50% - var(--vdx, 0px)), calc(-1 * var(--vdy, 0px)));
+}
+.veh.veh-apinado::after {
+    left: 50%; bottom: -12px; width: var(--vlen, 0px); height: 2px;
+    border: none; border-radius: 2px;
+    background: var(--cg, var(--c)); opacity: .75;
+    transform-origin: 0 50%;
+    transform: rotate(var(--vang, 0deg));
+    filter: none;
+}
 /* Posición calculada, distinguible a cualquier zoom: aro discontinuo y ≈
    en la pestaña. El GPS real lleva aro continuo y sin ≈. */
 .veh-est .veh-chapa { border-style: dashed; }
@@ -2310,3 +2410,64 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
 @media (prefers-reduced-motion: reduce) {
     .ficha-estado i, .stop-hero { animation: none; }
 }
+/* Panel de España (NAP): región precargada y cobertura honesta */
+.nap-panel { display: flex; flex-direction: column; gap: 7px; }
+.nap-panel p { margin: 0; font-size: .72rem; line-height: 1.35; color: var(--text-soft); }
+.nap-panel label { display: flex; flex-direction: column; gap: 4px;
+    font-size: .68rem; font-weight: 700; color: var(--text-faint); }
+.nap-panel select { width: 100%; padding: 6px; border-radius: 8px;
+    border: 1px solid var(--border-strong); background: var(--bg-deep);
+    color: var(--text); font: 600 .72rem/1.2 system-ui, sans-serif; }
+.nap-panel .nap-nota { color: var(--text-faint); }
+
+/* ---------- PWA: Android instal·lable, iPhone perfecte ---------- */
+/* Alçada real del viewport mòbil: 100vh a iOS compta la barra de Safari i
+   amaga el peu; dvh segueix la barra en mostrar-se/amagar-se. */
+html, body { height: 100%; height: 100dvh; }
+#map { height: 100vh !important; height: 100dvh !important; }
+#hudLayer { height: 100vh; height: 100dvh; }
+.bottom-sheet { height: 92vh; height: 92dvh; }
+.bottom-sheet[data-lado="dreta"] {
+    top: calc(56px + 8px + env(safe-area-inset-top));
+    right: env(safe-area-inset-right);
+    max-height: calc(100dvh - 80px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    padding-bottom: calc(12px + env(safe-area-inset-bottom));
+}
+@media (min-width: 700px) {
+    .bottom-sheet { max-height: calc(100dvh - 100px); }
+}
+/* Rail fora del notch i de l'indicador d'inici, també en horitzontal */
+.map-fab, #tripRecenter { right: calc(20px + env(safe-area-inset-right)) !important; }
+.map-fab.gps { top: calc(80px + env(safe-area-inset-top)) !important; }
+.map-fab.ar { top: calc(130px + env(safe-area-inset-top)) !important; }
+.map-fab.capas-mapa { top: calc(180px + env(safe-area-inset-top)) !important; }
+.map-fab.lupa { top: calc(230px + env(safe-area-inset-top)) !important; }
+.map-fab.casa { top: calc(280px + env(safe-area-inset-top)) !important; }
+#tripRecenter { top: calc(330px + env(safe-area-inset-top)) !important; }
+.map-hint-pill { top: calc(20px + env(safe-area-inset-top)) !important; }
+.topbar { padding-left: calc(16px + env(safe-area-inset-left)); padding-right: calc(16px + env(safe-area-inset-right)); }
+#splash-screen { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+/* iOS fa zoom automàtic en enfocar camps <16px: cap camp per sota */
+input, select, textarea { font-size: max(16px, 1rem); }
+.nap-panel select { font-size: 16px; }
+.dest-suggestions { max-height: min(340px, calc(100dvh - 150px)); }
+/* Botó d'instal·lació: discret, sobre la fulla, fora de les safe areas */
+#installFab {
+    position: fixed; z-index: 60;
+    left: calc(14px + env(safe-area-inset-left));
+    bottom: calc(14px + env(safe-area-inset-bottom) + var(--sheet-visible, 0px));
+    display: flex; align-items: center; gap: 8px;
+    min-height: 44px; padding: 0 8px 0 14px;
+    border: 1px solid var(--border-strong); border-radius: 999px;
+    background: var(--card); color: var(--text);
+    font: 700 .88rem/1 system-ui, sans-serif;
+    box-shadow: var(--shadow-lg); cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+#installFab[hidden] { display: none; }
+#installFab svg { width: 20px; height: 20px; color: var(--primary); flex: 0 0 auto; }
+#installFab .install-tanca {
+    display: grid; place-items: center; width: 32px; height: 32px;
+    border-radius: 999px; color: var(--text-faint); font-size: .8rem;
+}
+@media (display-mode: standalone) { #installFab { display: none !important; } }

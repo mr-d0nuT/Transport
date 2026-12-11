@@ -11,8 +11,8 @@ const ROOT = path.resolve(__dirname, '..');
 
 const BROWSER_SCRIPTS = [
     'app.js', 'sw.js', 'db.js',
-    'bottom_sheet.js', 'capas.js', 'network.js', 'paradas.js',
-    'vehicles.js', 'estimados.js', 'encuadre.js', 'logos.js', 'timeline.js', 'fichas.js'
+    'bottom_sheet.js', 'capas.js', 'network.js', 'nap.js', 'paradas.js',
+    'nap-rt.js', 'vehicles.js', 'estimados.js', 'encuadre.js', 'logos.js', 'timeline.js', 'fichas.js', 'linea.js', 'viaje.js', 'trayecto.js', 'intro.js', 'pwa.js'
 ];
 
 // 1. Validar sintaxis de todos los scripts del cliente y Service Worker
@@ -81,12 +81,30 @@ for (const [nombre, src] of [['vehicles.js', vehSrc], ['estimados.js', estSrc]])
 assert(!vehSrc.includes('Math.random'), 'vehicles.js no debe inventar IDs aleatorios de vehículo');
 assert(vehSrc.includes('offset='), 'vehicles.js debe paginar FGC más allá de 100 trenes');
 assert(vehSrc.includes('coordValida'), 'vehicles.js debe validar coordenadas e IDs de Renfe/FGC');
+assert(vehSrc.includes('/nap/rt/') && vehSrc.includes('conjuntosNap'),
+    'vehicles.js debe pedir el GTFS-RT del NAP solo para el viewport');
+assert(vehSrc.includes('napPausaHasta'), 'sin clave en el relé, el cliente NAP degrada en silencio con pausa');
+assert(html.includes('nap-rt.js'), 'index.html debe cargar la tabla ligera NAP-RT');
 assert(parSrc.includes('separaSolapadas'), 'paradas.js debe separar iconos de estaciones solapadas');
 const sheetSrc = fs.readFileSync(path.join(ROOT, 'bottom_sheet.js'), 'utf8');
 assert(!sheetSrc.includes('offsetParent'), 'bottom_sheet.js no debe depender de offsetParent bajo .vacia');
 assert(html.includes('cierraFicha()'), 'index.html debe incluir botón para cerrar la parada seleccionada');
 assert(html.includes('cambiaCapaMapa()'), 'index.html debe incluir botón para cambiar la capa del mapa');
+// Rail de iconos del mapa: SVG propios, sin emojis; la casa no se toca.
+for (const emoji of ['>📍</button>', '>📷</button>', '>🗺️</button>', '>🔍</button>', '>🧭</button>']) {
+    assert(!html.includes(emoji), `el rail no debe usar el emoji ${emoji} como icono`);
+}
+assert((html.match(/class="fab-ico"/g) || []).length >= 5,
+    'GPS, AR, capas, lupa y recentrado llevan SVG del mismo sistema');
+for (const capa of ['capa-transporte', 'capa-callejero', 'capa-satelite']) {
+    assert(html.includes(capa), `el botón de capas debe tener variante ${capa}`);
+}
+assert(appSrc.includes('b.dataset.capa = mapaBase'),
+    'pintaBotonCapaMapa cambia el estado data-capa, no reescribe el botón');
+assert(html.includes('class="map-fab casa"') && html.includes('hb-casa'),
+    'el icono de casa sigue presente tal cual');
 const swSrc = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+assert(swSrc.includes('nap-rt.js'), 'el SW debe cachear nap-rt.js en la carcasa');
 const swVer = (swSrc.match(/transport-bcn-(v\d+)/) || [])[1];
 const htmlVer = (html.match(/id="appVer">(v\d+)</) || [])[1];
 assert(swVer && swVer === htmlVer, `La versión visible en index.html (${htmlVer}) debe coincidir con sw.js (${swVer})`);
@@ -116,7 +134,133 @@ assert(appSrc.includes('hero-grupos') || appSrc.includes('Próximos por línea')
     'la parada debe agrupar próximos por línea');
 assert(html.includes('fichas.js'), 'index.html debe cargar fichas.js');
 assert(swSrc.includes('fichas.js'), 'el SW debe cachear fichas.js en la carcasa');
+assert(html.includes('trayecto.js'), 'index.html debe cargar trayecto.js');
+assert(swSrc.includes('trayecto.js'), 'el SW debe cachear trayecto.js en la carcasa');
 console.log('✓ Fichas verificadas: cuenta atrás viva, edad, estado honesto y héroe de parada');
+
+// 3D. Intro: breve, saltable, una vez por sesión y sonido sin autoplay
+const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
+assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
+    'la intro se dibuja en index.html y se puede saltar');
+assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v159'),
+    'la intro sale una vez por sesión');
+assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
+    'firma sonora WebAudio con mute persistente');
+assert(!introSrc.includes('firmaSonora();\n        temporizador') && introSrc.includes('suenaSiToca'),
+    'nada de sonido forzado sin gesto del usuario');
+assert(introSrc.includes('prefers-reduced-motion'), 'la intro respeta prefers-reduced-motion');
+const durIntro = Number((introSrc.match(/DURACION_MS = (\d+)/) || [])[1]);
+assert(durIntro > 0 && durIntro <= 1800, `la intro dura como mucho 1,8 s (${durIntro} ms)`);
+console.log('✓ Intro verificada: líneas al dónut, saltable, sonido con gesto y mute');
+
+// 3E. Català per defecte, elecció guardada respectada (app + intro)
+// Sense preferència guardada s'obre en català encara que el dispositiu
+// estigui en castellà/anglès; si l'usuari va triar un idioma, es respecta.
+assert(appSrc.includes("let lang = 'ca';") &&
+    appSrc.includes("localStorage.getItem('busbcn_lang') || 'ca'") &&
+    appSrc.includes("if (!LANGS[lang]) lang = 'ca';"),
+    'app.js: sense idioma guardat, català per defecte');
+assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(navigator.language ||'),
+    'ni app ni intro dedueixen l’idioma de navigator.language');
+assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
+    'setLang guarda l’elecció per a la propera obertura');
+assert(html.includes('<html lang="ca">') && html.includes('>v159<') &&
+    swSrc.includes('transport-bcn-v159'),
+    'document, versió i caché en v159 amb lang=ca');
+const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
+assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
+
+// Flux real de la intro amb DOM mínim: primera vegada sense guardar ->
+// català; amb elecció guardada (recàrrega) -> aquell idioma.
+function introConIdiomaGuardado(guardado) {
+    const attrs = {};
+    const nombre = { textContent: '' };
+    const saltar = { textContent: '' };
+    const sonido = {
+        setAttribute() {}, addEventListener() {},
+        classList: { toggle() {} }
+    };
+    const splash = {
+        setAttribute(k, v) { attrs[k] = v; },
+        querySelector(sel) {
+            return sel === '.splash-name' ? nombre
+                : sel === '.intro-saltar' ? saltar : sonido;
+        },
+        addEventListener() {}, classList: { add() {} }, remove() {}
+    };
+    const sandbox = {
+        window: { matchMedia: () => ({ matches: false }) },
+        document: {
+            readyState: 'complete',
+            getElementById: () => splash,
+            addEventListener() {}, removeEventListener() {}
+        },
+        localStorage: { getItem: k => k === 'busbcn_lang' ? guardado : null, setItem() {} },
+        sessionStorage: { getItem: () => null, setItem() {} },
+        navigator: { language: 'es-ES' }, // el dispositiu no mana
+        setTimeout: () => 1, clearTimeout() {}
+    };
+    sandbox.window.window = sandbox.window;
+    vm.runInNewContext(introSrc, sandbox);
+    return { nombre: nombre.textContent, saltar: saltar.textContent, etiqueta: attrs['aria-label'] };
+}
+assert.deepStrictEqual(introConIdiomaGuardado(null),
+    { nombre: 'Som-hi! Amb transport públic', saltar: 'Saltar', etiqueta: 'Presentació de Som-hi!' },
+    'primera obertura sense guardar: intro en català');
+assert.strictEqual(introConIdiomaGuardado('es').nombre, '¡Vamos! En transporte público',
+    'amb castellà guardat, la intro recarrega en castellà');
+assert.strictEqual(introConIdiomaGuardado('en').saltar, 'Skip',
+    'amb anglès guardat, la intro recarrega en anglès');
+assert.strictEqual(introConIdiomaGuardado('xx').nombre, 'Som-hi! Amb transport públic',
+    'valor guardat invàlid: torna al català per defecte');
+console.log('✓ Idioma verificat: català per defecte, elecció guardada respectada a app i intro');
+
+
+// 3F. PWA instal·lable a Android i perfecta a iPhone
+assert.strictEqual(manifest.display, 'standalone', 'manifest standalone');
+assert(manifest.id === './' && manifest.scope === './' && manifest.start_url.startsWith('./'),
+    'id/scope/start_url relatius: correctes sota /Transport/ a GitHub Pages');
+assert(manifest.name && manifest.short_name && manifest.theme_color && manifest.background_color,
+    'manifest amb nom, short_name i colors');
+function pngSize(rel) {
+    const b = fs.readFileSync(path.join(ROOT, rel));
+    assert.strictEqual(b.toString('ascii', 1, 4), 'PNG', `${rel} és PNG`);
+    return [b.readUInt32BE(16), b.readUInt32BE(20)];
+}
+for (const icon of manifest.icons) {
+    const [w, h] = pngSize(icon.src);
+    assert.strictEqual(`${w}x${h}`, icon.sizes, `${icon.src} fa ${icon.sizes} de veritat`);
+}
+for (const [sizes, purpose] of [['192x192', 'any'], ['512x512', 'any'], ['192x192', 'maskable'], ['512x512', 'maskable']]) {
+    assert(manifest.icons.some(i => i.sizes === sizes && i.purpose === purpose),
+        `icona ${sizes} ${purpose} al manifest`);
+}
+for (const shot of manifest.screenshots || []) {
+    const [w, h] = pngSize(shot.src);
+    assert.strictEqual(`${w}x${h}`, shot.sizes, `${shot.src} fa ${shot.sizes}`);
+}
+assert.deepStrictEqual(pngSize('apple-touch-icon.png'), [180, 180], 'apple-touch-icon 180x180 real');
+for (const meta of ['apple-mobile-web-app-capable', 'apple-mobile-web-app-status-bar-style',
+    'apple-mobile-web-app-title', 'mobile-web-app-capable', 'viewport-fit=cover',
+    'rel="manifest"', 'sizes="180x180"']) {
+    assert(html.includes(meta), `index.html porta ${meta}`);
+}
+const pwaSrc = fs.readFileSync(path.join(ROOT, 'pwa.js'), 'utf8');
+assert(pwaSrc.includes('beforeinstallprompt') && pwaSrc.includes('appinstalled') &&
+    pwaSrc.includes('display-mode: standalone') && pwaSrc.includes('somhi_instal_descartada'),
+    'prompt d’instal·lació propi, estat instal·lada i descart no molest');
+assert(html.includes('id="installFab"') && html.includes('pwa.js') && swSrc.includes('pwa.js'),
+    'botó d’instal·lació a la carcasa offline');
+assert(appSrc.includes("updateViaCache: 'none'") && appSrc.includes('reg.update()'),
+    'el SW comprova versió nova en tornar a primer pla');
+const cssSrc = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8');
+assert(cssSrc.includes('100dvh') && cssSrc.includes('env(safe-area-inset-top)') &&
+    cssSrc.includes('env(safe-area-inset-bottom)') && cssSrc.includes('env(safe-area-inset-right)'),
+    'dvh i safe areas a mapa, rail, fitxes i intro');
+assert(/input, select, textarea \{ font-size: max\(16px/.test(cssSrc),
+    'cap camp <16px: iOS no fa zoom en enfocar');
+console.log('✓ PWA verificada: manifest, icones reals, instal·lació Android i meta/safe-area iOS');
 
 // 4. Pruebas unitarias del Cloudflare Worker (relay/worker.js)
 (async () => {
@@ -181,3 +325,20 @@ console.log('✓ Fichas verificadas: cuenta atrás viva, edad, estado honesto y 
     console.error('FALLO EN TESTS:', err);
     process.exit(1);
 });
+
+// Sobre la línea, siempre: la geometría pintada manda y no hay recta de
+// respaldo ni en GPS ni en estimados.
+assert(netSrc.includes('Linea.registra'), 'network.js debe registrar la geometría pintada en Linea');
+assert(vehSrc.includes('proyectaLectura'), 'vehicles.js debe proyectar el GPS sobre su línea');
+assert(!vehSrc.includes('(v.lat - v.de[0])'), 'vehicles.js no debe interpolar en recta lat/lon');
+assert(estSrc.includes('Linea.trozosDe'), 'estimados.js debe usar la geometría pintada registrada');
+assert(html.includes('linea.js'), 'index.html debe cargar linea.js');
+assert(swSrc.includes('linea.js'), 'el SW debe cachear linea.js en la carcasa');
+console.log('✓ Sobre la línea: geometría registrada, GPS proyectado, sin rectas de respaldo');
+
+// Viaje guiado: la máquina de estados manda sobre el progreso del usuario.
+assert(appSrc.includes('Viaje.crea') && appSrc.includes('Viaje.actualiza'),
+    'app.js debe guiar con la máquina de estados de viaje.js');
+assert(html.includes('viaje.js'), 'index.html debe cargar viaje.js');
+assert(swSrc.includes('viaje.js'), 'el SW debe cachear viaje.js en la carcasa');
+console.log('✓ Viaje guiado: máquina de estados cargada y cacheada');

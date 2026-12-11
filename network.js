@@ -168,23 +168,48 @@
         return dibuja(trozos[0] || crudo, color, carril, nombre, red);
     }
 
+    // Registro de la geometría pintada por línea: el trayecto multicolor
+    // recorta de aquí la sub-polilínea real entre subida y bajada, en vez
+    // de unir paradas con rectas.
+    const geometrias = new Map();
+    function registraGeometria(nombre, puntos) {
+        const clave = String(nombre || '').toUpperCase();
+        if (!clave || !puntos || puntos.length < 2) return;
+        if (!geometrias.has(clave)) geometrias.set(clave, []);
+        geometrias.get(clave).push(puntos);
+    }
+    function geometria(nombre) {
+        return geometrias.get(String(nombre || '').toUpperCase()) || null;
+    }
+    function trazadoEntre(nombre, desde, hasta) {
+        const piezas = geometria(nombre);
+        if (!piezas || typeof Trayecto === 'undefined') return null;
+        return Trayecto.subPolilinea(piezas, desde, hasta);
+    }
+
     function dibuja(puntos, color, carril, nombre, red) {
+        registraGeometria(nombre, puntos);
         // El bus, más fino y más suave: son muchísimas líneas y por debajo de
         // ellas tiene que seguir leyéndose el tren.
         const flojo = red === 'bus' || red === 'amb';
         const grosor = (elMapa().getZoom() >= 13 ? GROSOR.base : GROSOR.lejos) * (flojo ? .62 : 1);
         // Un filo oscuro debajo para que el color se despegue del fondo.
         const filo = L.polyline(puntos, {
-            color: '#000', weight: grosor + 2, opacity: flojo ? .14 : .25, smoothFactor: 2.5,
+            color: '#000', weight: grosor + 2, opacity: flojo ? .14 : .25, smoothFactor: 0,
             offset: desvio(carril), lineCap: 'round', lineJoin: 'round', interactive: false
         });
         const via = L.polyline(puntos, {
-            color, weight: grosor, opacity: flojo ? .62 : .95, smoothFactor: 2.5,
+            color, weight: grosor, opacity: flojo ? .62 : .95, smoothFactor: 0,
             offset: desvio(carril), lineCap: 'round', lineJoin: 'round',
             className: 'red-linea'
         });
         via.bindTooltip(esc(nombre), { sticky: true, direction: 'top', className: 'red-tip' });
         const modo = MODO[red] || 'renfe';
+        // La geometría pintada es la que manda para los vehículos: se
+        // registra en Linea con su carril y todo icono se proyecta sobre
+        // ella. smoothFactor 0: la línea que se ve es esta, sin simplificar
+        // a espaldas de la proyección.
+        if (window.Linea) window.Linea.registra(modo, nombre, puntos, carril);
         filo._modo = via._modo = modo;
         filo._carril = via._carril = carril;
         filo._nombre = via._nombre = String(nombre || '').toUpperCase();
@@ -364,6 +389,8 @@
     // cargaBus se expone para el desplegable de líneas: hasta que TMB no
     // contesta, su catálogo está vacío y el 47 no sale por ningún lado.
     window.Red = { pinta, aplicaCapas, destaca, cargaBus: pintaBus, enganchaFondo,
+                   desvioPx: carril => desvio(carril || 0),
+                   geometria, trazadoEntre,
                    get capa() { return capa; } };
 
     let intentosEspera = 0;

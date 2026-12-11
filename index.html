@@ -1,19 +1,23 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="ca">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <meta name="theme-color" content="#da291c">
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#da291c">
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0c0f13">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="format-detection" content="telephone=no">
     <!-- CSP: scripts solo propios y de unpkg; nada de objetos ni base
          secuestrada. unsafe-inline sigue por los onclick y el tema inline. -->
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com 'unsafe-inline'; style-src 'self' https://unpkg.com 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https:; worker-src 'self' blob:; font-src 'self' data: https:; object-src 'none'; base-uri 'self'">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="description" content="Consulta en tiempo real los próximos buses, metros y trams de la parada más cercana a tu ubicación en Barcelona.">
-    <title>¡Vamos! En transporte público</title>
+    <meta name="apple-mobile-web-app-title" content="Som-hi!">
+    <meta name="description" content="Consulta en temps real els pròxims busos, metros i trams de la parada més propera a la teva ubicació.">
+    <title>Som-hi! Amb transport públic</title>
     <link rel="icon" href="favicon-64.png" type="image/png" sizes="64x64">
     <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
-    <link rel="apple-touch-icon" href="apple-touch-icon.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
     <link rel="manifest" href="manifest.webmanifest">
 
     <!-- El tema, ANTES de que se pinte nada: si no, al arrancar de noche se
@@ -43,10 +47,56 @@
 
     <div id="map"></div>
     <div id="mapScrim" aria-hidden="true"></div>
-    <button class="map-fab" onclick="searchGPS()" title="Buscar transporte cerca de mí" data-i18n-label="Buscar transporte cerca de mí">📍</button>
-    <button class="map-fab ar" onclick="openAR()" title="Ver en realidad aumentada" data-i18n-label="Ver en realidad aumentada">📷</button>
-    <button class="map-fab capas-mapa" id="mapLayerFab" onclick="cambiaCapaMapa()" title="Cambiar capa del mapa" data-i18n-label="Cambiar capa del mapa">🗺️</button>
-    <button class="map-fab lupa" id="searchFab" onclick="abreBuscador()" title="Buscar" data-i18n-label="Buscar">🔍</button>
+    <!-- Rail de iconos del mapa: SVG propios de un mismo sistema (trazo 1.9,
+         esquinas redondas, acento de color por botón). La chincheta emoji
+         se jubiló: «cerca de mí» es un pulso de ubicación, no un pin. -->
+    <button class="map-fab gps" onclick="searchGPS()" title="Buscar transporte cerca de mí" data-i18n-label="Buscar transporte cerca de mí">
+        <svg class="fab-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <circle class="ico-pulso" cx="12" cy="12" r="8.6" stroke="var(--fab-acento)" opacity=".45"/>
+            <path d="M12 2.4v3M12 18.6v3M2.4 12h3M18.6 12h3"/>
+            <circle cx="12" cy="12" r="5.4"/>
+            <circle cx="12" cy="12" r="2.15" fill="var(--fab-acento)" stroke="none"/>
+        </svg>
+    </button>
+    <button class="map-fab ar" onclick="openAR()" title="Ver en realidad aumentada" data-i18n-label="Ver en realidad aumentada">
+        <svg class="fab-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3.6 8.2V5.4a1.8 1.8 0 0 1 1.8-1.8h2.8M15.8 3.6h2.8a1.8 1.8 0 0 1 1.8 1.8v2.8M20.4 15.8v2.8a1.8 1.8 0 0 1-1.8 1.8h-2.8M8.2 20.4H5.4a1.8 1.8 0 0 1-1.8-1.8v-2.8"/>
+            <circle cx="11" cy="13" r="3.6"/>
+            <circle cx="11" cy="13" r="1.35" fill="var(--fab-acento)" stroke="none"/>
+            <path d="M17.9 6.1l.75 1.9 1.9.75-1.9.75-.75 1.9-.75-1.9-1.9-.75 1.9-.75z" fill="var(--fab-acento)" stroke="none"/>
+        </svg>
+    </button>
+    <button class="map-fab capas-mapa" id="mapLayerFab" data-capa="transporte" onclick="cambiaCapaMapa()" title="Cambiar capa del mapa" data-i18n-label="Cambiar capa del mapa">
+        <svg class="fab-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <g class="capa-ico capa-transporte">
+                <path d="M12 3.4 21 8l-9 4.6L3 8z" fill="var(--fab-acento)" fill-opacity=".18"/>
+                <path d="M3.6 12.6 12 16.9l8.4-4.3M3.6 16.6 12 20.9l8.4-4.3"/>
+                <circle cx="12" cy="8" r="1.5" fill="var(--fab-acento)" stroke="none"/>
+            </g>
+            <g class="capa-ico capa-callejero">
+                <path d="M4 5.2 9 3.6l6 1.6 5-1.6v13.2l-5 1.6-6-1.6-5 1.6z"/>
+                <path d="M9 3.6v13.2M15 5.2v13.2"/>
+                <path d="M6.4 13.8c2.4-3.4 4.6-1.2 7-3.2" stroke="var(--fab-acento)"/>
+                <circle cx="6.4" cy="13.8" r="1.3" fill="var(--fab-acento)" stroke="none"/>
+                <circle cx="13.4" cy="10.6" r="1.3" fill="var(--fab-acento)" stroke="none"/>
+            </g>
+            <g class="capa-ico capa-satelite">
+                <path d="M4.6 19.4c5.8.6 12.4-4.4 14.8-12" stroke="var(--fab-acento)" stroke-dasharray="2.6 2.8"/>
+                <rect x="10.2" y="7.2" width="5.6" height="5.6" rx="1.4" transform="rotate(45 13 10)"/>
+                <path d="M7.2 4.8 10.6 8.2M16.8 4.8l-3.4 3.4M7.2 15.2l3.4-3.4M16.8 15.2l-3.4-3.4"/>
+                <circle cx="13" cy="10" r="1.4" fill="var(--fab-acento)" stroke="none"/>
+            </g>
+        </svg>
+    </button>
+    <button class="map-fab lupa" id="searchFab" onclick="abreBuscador()" title="Buscar" data-i18n-label="Buscar">
+        <svg class="fab-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="10.6" cy="10.6" r="6.9"/>
+            <path d="M15.7 15.7 20.6 20.6"/>
+            <path d="M7.6 13.2c1.8-2.8 3.4-1 5.2-3" stroke="var(--fab-acento)"/>
+            <circle cx="7.6" cy="13.2" r="1.25" fill="var(--fab-acento)" stroke="none"/>
+            <circle cx="12.8" cy="10.2" r="1.25" fill="var(--fab-acento)" stroke="none"/>
+        </svg>
+    </button>
     <!-- La vuelta a casa, en el mapa: la tarjeta ya no salta sola, así que
          tiene que haber una forma de pedirla sin abrir el buscador. La flecha
          verde entra en la casa: no es «una casa», es «a casa». -->
@@ -98,22 +148,59 @@
             <path class="hb-flecha" d="M42.1 33.2l-8.9 4c-.6.26-.55 1.1.06 1.3l3.5 1.25 1.25 3.5c.2.6 1.05.66 1.3.06z" fill="#fff"/>
         </svg>
     </button>
-    <button id="tripRecenter" onclick="recenterTrip()" title="Centrar en mi posición" data-i18n-label="Centrar en mi posición">🧭</button>
+    <button id="tripRecenter" onclick="recenterTrip()" title="Centrar en mi posición" data-i18n-label="Centrar en mi posición">
+        <svg class="fab-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="8.8"/>
+            <path d="M12 3.2v2.2M12 18.6v2.2M3.2 12h2.2M18.6 12h2.2"/>
+            <path d="M15.6 8.4 13.2 13.2 8.4 15.6l2.4-4.8z" fill="var(--fab-acento)" fill-opacity=".2"/>
+            <path d="M15.6 8.4 13.2 13.2 12 12z" fill="var(--fab-acento)" stroke="none"/>
+            <circle cx="12" cy="12" r="1.25" fill="currentColor" stroke="none"/>
+        </svg>
+    </button>
+    <button type="button" id="installFab" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11m0 0 4.2-4.2M12 14 7.8 9.8"/><path d="M4 17v2.2A1.8 1.8 0 0 0 5.8 21h12.4A1.8 1.8 0 0 0 20 19.2V17"/></svg>
+        <span class="install-text">Instal·la Som-hi!</span>
+        <span class="install-tanca" role="button" aria-label="Tanca">✕</span>
+    </button>
     <div class="map-hint-pill"><span data-i18n="Mantén pulsado el mapa para explorar">Mantén pulsado el mapa para explorar</span></div>
 
+    <!-- Intro: las líneas convergen en el dónut mientras el mapa carga
+         detrás. Saltable, una vez por sesión; la gobierna intro.js. -->
     <div id="splash-screen">
+        <svg class="intro-lineas" viewBox="0 0 360 360" aria-hidden="true" focusable="false" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <path class="intro-trazo" style="--d:.05s" stroke="#da291c" d="M-10 300 C90 300 110 210 180 180"/>
+            <path class="intro-trazo" style="--d:.14s" stroke="#1a73e8" d="M-10 70 C80 80 120 140 180 180"/>
+            <path class="intro-trazo" style="--d:.23s" stroke="#008e78" d="M370 250 C280 240 240 205 180 180"/>
+            <path class="intro-trazo" style="--d:.32s" stroke="#c77700" d="M370 60 C290 90 235 140 180 180"/>
+            <path class="intro-trazo" style="--d:.41s" stroke="#7b3fa0" d="M180 370 C180 300 180 240 180 180"/>
+            <circle class="intro-punto" r="6" fill="#da291c"><animateMotion dur="1.15s" begin=".1s" fill="freeze" path="M-10 300 C90 300 110 210 180 180"/></circle>
+            <circle class="intro-punto" r="6" fill="#1a73e8"><animateMotion dur="1.15s" begin=".19s" fill="freeze" path="M-10 70 C80 80 120 140 180 180"/></circle>
+            <circle class="intro-punto" r="6" fill="#008e78"><animateMotion dur="1.15s" begin=".28s" fill="freeze" path="M370 250 C280 240 240 205 180 180"/></circle>
+            <circle class="intro-punto" r="6" fill="#c77700"><animateMotion dur="1.15s" begin=".37s" fill="freeze" path="M370 60 C290 90 235 140 180 180"/></circle>
+            <circle class="intro-punto" r="6" fill="#7b3fa0"><animateMotion dur="1.15s" begin=".46s" fill="freeze" path="M180 370 C180 300 180 240 180 180"/></circle>
+        </svg>
         <img src="./icon-512.png" alt="" class="img-donut" onerror="this.style.display='none'">
-        <div class="splash-name" data-i18n="¡Vamos! En transporte público">¡Vamos! En transporte público</div>
+        <div class="splash-name" data-i18n="¡Vamos! En transporte público">Som-hi! Amb transport públic</div>
+        <div class="intro-acciones">
+            <button type="button" class="intro-sonido" aria-pressed="false" aria-label="Activar el so de la intro">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" fill="currentColor" stroke="none"/>
+                    <path class="intro-ondas" d="M15 9.2a4 4 0 0 1 0 5.6M17.6 6.8a7.4 7.4 0 0 1 0 10.4"/>
+                    <path class="intro-tacha" d="M15.5 9.5l5 5M20.5 9.5l-5 5"/>
+                </svg>
+            </button>
+            <button type="button" class="intro-saltar">Saltar</button>
+        </div>
     </div>
 
     <header class="topbar">
         <div class="topmark" aria-hidden="true"><img src="./assets/mark-donut.png" alt="" width="34" height="34"></div>
         <div>
             <div class="topbar-title-row">
-                <h1 data-i18n="¡Vamos!">¡Vamos!</h1>
-                <span class="app-ver" id="appVer">v151</span>
+                <h1 data-i18n="¡Vamos!">Som-hi!</h1>
+                <span class="app-ver" id="appVer">v159</span>
             </div>
-            <div class="subtitle" data-i18n="en transporte público">en transporte público</div>
+            <div class="subtitle" data-i18n="en transporte público">amb transport públic</div>
         </div>
         <div class="lang-wrap">
             <button class="lang-btn" id="langBtn" onclick="toggleLangMenu(event)" aria-haspopup="true" aria-expanded="false" data-i18n-label="Idioma"></button>
@@ -292,6 +379,10 @@
     <script src="./logos.js"></script>
     <script src="db.js"></script>
     <script src="fichas.js"></script>
+    <script src="viaje.js"></script>
+    <script src="trayecto.js"></script>
+    <script src="intro.js"></script>
+    <script src="./pwa.js"></script>
     <script src="app.js"></script>
 <!-- ===== dOnuT badge · mr_d0nuT ===== -->
 <script>
@@ -399,8 +490,11 @@
 <!-- ===== /dOnuT badge ===== -->
 <script src="./bottom_sheet.js"></script>
 <script src="./capas.js"></script>
-<script src="./network.js"></script>
+<script src="./linea.js"></script>
+    <script src="./network.js"></script>
+<script src="./nap.js"></script>
 <script src="./paradas.js"></script>
+<script src="./nap-rt.js"></script>
 <script src="./vehicles.js"></script>
 <script src="./estimados.js"></script>
     <script src="./encuadre.js"></script>
