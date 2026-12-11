@@ -19,6 +19,7 @@ Uso: NAP_API_KEY=... PYTHONPATH=scripts python3 scripts/build_nap.py
      [--only 932,1677] [--days-ahead 10] [--jobs 4]
 """
 import argparse
+import hashlib
 import collections
 import concurrent.futures
 import csv
@@ -66,8 +67,20 @@ AGENCIAS_CUBIERTAS = (
 )
 
 
+_normaliza_cache = {}
 def normaliza(txt):
-    """Minúsculas sin acentos ni puntuación, para comparar nombres."""
+    """Minúsculas sin acentos ni puntuación, para comparar nombres.
+    Cacheado: se llama por parada y por comparación de deduplicación."""
+    clave = txt or ""
+    if clave in _normaliza_cache:
+        return _normaliza_cache[clave]
+    resultado = _normaliza_sin_cache(clave)
+    if len(_normaliza_cache) < 300000:
+        _normaliza_cache[clave] = resultado
+    return resultado
+
+
+def _normaliza_sin_cache(txt):
     txt = unicodedata.normalize("NFKD", (txt or "").lower())
     txt = "".join(c for c in txt if not unicodedata.combining(c))
     txt = re.sub(r"[^a-z0-9]+", " ", txt)
@@ -140,10 +153,14 @@ def _busca_url(obj):
     return None
 
 
-def descargar(fichero_id, clave, cache_dir, reintentos=3):
+def descargar(fichero_id, clave, cache_dir, reintentos=3, version=""):
     """Descarga un GTFS-ZIP a disco (nunca entero en RAM) y devuelve la ruta."""
     os.makedirs(cache_dir, exist_ok=True)
-    destino = os.path.join(cache_dir, f"{fichero_id}.zip")
+    # La versión (actualizado+tamaño del manifiesto) entra en el nombre:
+    # con actions/cache entre ejecuciones, reutilizar por id a secas
+    # serviría el feed viejo para siempre.
+    sufijo = ("-" + hashlib.sha1(version.encode()).hexdigest()[:12]) if version else ""
+    destino = os.path.join(cache_dir, f"{fichero_id}{sufijo}.zip")
     if os.path.exists(destino) and zipfile.is_zipfile(destino):
         return destino
     ultimo = None
@@ -229,10 +246,8 @@ class Fusion:
                     self.agencias[(cid, gtfs_shards.id_norm(a.get("agency_id", "")))] = a["agency_name"]
             unica = next(iter(agencias.values()), "") if len(agencias) == 1 else ""
             rutas = []
-            for r in filas(zf, "routes.txt"):
-                rid = gtfs_shards.id_norm(r.get("route_id", ""))
-                if not rid:
-                    continue
+            for i, r in enumerate(filas(zf, "routes.txt")):
+                rid = gtfs_shards.id_norm(r.get("route_id", "")) or f"__ruta_{i}"
                 st["rutas_feed"] += 1
                 operador = agencias.get(gtfs_shards.id_norm(r.get("agency_id", "")), "") or unica \
                     or conjunto.get("organizacion") or ""
@@ -247,14 +262,19 @@ class Fusion:
                 # Sin filtro de location_type: puertos/estaciones (1) son la
                 # parada de servicio en ferris y algunos urbanos; solo se
                 # pintan si stop_times los referencia (ver gtfs_shards).
-                sid = gtfs_shards.id_norm(s.get("stop_id", ""))
+                sid = gtfs_shards.id_norm(s.get("stop_id", "")) or \
+                    gtfs_shards.id_norm(s.get("stop_code", ""))
                 if not sid:
                     continue
                 lat = gtfs_shards.parse_coord(s.get("stop_lat"))
                 lon = gtfs_shards.parse_coord(s.get("stop_lon"))
-                if lat is None or lon is None:
+                if lat is None or lon is None or (lat == 0 and lon == 0):
                     continue
-                if not (-90 <= lat <= 90 and -180 <= lon <= 180) or (lat == 0 and lon == 0):
+                if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+                    lat, lon = lon, lat
+                elif -20 <= lat <= 10 and 25 <= lon <= 50:
+                    lat, lon = lon, lat   # España con lat/lon al revés
+                if not (-90 <= lat <= 90 and -180 <= lon <= 180):
                     continue
                 nombre = (s.get("stop_name") or "").strip()
                 canon = None
@@ -281,6 +301,11 @@ class Fusion:
                     self.stats["paradas_duplicadas"] += 1
                     st["paradas_duplicadas"] += 1
                 self.paradas_ok[(cid, sid)] = canon
+                # stop_times puede citar stop_code o la estación madre.
+                for alias in (s.get("stop_code"), s.get("parent_station")):
+                    alias = gtfs_shards.id_norm(alias)
+                    if alias and (cid, alias) not in self.paradas_ok:
+                        self.paradas_ok[(cid, alias)] = canon
             # Extremos reales de cada ruta (primera y última parada del viaje
             # más frecuente): sin esto, deduplicar por operador+número
             # colapsaba líneas distintas de ciudades distintas (ver cabecera).
@@ -358,6 +383,9 @@ def fusionar(feeds, fusion, ruta_merged):
     Devuelve {stop_id canónico: {operadores, modos, comunidades}}.
     """
     extra = {}
+    rutas_por_conjunto = collections.defaultdict(list)
+    for (c2, _r), prefijada in fusion.rutas_ok.items():
+        rutas_por_conjunto[c2].append(prefijada)
 
     def toca(sid, operador=None, modo=None, comunidades=()):
         e = extra.setdefault(sid, {"operadores": set(), "modos": set(),
@@ -368,7 +396,9 @@ def fusionar(feeds, fusion, ruta_merged):
             e["modos"].add(modo)
         e["comunidades"].update(comunidades)
 
-    with zipfile.ZipFile(ruta_merged, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zout:
+    # ZIP_STORED: es un intermedio local que se lee acto seguido; comprimir
+    # decenas de millones de stop_times con DEFLATE era minutos tirados.
+    with zipfile.ZipFile(ruta_merged, "w", zipfile.ZIP_STORED) as zout:
         def agencias():
             for conjunto, ruta in feeds:
                 cid = conjunto["id"]
@@ -399,8 +429,9 @@ def fusionar(feeds, fusion, ruta_merged):
                                      for a in filas(zf, "agency.txt")}
                     unica = next(iter(agencias_feed.values()), "") \
                         if len(agencias_feed) == 1 else ""
-                    for r in filas(zf, "routes.txt"):
-                        prefijada = fusion.rutas_ok.get((cid, gtfs_shards.id_norm(r.get("route_id", ""))))
+                    for i, r in enumerate(filas(zf, "routes.txt")):
+                        rid = gtfs_shards.id_norm(r.get("route_id", "")) or f"__ruta_{i}"
+                        prefijada = fusion.rutas_ok.get((cid, rid))
                         if not prefijada:
                             continue
                         operador = agencias_feed.get(gtfs_shards.id_norm(r.get("agency_id", "")), "") \
@@ -419,21 +450,24 @@ def fusionar(feeds, fusion, ruta_merged):
         # Viajes vivos por feed: hacen falta para filtrar stop_times y
         # frequencies sin guardar todos los viajes de España en RAM a la vez
         # más allá de un conjunto de IDs prefijados por feed.
-        viajes_ok = {}
+        viajes_ok = {}   # cid -> {trip_id: route_id prefijada}
         def viajes():
             for conjunto, ruta in feeds:
                 cid = conjunto["id"]
-                vivos = set()
+                vivos = {}
+                rutas_feed = rutas_por_conjunto.get(cid, [])
+                unica = rutas_feed[0] if len(rutas_feed) == 1 else None
                 with zipfile.ZipFile(ruta) as zf:
                     for t in filas(zf, "trips.txt"):
                         prefijada = fusion.rutas_ok.get(
-                            (cid, gtfs_shards.id_norm(t.get("route_id", ""))))
+                            (cid, gtfs_shards.id_norm(t.get("route_id", "")))) or unica
                         tid = gtfs_shards.id_norm(t.get("trip_id"))
                         if not prefijada or not tid:
                             continue
-                        vivos.add(tid)
-                        yield [prefijada,
-                               f"{cid}:{gtfs_shards.id_norm(t.get('service_id',''))}",
+                        vivos[tid] = prefijada
+                        servicio = gtfs_shards.id_norm(t.get("service_id", "")) \
+                            or "__sin_servicio"
+                        yield [prefijada, f"{cid}:{servicio}",
                                f"{cid}:{tid}", t.get("trip_headsign", ""),
                                t.get("direction_id", "")]
                 viajes_ok[cid] = vivos
@@ -447,9 +481,9 @@ def fusionar(feeds, fusion, ruta_merged):
                     cid = conjunto["id"]
                     with zipfile.ZipFile(ruta) as zf:
                         for c in filas(zf, nombre):
-                            if not gtfs_shards.id_norm(c.get("service_id")):
-                                continue
-                            yield [f"{cid}:{gtfs_shards.id_norm(c['service_id'])}"] + \
+                            servicio = gtfs_shards.id_norm(c.get("service_id")) \
+                                or "__sin_servicio"
+                            yield [f"{cid}:{servicio}"] + \
                                   [c.get(campo, "") for campo in campos]
             _escribe_csv(zout, nombre, cabecera, gen())
         calendario("calendar.txt",
@@ -483,13 +517,8 @@ def fusionar(feeds, fusion, ruta_merged):
                 # Solo si el conjunto es de una comunidad se puede atribuir:
                 # un feed nacional toca todas y contaminaría cada celda.
                 comunidades = comunidades if len(comunidades) == 1 else []
-                ruta_de_viaje = {}
+                ruta_de_viaje = viajes_ok.get(cid, {})
                 with zipfile.ZipFile(ruta) as zf:
-                    for t in filas(zf, "trips.txt"):
-                        tid = gtfs_shards.id_norm(t.get("trip_id"))
-                        if tid in viajes_ok.get(cid, ()):
-                            ruta_de_viaje[tid] = fusion.rutas_ok.get(
-                                (cid, gtfs_shards.id_norm(t.get("route_id", ""))))
                     for st in filas(zf, "stop_times.txt"):
                         tid = gtfs_shards.id_norm(st.get("trip_id"))
                         if tid not in viajes_ok.get(cid, ()):
@@ -512,14 +541,122 @@ def fusionar(feeds, fusion, ruta_merged):
     return {sid: {k: sorted(v) for k, v in e.items()} for sid, e in extra.items()}
 
 
+def resumen_feed(ruta_zip):
+    """Diagnóstico estructural seguro de un feed que quedó a cero.
+
+    Sin datos personales: ficheros/tamaños, cabeceras, nº de filas,
+    contadores de valores de control (route_type, location_type,
+    booleanos de calendario, exception_type), rangos de fechas crudas,
+    ejemplos de formato de hora/fecha e IDs (máx. 5) y el embudo de
+    referencias cruzadas trips->routes/services y stop_times->trips/
+    stops con hora parseable. Con esto, un cero en CI dice en qué etapa
+    muere el feed sin tener que bajarlo a mano."""
+    def ejemplos(valores, n=5):
+        return sorted({str(v)[:40] for v in valores if str(v or "").strip()})[:n]
+    resumen = {"ficheros": {}, "filas": {}, "cabeceras": {}}
+    with zipfile.ZipFile(ruta_zip) as zf:
+        for info in zf.infolist():
+            resumen["ficheros"][info.filename] = info.file_size
+        datos = {}
+        for nombre in ("agency.txt", "routes.txt", "stops.txt", "calendar.txt",
+                       "calendar_dates.txt", "trips.txt", "stop_times.txt",
+                       "frequencies.txt"):
+            filas_lista = list(filas(zf, nombre))
+            datos[nombre] = filas_lista
+            resumen["filas"][nombre] = len(filas_lista)
+            if filas_lista:
+                resumen["cabeceras"][nombre] = sorted(filas_lista[0])
+    rutas = datos["routes.txt"]; paradas = datos["stops.txt"]
+    cal = datos["calendar.txt"]; cald = datos["calendar_dates.txt"]
+    viajes = datos["trips.txt"]; horarios = datos["stop_times.txt"]
+    frec = datos["frequencies.txt"]
+    idn = gtfs_shards.id_norm
+    route_ids = {idn(r.get("route_id")) for r in rutas}
+    service_ids = {idn(c.get("service_id")) for c in cal} | \
+        {idn(c.get("service_id")) for c in cald}
+    trip_ids = {idn(t.get("trip_id")) for t in viajes}
+    stop_ids = {idn(s.get("stop_id")) for s in paradas}
+    stop_alias = stop_ids | {idn(s.get("stop_code")) for s in paradas} | \
+        {idn(s.get("parent_station")) for s in paradas}
+    dias = ("monday", "tuesday", "wednesday", "thursday", "friday",
+            "saturday", "sunday")
+    coords = [(gtfs_shards.parse_coord(s.get("stop_lat")),
+               gtfs_shards.parse_coord(s.get("stop_lon"))) for s in paradas]
+    resumen.update({
+        "route_types": dict(collections.Counter(
+            r.get("route_type", "") for r in rutas)),
+        "location_types": dict(collections.Counter(
+            s.get("location_type", "") for s in paradas)),
+        "route_id_vacios": sum(1 for r in rutas if not idn(r.get("route_id"))),
+        "stop_id_vacios": sum(1 for s in paradas if not idn(s.get("stop_id"))),
+        "coords_parseables": sum(1 for la, lo in coords
+                                 if la is not None and lo is not None),
+        "coords_00": sum(1 for la, lo in coords if la == 0 and lo == 0),
+        "coords_fuera_rango": sum(
+            1 for la, lo in coords if la is not None and lo is not None
+            and not (-90 <= la <= 90 and -180 <= lo <= 180)),
+        "lat_rango": [min((la for la, _ in coords if la is not None), default=None),
+                      max((la for la, _ in coords if la is not None), default=None)],
+        "lon_rango": [min((lo for _, lo in coords if lo is not None), default=None),
+                      max((lo for _, lo in coords if lo is not None), default=None)],
+        "calendar_weekday_valores": dict(collections.Counter(
+            c.get(d, "") for c in cal for d in dias)),
+        "calendar_fechas_ejemplo": ejemplos(
+            [c.get("start_date") for c in cal] + [c.get("end_date") for c in cal]),
+        "calendar_fechas_parseables": sum(
+            1 for c in cal if gtfs_shards.parse_fecha(c.get("start_date"))
+            and gtfs_shards.parse_fecha(c.get("end_date"))),
+        "calendar_dates_exception": dict(collections.Counter(
+            c.get("exception_type", "") for c in cald)),
+        "calendar_dates_fechas_ejemplo": ejemplos(c.get("date") for c in cald),
+        "service_ids_ejemplo": ejemplos(service_ids),
+        "viajes_service_ejemplo": ejemplos(t.get("service_id") for t in viajes),
+        "viajes_route_ejemplo": ejemplos(t.get("route_id") for t in viajes),
+        "horas_ejemplo": ejemplos(
+            [h.get("arrival_time") for h in horarios[:200]] +
+            [h.get("departure_time") for h in horarios[:200]]),
+        "embudo": {
+            "viajes": len(viajes),
+            "viajes_ruta_casa": sum(1 for t in viajes
+                                    if idn(t.get("route_id")) in route_ids),
+            "viajes_servicio_casa": sum(1 for t in viajes
+                                        if idn(t.get("service_id")) in service_ids),
+            "viajes_sin_servicio": sum(1 for t in viajes
+                                       if not idn(t.get("service_id"))),
+            "stop_times": len(horarios),
+            "stop_times_viaje_casa": sum(1 for h in horarios
+                                         if idn(h.get("trip_id")) in trip_ids),
+            "stop_times_parada_casa": sum(1 for h in horarios
+                                          if idn(h.get("stop_id")) in stop_ids),
+            "stop_times_parada_alias_casa": sum(
+                1 for h in horarios if idn(h.get("stop_id")) in stop_alias),
+            "stop_times_hora_parseable": sum(
+                1 for h in horarios if gtfs_shards.to_min(
+                    h.get("departure_time") or h.get("arrival_time")) is not None),
+            "stop_times_pickup_1": sum(1 for h in horarios
+                                       if h.get("pickup_type") == "1"),
+            "stop_times_dropoff_1": sum(1 for h in horarios
+                                        if h.get("drop_off_type") == "1"),
+            "frecuencias_viaje_casa": sum(1 for f in frec
+                                          if idn(f.get("trip_id")) in trip_ids),
+        },
+    })
+    return resumen
+
+
+
 def construir(feeds, out_dir, days_ahead=10, merged_path=None):
     """feeds [(conjunto, ruta_zip)] en orden de prioridad -> nap/ por celdas."""
+    _t0 = time.monotonic()
     fusion = Fusion()
     for conjunto, ruta in feeds:
         fusion.planificar(conjunto, ruta)
-    print(f"Fusión: {dict(fusion.stats)}", file=sys.stderr)
+    print(f"Fusión: {dict(fusion.stats)} "
+          f"[{time.monotonic() - _t0:.1f}s planificación]", file=sys.stderr)
     merged_path = merged_path or (out_dir.rstrip("/") + "-merged.zip")
     extra = fusionar(feeds, fusion, merged_path)
+    print(f"  [build] GTFS fusionado escrito: {time.monotonic() - _t0:.1f}s",
+          file=sys.stderr)
     with zipfile.ZipFile(merged_path) as zf:
         resultado = gtfs_shards.build(
             None, out_dir, color_default=("5B6B7B", "FFFFFF"), zf=zf,
@@ -548,6 +685,23 @@ def construir(feeds, out_dir, days_ahead=10, merged_path=None):
             "paradas_servidas": servidas.get(str(cid), 0),
             "viajes_vivos": viajes_vivos.get(str(cid), 0),
         }
+    # Diagnóstico definitivo de los conjuntos que quedaron a cero (o
+    # bajo el umbral de validación): va en el informe y al log, y el
+    # workflow lo sube como artefacto aunque la validación falle.
+    rutas_por_cid = {c["id"]: r for c, r in feeds}
+    for cid_txt, datos in informe.items():
+        esperadas = (datos["rutas_feed"] - datos["rutas_duplicadas"]
+                     - datos["rutas_cubiertas"])
+        if esperadas >= 10 and datos["lineas_vivas"] < max(1, esperadas // 5):
+            try:
+                datos["diagnostico"] = resumen_feed(rutas_por_cid[int(cid_txt)])
+            except Exception as e:      # el diagnóstico nunca rompe el build
+                datos["diagnostico"] = {"error": str(e)}
+            print(f"DIAGNÓSTICO conjunto {cid_txt} {datos['nombre']}: "
+                  f"viajes_vivos={datos['viajes_vivos']} "
+                  f"paradas_servidas={datos['paradas_servidas']} "
+                  f"{json.dumps(datos['diagnostico'], ensure_ascii=False)}",
+                  file=sys.stderr)
     with open(os.path.join(out_dir, "informe.json"), "w", encoding="utf-8") as f:
         json.dump({"v": resultado.get("paradas"), "conjuntos": informe},
                   f, ensure_ascii=False, separators=(",", ":"))
@@ -562,7 +716,7 @@ def main():
     ap.add_argument("--cache-dir", default=os.environ.get("NAP_CACHE", "/tmp/nap-cache"))
     ap.add_argument("--only", default="", help="ids de conjunto separados por comas")
     ap.add_argument("--days-ahead", type=int, default=10)
-    ap.add_argument("--jobs", type=int, default=4)
+    ap.add_argument("--jobs", type=int, default=8)
     args = ap.parse_args()
 
     clave = os.environ.get("NAP_API_KEY", "").strip()
@@ -578,8 +732,10 @@ def main():
           file=sys.stderr)
 
     rutas, fallos = {}, []
+    _t0 = time.monotonic()
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
-        futuros = {pool.submit(descargar, f["id"], clave, args.cache_dir): (c, f)
+        futuros = {pool.submit(descargar, f["id"], clave, args.cache_dir,
+                               version=f"{f.get('actualizado')}-{f.get('tamanio')}"): (c, f)
                    for c, f in elegidos}
         for futuro in concurrent.futures.as_completed(futuros):
             c, f = futuros[futuro]
@@ -597,9 +753,18 @@ def main():
         print(f"Aviso: {len(fallos)} feeds pequeños sin descargar; se sigue",
               file=sys.stderr)
 
+    print(f"  [build] descargas (con caché): {time.monotonic() - _t0:.1f}s",
+          file=sys.stderr)
+    # Poda de la caché: fuera ZIPs de versiones viejas, o actions/cache
+    # crece sin límite guardando feeds que ya nadie pide.
+    vigentes = {os.path.abspath(r) for r in rutas.values()}
+    for nombre in os.listdir(args.cache_dir):
+        ruta = os.path.join(args.cache_dir, nombre)
+        if nombre.endswith(".zip") and os.path.abspath(ruta) not in vigentes:
+            os.remove(ruta)
     feeds = [(c, rutas[c["id"]]) for c, _f in elegidos if c["id"] in rutas]
     resultado = construir(feeds, args.out, days_ahead=args.days_ahead,
-                          merged_path=os.path.join(args.cache_dir, "merged.zip"))
+                          merged_path="/tmp/nap-merged.zip")  # fuera de la caché de descargas
     print(f"nap/: {resultado}", file=sys.stderr)
 
 

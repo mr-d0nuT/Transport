@@ -173,6 +173,9 @@ def valida(nap_dir, catalogo, hoy=None):
                 f"viajes vivos {datos.get('viajes_vivos', '?')}, "
                 f"paradas servidas {datos.get('paradas_servidas', '?')}; "
                 f"vigencia {desde}..{hasta})")
+            if datos.get("diagnostico"):
+                print(f"DIAGNÓSTICO {cid} {conjunto['nombre']}: "
+                      + json.dumps(datos["diagnostico"], ensure_ascii=False))
         coms = datos.get("comunidades") or []
         if len(coms) == 1:
             e = por_comunidad[coms[0]]

@@ -400,7 +400,15 @@ const redondea = (x, decimales) => {
 // celdas (build_nap.py): «1161:53» es la línea 53 de Alavabus y casa con la
 // línea compilada del mismo nombre. Sin prefijo, cada operador numera las
 // suyas desde 1 y se pisan entre sí.
-const prefija = (conjunto, id) => (id ? `${conjunto}:${id}` : '');
+// Misma normalización que id_norm en el build (scripts/gtfs_shards.py):
+// sin ella, un route_id «01»/«VERANO» del RT no casa con la línea compilada.
+const idNorm = (id) => {
+  const t = String(id ?? '').trim();
+  if (/^\d+$/.test(t)) return t.replace(/^0+/, '') || '0';
+  if (/^[+-]?\d+\.0+$/.test(t)) return String(parseInt(t, 10));
+  return t.toLowerCase();
+};
+const prefija = (conjunto, id) => (id ? `${conjunto}:${idNorm(id)}` : '');
 
 function viajeDescriptorProto(bytes) {
     if (!bytes) return {};

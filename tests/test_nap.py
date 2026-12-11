@@ -159,7 +159,7 @@ class TestNap(unittest.TestCase):
         self.assertIn("Hospital", nombres)
         self.assertNotIn("Parada TMB", nombres)
         plaza = next(p for p in paradas if p[1] == "Plaza Mayor")
-        self.assertEqual(plaza[0], "1:S1")          # canónica: la del urbano
+        self.assertEqual(plaza[0], "1:s1")          # canónica: la del urbano
         self.assertIn("LocalBus", plaza[6])         # operadores
         self.assertIn("3", plaza[7])                # modos
         self.assertEqual(sorted(plaza[5]), ["1", "2"])
@@ -172,8 +172,8 @@ class TestNap(unittest.TestCase):
         self.assertIn("2", lineas)
         self.assertNotIn("L3", lineas)
         self.assertEqual(lineas["1"][4], "LocalBus")
-        self.assertEqual(lineas["1"][6], "1:L1")    # route_id prefijado
-        salidas = [m for li, _hi, _svc, mins in horarios["stops"]["1:S1"]
+        self.assertEqual(lineas["1"][6], "1:l1")    # route_id prefijado
+        salidas = [m for li, _hi, _svc, mins in horarios["stops"]["1:s1"]
                    if horarios["lines"][li][0] == "1" for m in mins]
         # 08:00 y 09:00 del urbano; la copia nacional no duplica salidas.
         self.assertEqual(sorted(salidas), [480, 540])
@@ -400,6 +400,137 @@ class TestNap(unittest.TestCase):
                 self.assertGreaterEqual(informe["viajes_vivos"], 1, nombre)
                 self.assertEqual({p[1] for p in paradas},
                                  {"Puerto A", "Puerto B"}, nombre)
+
+    def test_formatos_que_todavia_dejaban_a_cero(self):
+        # Segunda ronda Ourense/Baleària: el parser tolerante no bastó.
+        # Hipótesis nuevas, cada una reproducía el cero antes del arreglo:
+        # service_id/route_id en blanco, stop_times citando stop_code o
+        # parent_station, ficheros .csv, cabeceras en español (lunes…),
+        # horas AM/PM, fecha-hora y fracción Excel, fechas serial Excel,
+        # booleanos -1/verdadero, exception_type en blanco, vigencia
+        # invertida, coordenadas intercambiadas e IDs con otra caja.
+        base = {
+            "agency.txt": "agency_id,agency_name,agency_url,agency_timezone\n"
+                          "A,Op,https://x,Europe/Madrid\n",
+            "routes.txt": "route_id,agency_id,route_short_name,"
+                          "route_long_name,route_type\nR,A,1,A-B,4\n",
+            "stops.txt": "stop_id,stop_code,stop_name,stop_lat,stop_lon,"
+                         "location_type,parent_station\n"
+                         "S1,C1,Puerto A,42.336,-7.864,0,EST1\n"
+                         "S2,C2,Puerto B,42.340,-7.860,0,EST2\n",
+            "calendar.txt": "service_id,monday,tuesday,wednesday,thursday,"
+                            "friday,saturday,sunday,start_date,end_date\n"
+                            "SVC,1,1,1,1,1,1,1,20200101,99991230\n",
+            "trips.txt": "route_id,service_id,trip_id,trip_headsign\n"
+                         "R,SVC,T,Puerto B\n",
+            "stop_times.txt": "trip_id,arrival_time,departure_time,stop_id,"
+                              "stop_sequence\n"
+                              "T,08:00:00,08:00:00,S1,1\n"
+                              "T,08:10:00,08:10:00,S2,2\n",
+        }
+        variantes = {
+            "sin_service_id": {
+                "calendar.txt": base["calendar.txt"].replace("SVC,", ","),
+                "trips.txt": base["trips.txt"].replace(",SVC,", ",,")},
+            "sin_route_id": {
+                "routes.txt": base["routes.txt"].replace("\nR,", "\n,"),
+                "trips.txt": base["trips.txt"].replace("\nR,", "\n,")},
+            "cita_stop_code": {"stop_times.txt": base["stop_times.txt"]
+                               .replace(",S1,", ",C1,").replace(",S2,", ",C2,")},
+            "cita_parent_station": {"stop_times.txt": base["stop_times.txt"]
+                                    .replace(",S1,", ",EST1,")
+                                    .replace(",S2,", ",EST2,")},
+            "ficheros_csv": None,   # se renombran abajo
+            "cabeceras_espanol": {
+                "calendar.txt": "servicio_id,lunes,martes,miercoles,jueves,"
+                                "viernes,sabado,domingo,fecha_inicio,fecha_fin\n"
+                                "SVC,1,1,1,1,1,1,1,20200101,99991230\n"},
+            "hora_ampm": {"stop_times.txt": base["stop_times.txt"]
+                          .replace("08:00:00", "8:00 AM")
+                          .replace("08:10:00", "8:10 AM")},
+            "hora_fecha_hora": {"stop_times.txt": base["stop_times.txt"]
+                                .replace("08:00:00", "2026-12-11 08:00:00")
+                                .replace("08:10:00", "2026-12-11 08:10:00")},
+            "hora_fraccion_excel": {"stop_times.txt": base["stop_times.txt"]
+                                    .replace("08:00:00", "0.333333")
+                                    .replace("08:10:00", "0.340278")},
+            "fecha_serial_excel": {"calendar.txt": base["calendar.txt"]
+                                   .replace("20200101", "43831")
+                                   .replace("99991230", "2958465")},
+            "weekday_menos_uno": {"calendar.txt": base["calendar.txt"].replace(
+                ",1,1,1,1,1,1,1,", ",-1,-1,-1,-1,-1,-1,-1,")},
+            "exception_en_blanco": {
+                "calendar.txt": "service_id,monday,tuesday,wednesday,"
+                                "thursday,friday,saturday,sunday,"
+                                "start_date,end_date\n",
+                "calendar_dates.txt": "service_id,date,exception_type\n"
+                                      "SVC,20261211,\nSVC,20261212,\n"},
+            "vigencia_invertida": {"calendar.txt": base["calendar.txt"]
+                                   .replace("20200101,99991230",
+                                            "99991230,20200101")},
+            "coords_intercambiadas": {"stops.txt": base["stops.txt"]
+                                      .replace("42.336,-7.864", "-7.864,42.336")
+                                      .replace("42.340,-7.860", "-7.860,42.340")},
+            "ids_otra_caja": {
+                "trips.txt": "route_id,service_id,trip_id,trip_headsign\n"
+                             "r,svc,t,Puerto B\n",
+                "stop_times.txt": base["stop_times.txt"]
+                .replace("\nT,", "\nt,").replace(",S1,", ",s1,")
+                .replace(",S2,", ",s2,")},
+        }
+        for nombre, cambios in variantes.items():
+            with self.subTest(variante=nombre):
+                ruta = os.path.join(self.tmp.name, nombre + ".zip")
+                ficheros = dict(base)
+                if cambios:
+                    ficheros.update(cambios)
+                if nombre == "ficheros_csv":
+                    ficheros = {k.replace(".txt", ".csv"): v
+                                for k, v in ficheros.items()}
+                with zipfile.ZipFile(ruta, "w") as zf:
+                    for fichero, texto in ficheros.items():
+                        zf.writestr(fichero, texto)
+                _out, resultado, _celdas, paradas = self._compila(
+                    [(conjunto(1387, "Autobús urbano de Ourense", "Avanza",
+                               comunidades=("Galicia",)), ruta)],
+                    "nap2-" + nombre)
+                informe = resultado["informe"]["1387"]
+                self.assertEqual(informe["lineas_vivas"], 1, nombre)
+                self.assertEqual(informe["paradas_servidas"], 2, nombre)
+                self.assertEqual({p[1] for p in paradas},
+                                 {"Puerto A", "Puerto B"}, nombre)
+
+    def test_diagnostico_conjunto_a_cero(self):
+        # Si aun así un conjunto queda a cero, el informe trae el embudo
+        # estructural para saber en qué etapa muere, y validate lo imprime.
+        ruta = os.path.join(self.tmp.name, "muerto.zip")
+        gtfs(ruta, [("A", "Op")],
+             [[f"R{i}", "A", str(i), f"A{i} - B{i}", "3", "", ""]
+              for i in range(12)],
+             [["S1", "A", 42.336, -7.864, 0], ["S2", "B", 42.340, -7.860, 0]],
+             [(f"R{i}", f"T{i}", "B") for i in range(12)],
+             [(f"T{i}", "08:00:00", "S1", 1) for i in range(12)] +
+             [(f"T{i}", "08:10:00", "S2", 2) for i in range(12)],
+             calendario=("20200101", "20201231"))
+        out, resultado, _celdas, _paradas = self._compila(
+            [(conjunto(1387, "Autobús urbano de Ourense", "Avanza",
+                       comunidades=("Galicia",)), ruta)], "nap-diag")
+        informe = resultado["informe"]["1387"]
+        self.assertEqual(informe["lineas_vivas"], 0)
+        diag = informe["diagnostico"]
+        self.assertEqual(diag["filas"]["routes.txt"], 12)
+        self.assertEqual(diag["embudo"]["viajes_ruta_casa"], 12)
+        self.assertEqual(diag["embudo"]["stop_times_hora_parseable"], 24)
+        self.assertIn("calendar.txt", diag["cabeceras"])
+        with open(os.path.join(out, "informe.json"), encoding="utf-8") as f:
+            self.assertIn("diagnostico",
+                          json.load(f)["conjuntos"]["1387"])
+        # El merged intermedio va sin comprimir: comprimirlo era minutos.
+        with zipfile.ZipFile(os.path.join(self.tmp.name,
+                                          "nap-diag-merged.zip")) as zf:
+            self.assertEqual(zf.getinfo("stop_times.txt").compress_type,
+                             zipfile.ZIP_STORED)
+
 
     def test_validacion_detecta_agujero(self):
         # Un nap/ de mentira con totales sanos pero una capital sin paradas

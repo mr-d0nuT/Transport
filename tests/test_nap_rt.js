@@ -112,7 +112,7 @@ function feedAlertas() {
     assert.strictEqual(v.rumbo, 90);
     assert.strictEqual(v.velocidad, 36, 'm/s convertidos a km/h');
     assert.strictEqual(v.ts, TS);
-    assert.strictEqual(v.paradaId, '1161:P9');
+    assert.strictEqual(v.paradaId, '1161:p9');
     assert.strictEqual(v.estado, 1);
     assert.strictEqual(v.ocupacion, 40);
 
@@ -120,14 +120,14 @@ function feedAlertas() {
     assert.strictEqual(tu.viajes.length, 2);
     assert.strictEqual(tu.viajes[0].retraso, 240);
     assert.strictEqual(tu.viajes[0].paradas[0].llegada, TS + 600);
-    assert.strictEqual(tu.viajes[0].paradas[0].paradaId, '1161:P9');
+    assert.strictEqual(tu.viajes[0].paradas[0].paradaId, '1161:p9');
     assert.strictEqual(tu.viajes[1].retraso, -60, 'retraso negativo (adelanto) con signo');
 
     const al = decodificaGtfsRt(new Uint8Array(feedAlertas()), 1161);
     assert.strictEqual(al.alertas.length, 1);
     assert.strictEqual(al.alertas[0].titulo, 'Línea desviada', 'traducción es antes que en');
     assert.deepStrictEqual(al.alertas[0].lineas, ['1161:53']);
-    assert.deepStrictEqual(al.alertas[0].paradas, ['1161:P9']);
+    assert.deepStrictEqual(al.alertas[0].paradas, ['1161:p9']);
 
     assert.throws(() => decodificaGtfsRt(new Uint8Array([0x12, 0x05, 0x01]), 1),
         /truncado/, 'un feed truncado falla entero, no a medias');
