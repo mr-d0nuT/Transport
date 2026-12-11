@@ -34,6 +34,7 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
 
@@ -45,6 +46,9 @@ jobs:
             echo "::error::Falta el secreto CLOUDFLARE_API_TOKEN. Créalo en Cloudflare (My Profile → API Tokens → plantilla «Edit Cloudflare Workers») y añádelo en Settings → Secrets and variables → Actions."
             exit 1
           fi
+
+      - name: Probar el worker antes de desplegarlo
+        run: node tests/test_syntax.js
 
       - name: Publicar el worker
         uses: cloudflare/wrangler-action@v4

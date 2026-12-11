@@ -7,12 +7,17 @@ on:
     - cron: '15 1 * * *'   # 01:15 UTC = 03:15 en Barcelona (horario de verano)
   workflow_dispatch:
 
+concurrency:
+  group: datos-main
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -22,6 +27,9 @@ jobs:
         env:
           AMB_API_KEY: ${{ secrets.AMB_API_KEY }}
         run: python3 scripts/build_tram.py
+      - name: Comprobar que el resultado tiene sentido
+        run: python3 scripts/validate_data.py --max-age-days 3 tram-sched.json
+
       - name: Commit si hay cambios
         run: |
           git config user.name "github-actions[bot]"

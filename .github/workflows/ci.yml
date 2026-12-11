@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Tests del cliente y del relé
+        run: |
+          node tests/test_syntax.js
+          node tests/test_live.js
+      - name: Sintaxis de los scripts de datos
+        run: python3 -m py_compile scripts/*.py tests/check_tmb.py
+      - name: Datos publicados con sentido
+        run: |
+          python3 scripts/validate_data.py --max-age-days 60 \
+            tram-sched.json correspondencias.json andenes-metro.json \
+            amb-lines.json rail-lines.json
