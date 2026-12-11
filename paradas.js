@@ -115,6 +115,60 @@
         return bocasPedidas;
     }
 
+    // --- las bocas de Renfe/Rodalies -------------------------------------
+    // Ni Renfe ni Adif publican los accesos como TMB los del metro, y el
+    // NAP/GTFS de Rodalies no trae pathways ni entradas. La mejor fuente
+    // real disponible es OSM (entrance=* / railway=train_station_entrance,
+    // la misma que usa build_andenes.py para el metro): incompleta —no
+    // todas las estaciones tienen sus bocas mapeadas—, pero cada boca que
+    // se pinta existe de verdad; no se inventa ninguna. Se piden solo a
+    // zoom de calle y solo del trozo visible, y se asocian a la estación
+    // Renfe más cercana (<350 m). Donde OSM no tiene bocas, la estación
+    // sigue de una pieza, como hasta ahora.
+    const BOCAS_RENFE = {};      // código estación → [{lat,lon,nom,asc}]
+    const bocasRenfePedidas = new Set();
+    function cargaBocasRenfe(b) {
+        const llave = [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()]
+            .map(x => x.toFixed(2)).join(',');
+        if (bocasRenfePedidas.has(llave)) return Promise.resolve(0);
+        bocasRenfePedidas.add(llave);
+        const q = '[out:json][timeout:25];node["entrance"]('
+            + b.getSouth() + ',' + b.getWest() + ',' + b.getNorth() + ',' + b.getEast()
+            + ');out tags;';
+        const endpoints = [
+            'https://overpass.kumi.systems/api/interpreter',
+            'https://overpass-api.de/api/interpreter',
+            'https://overpass.openstreetmap.fr/api/interpreter'
+        ];
+        let nuevas = 0;
+        const intenta = i => i >= endpoints.length ? Promise.resolve(nuevas)
+            : fetch(endpoints[i] + '?data=' + encodeURIComponent(q),
+                    (typeof AbortSignal !== 'undefined' && AbortSignal.timeout)
+                        ? { signal: AbortSignal.timeout(8000) } : {})
+                .then(r => r.ok ? r.json() : Promise.reject(new Error(r.status)))
+                .then(d => {
+                    const estaciones = typeof RENFE_STATIONS !== 'undefined' ? RENFE_STATIONS : [];
+                    (d.elements || []).forEach(n => {
+                        const t = n.tags || {};
+                        if (t.railway === 'subway_entrance') return;  // esas son del metro
+                        let mejor = null, mejorD = 350;
+                        for (const [code, , lat, lon] of estaciones) {
+                            const dd = Math.hypot(n.lat - lat, (n.lon - lon) * 0.75) * 111320;
+                            if (dd < mejorD) { mejorD = dd; mejor = code; }
+                        }
+                        if (!mejor) return;
+                        const lista = BOCAS_RENFE[mejor] = BOCAS_RENFE[mejor] || [];
+                        if (lista.some(x => Math.abs(x.lat - n.lat) < 1e-5 && Math.abs(x.lon - n.lon) < 1e-5)) return;
+                        nuevas++;
+                        lista.push({ id: n.id, nom: t.name || t.ref || 'Accés',
+                                     lat: n.lat, lon: n.lon, asc: t.wheelchair === 'yes' });
+                    });
+                    return nuevas;
+                })
+                .catch(() => intenta(i + 1));
+        return intenta(0);
+    }
+
     // Las líneas de una parada, con su color oficial. Hasta cuatro para que
     // intercambiadores como La Sagrera (L1·L5·L9N·L10N) no pierdan la cuarta.
     function lineasDe(s) {
@@ -213,6 +267,22 @@
     function icono(s, grande, dentro) {
         const { cols } = lineasDe(s);
         const principal = cols[0] || COLOR[s.type] || '#888';
+        if (s.boca && s.type === 'train') {
+            // Boca de Renfe: anagrama de la casa en pequeño, como la del
+            // metro con su M: se lee «acceso a la estación», no estación.
+            const barras = cols.length > 1
+                ? `<i class="pd-barra">${cols.map(c => `<b style="background:${c}"></b>`).join('')}</i>` : '';
+            return L.divIcon({
+                className: 'pd-wrap',
+                html: `<div class="pd pd-past pd-boca pd-boca-renfe${grande >= 2 ? ' pd-boca-xl' : ''}" style="--c:${principal}">`
+                    + `<i class="pd-panel pd-marca" style="--p:${PANEL.train}">`
+                    + (window.Logos ? window.Logos.marca('train', TINTA.train, 'pd-svg pd-mk pd-mk-train') : '')
+                    + '</i>' + barras
+                    + (s.asc ? `<i class="pd-asc" title="${esc(T('Con ascensor'))}"></i>` : '')
+                    + (dentro || '') + '</div>',
+                iconSize: [0, 0], iconAnchor: [0, 0]
+            });
+        }
         if (s.boca) {
             // La boca: la escalera que baja, el color de la línea y, si lo
             // tiene, el ascensor. Más pequeña que la estación a propósito.
@@ -533,7 +603,12 @@
         // el tope y la caché); sin esto, fuera de Catalunya no hay paradas.
         if (activo('nap') && window.Nap) await window.Nap.aseguraViewport(b, z);
         if (miGeneracion !== generacionPinta) return;
-        if (z >= ZOOM_BOCA) await cargaBocas();
+        if (z >= ZOOM_BOCA) {
+            await cargaBocas();
+            // Bocas Renfe de OSM sin bloquear: si tardan, la estación sigue
+            // de una pieza y al llegar se repinta.
+            cargaBocasRenfe(b).then(n => { if (n && elMapa() && elMapa().getZoom() >= ZOOM_BOCA) pinta(); });
+        }
         if (z >= DESDE.cbus && activo('altres')) quiereCat = true;
 
         const lista = await listado();
@@ -564,7 +639,8 @@
             // A pie de calle la estación de metro se abre en sus bocas: cada
             // una donde está, que equivocarse de esquina en Verdaguer son dos
             // manzanas. La que no tenga accesos publicados sigue de una pieza.
-            const bocas = z >= ZOOM_BOCA && s.type === 'metro' ? BOCAS[s.name] : null;
+            const bocas = z >= ZOOM_BOCA && s.type === 'metro' ? BOCAS[s.name]
+                : z >= ZOOM_BOCA && s.type === 'train' ? BOCAS_RENFE[s.code] : null;
             if (bocas && bocas.length) {
                 for (const k of bocas) {
                     if (!b.contains([k.lat, k.lon])) continue;

@@ -143,7 +143,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v165'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v166'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -165,9 +165,9 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v165<') &&
-    swSrc.includes('transport-bcn-v165'),
-    'document, versió i caché en v165 amb lang=ca');
+assert(html.includes('<html lang="ca">') && html.includes('>v166<') &&
+    swSrc.includes('transport-bcn-v166'),
+    'document, versió i caché en v166 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
 
@@ -451,3 +451,10 @@ assert(css165.includes('.hero-quien { order: 3; flex: 1 1 100%; }') &&
 assert(css165.includes('width: min(78vw, 340px)') && css165.includes('overscroll-behavior: contain'),
     'panel móvil con ancho sensato y scroll propio');
 console.log('✓ v165: ficha de parada legible en móvil');
+
+// v166: regresión vehículos — c8d15c6 quitó el respaldo del recorrido y
+// dejó el pintado rehén del registro de geometría: 0 vehículos en navegador
+assert(estimados161.includes('hayPintada') && estimados161.includes('return hayPintada ? null : recto'),
+    'sin geometría pintada registrada se pinta sobre el recorrido compilado; con ella, nunca fuera');
+require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'tests/test_estimados_regresion.js')], { stdio: 'inherit' });
+console.log('✓ v166: vehículos como antes, sin renunciar a sobre-la-línea');

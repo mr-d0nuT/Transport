@@ -23,7 +23,7 @@
     const ESPERA = 5000;      // relé: en producción contesta en 1-3 s (curl verificado)
     const ESPERA_DIRECTO = 4000; // respaldo directo, sin sumar 8+8 por sonda
     const ESPERA_CARGA = 7000;  // horarios/paradas locales
-    const ESPERA_GEO = 7000;    // geometría: si tarda más, sigue detrás y redlista repinta
+    const ESPERA_GEO = 1200;    // geometría: si tarda más, sigue detrás y redlista repinta sobre la línea
     // Plazo duro de la búsqueda entera. Antes los plazos se sumaban en serie
     // (horarios 20+20, estaciones 20, sondas 8+8, geometría 20 = >55 s en
     // navegador, donde SW/IndexedDB/red compiten; en Node todo era local y
@@ -495,12 +495,23 @@
         if (!a || !b) return null;
         const via = porLaVia(linea, modo, a, b, f);
         if (via) return via;
-        // Sin camino por la vía entre las dos paradas: se proyecta el punto
-        // interpolado sobre el trazado pintado si está cerca; si no hay
-        // trazado o queda lejos, no se pinta. La recta entre paradas
-        // cruzando manzanas ya no es una opción.
         const recto = [a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
-        return pegaAlTrazado(recto, linea, modo);
+        const pegado = pegaAlTrazado(recto, linea, modo);
+        if (pegado) return pegado;
+        // REGRESIÓN v166: c8d15c6 («sobre la línea, siempre») quitó el
+        // respaldo que pintaba antes y dejó cada vehículo rehén de que
+        // network.js hubiera registrado ya la geometría pintada en Linea.
+        // En navegador real ese registro llega tarde o no llega (620 KB de
+        // bus, fuentes en serie, SW): resultado, 0 vehículos en Barcelona
+        // aunque llegadas y horarios contestaran. Si de esta línea aún no
+        // hay geometría pintada registrada, se usa la geometría del
+        // recorrido compilado (parada a parada, la de antes) y al llegar
+        // la pintada, 'redlista' recoloca todo sobre ella. Si la geometría
+        // pintada SÍ existe pero el punto queda lejos, no se pinta: nunca
+        // fuera de su línea.
+        const hayPintada = window.Linea && window.Linea.tiene
+            && window.Linea.tiene(modo, linea);
+        return hayPintada ? null : recto;
     }
 
     function pegaAlTrazado(p, linea, modo) {
@@ -1049,7 +1060,7 @@
         muestraEstado('Geometría de líneas');
         const gen = ++generacionRefresco;
         const trabajo = (async () => { try {
-            if (!(await cargaHorario())) { if (gen === generacionRefresco) finEstado(0); return; }
+            if (!(await cargaHorario())) { if (gen === generacionRefresco) { estadoVivo.fallos++; finEstado(0); } return; }
             if (gen !== generacionRefresco) return; // plazo vencido: no pintar tarde
             muestraEstado('Llegadas en directo');
             const b = m.getBounds().pad(0.25);
@@ -1060,7 +1071,16 @@
             const unicos = resuelveIdentidades(crudos);
             const vistos = new Set();
 
-            unicos.forEach(({ v, r, tabla, u: uCrudo }) => {
+            muestraEstado('Pintando vehículos');
+            let pintados = 0;
+            for (const { v, r, tabla, u: uCrudo } of unicos) {
+                // Ceder el hilo cada pocos vehículos: el cálculo síncrono
+                // bloqueaba segundos y ni el reloj del indicador ni el
+                // plazo duro podían dispararse (parecía colgado).
+                if (++pintados % 12 === 0) {
+                    await new Promise(res => setTimeout(res, 0));
+                    if (gen !== generacionRefresco) return;
+                }
                 let u = uCrudo;
                 const ya = vivos.get(v.clave);
                 const mismaRuta = ya && ya.r === r && ya.u != null;
@@ -1071,7 +1091,7 @@
                 v.u = u;
 
                 const pos = puntoDe(tabla.par, r, u, v.linea, v.modo);
-                if (!pos) return;
+                if (!pos) continue;
                 v.pos = pegaAlTrazado(pos, v.linea, v.modo) || pos;
                 v.faltan = v.seg / 60;
 
@@ -1096,8 +1116,7 @@
                 }
                 vistos.add(v.clave);
                 coloca(v, r);
-            });
-            muestraEstado('Pintando vehículos');
+            }
             barre(vistos, unicos);
             finEstado(vistos.size);
             destaca();
