@@ -28,6 +28,7 @@ jobs:
         run: |
           node tests/test_syntax.js
           node tests/test_live.js
+          node tests/test_viaje.js
       - name: Sintaxis de los scripts de datos
         run: python3 -m py_compile scripts/*.py tests/check_tmb.py tests/test_nap.py
       - name: Deduplicación y celdas del NAP (sintético, sin red)
