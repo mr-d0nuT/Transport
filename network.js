@@ -402,13 +402,14 @@
         if (!capa || !window.Capas) return;
         capa.eachLayer(l => {
             if (!l._modo || !l.setStyle) return;
-            const ver = window.Capas.on(l._modo)
+            const ver = (!window.Capas.verTransportes || window.Capas.verTransportes())
+                && window.Capas.on(l._modo)
                 && (!window.Capas.lineaOn || window.Capas.lineaOn(l._modo, l._nombre));
             const op = ver ? (l._op != null ? l._op : .95) : 0;
             if (l.options.opacity !== op) l.setStyle({ opacity: op });
             if (l.setInteractive) { try { l.setInteractive(ver); } catch {} }
         });
-        if (window.Capas.on('bus')) pintaBus();
+        if ((!window.Capas.verTransportes || window.Capas.verTransportes()) && window.Capas.on('bus')) pintaBus();
     }
 
     // v175: las líneas de colores se ven AL ABRIR, sin tocar filtros.

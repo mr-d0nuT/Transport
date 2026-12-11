@@ -605,6 +605,7 @@
 
     function arrancaDesliza() {
         if (!encendido || cuadro || document.hidden || !vivos.size) return;
+        if (window.Capas && window.Capas.verTransportes && !window.Capas.verTransportes()) return;
         if (!hayCapaTrenActiva()) return;
         cuadro = requestAnimationFrame(desliza);
     }
@@ -612,6 +613,7 @@
     function desliza() {
         cuadro = null;
         if (!encendido || document.hidden || !hayCapaTrenActiva()) return;
+        if (window.Capas && window.Capas.verTransportes && !window.Capas.verTransportes()) return;
         const ahora = performance.now();
         let moviendo = false;
         vivos.forEach(v => {
@@ -657,7 +659,8 @@
         if (!window.Capas) return;
         vivos.forEach(v => {
             const modo = MODO_RED[v.datos.red] || 'renfe';
-            const ver = window.Capas.on(modo)
+            const ver = (!window.Capas.verTransportes || window.Capas.verTransportes())
+                && window.Capas.on(modo)
                 && (!window.Capas.lineaOn || window.Capas.lineaOn(modo, v.datos.lineaFiltro || v.datos.linea));
             const el = v.marker.getElement();
             if (el) el.style.display = ver ? '' : 'none';
@@ -679,6 +682,9 @@
     async function tira() {
         const m = elMapa();
         if (pidiendo || !m || document.hidden) return;
+        // v191 «solo paradas»: no se pide ni se borra; los trenes quedan
+        // ocultos y al volver se refrescan sin perder identidad.
+        if (window.Capas && window.Capas.verTransportes && !window.Capas.verTransportes()) { aplicaCapas(); return; }
         if (m.getZoom() < ZOOM_MIN || !hayCapaTrenActiva()) { capa.clearLayers(); vivos.clear(); return; }
         pidiendo = true;
         try {

@@ -622,6 +622,15 @@
         // ha movido y otra llamada ha empezado, esta ya no pinta nada.
         const miGeneracion = ++generacionPinta;
         if (!capa) capa = L.layerGroup().addTo(m);
+        // v191 «solo transportes»: fuera señales sin pedir fuentes; al
+        // volver a paradas/ambos, capaschange repinta desde cero.
+        if (window.Capas && window.Capas.verParadas && !window.Capas.verParadas()) {
+            puestas.forEach(mk => capa.removeLayer(mk));
+            puestas.clear();
+            celdasPuestas = new Set();
+            window.dispatchEvent(new CustomEvent('paradaspintadas'));
+            return;
+        }
         const z = m.getZoom();
         const b = m.getBounds().pad(0.12);
         cargaTram();
@@ -640,6 +649,7 @@
 
         const lista = await listado();
         if (miGeneracion !== generacionPinta) return;
+        if (window.Capas && window.Capas.verParadas && !window.Capas.verParadas()) return;
         const quiero = new Map();
         // Las paradas de bus vienen de cuatro listas que se solapan: la misma
         // marquesina está en TMB, en AMB y en el fichero del Ministerio con tres
@@ -824,12 +834,14 @@
     // puede demostrar que pase el 47 por ellas, así que se van.
     function aplicaLineas() {
         if (!window.Capas) return;
+        const verParadas = !window.Capas.verParadas || window.Capas.verParadas();
         const filtra = {};
         const filtrando = m => (filtra[m] !== undefined ? filtra[m]
             : (filtra[m] = !!(window.Capas.filtrando && window.Capas.filtrando(m))));
         puestas.forEach(mk => {
             const el = mk.getElement && mk.getElement();
             if (!el) return;
+            if (!verParadas) { el.style.display = 'none'; return; }
             if (mk._mixta) {
                 const verBus = activo('bus') && (!window.Capas.lineaOn || (mk._lineasTmb.length
                     ? mk._lineasTmb.some(l => window.Capas.lineaOn('bus', l))
