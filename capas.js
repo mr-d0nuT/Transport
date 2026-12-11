@@ -26,7 +26,8 @@
    de AMB comparten el mismo tipo de parada, así que quien dice de qué capa es
    cada una es la propia parada (paradas.js), no su tipo.
 
-   El estado se guarda: el mapa vuelve como lo dejaste.
+   El estado se guarda, salvo los modos en vivo: al abrir siempre están
+   encendidos y sin filtro de líneas (v169); apagarlos vale en la sesión.
    ========================================================================== */
 (function () {
     'use strict';
@@ -50,9 +51,16 @@
     const LLAVE = 'somhi_capas_v2';
     const LLAVE_L = 'somhi_lineas_v2';
 
-    // El bus arranca apagado: son 116 líneas de TMB y a pie de calle tapan
-    // el resto de la red. Quien las quiera, un toque y están (y se recuerda).
-    const APAGADOS = { bus: 1, amb: 1, altres: 1 };
+    // v169: los vehículos en vivo se ven al abrir, sin tocar nada. Bus y
+    // AMB arrancaban apagados y en el móvil no se veía ni un transporte en
+    // movimiento: esa era la app «vacía». Solo «altres» (sin posiciones en
+    // vivo) arranca apagado.
+    const APAGADOS = { altres: 1 };
+    // Modos con vehículos en vivo: apagarlos vale para ESTA sesión. Lo
+    // persistido no puede dejar la app sin vehículos al reabrirla (un
+    // estado guardado corrupto o de una sesión de pruebas apagaba bus,
+    // metro y trenes para siempre y parecía que no había transporte).
+    const VIVOS = { renfe: 1, fgc: 1, metro: 1, bus: 1, amb: 1 };
     // Quién funciona como interruptor de un toque (sin desplegable) y quién
     // abre su lista de líneas.
     const INTERRUPTOR = { tram: 1, altres: 1 };
@@ -70,7 +78,10 @@
     }
     try {
         const g = heredado(LLAVE, 'somhi_capas_v1', v => typeof v === 'boolean') || {};
-        Object.keys(estado).forEach(k => { if (typeof g[k] === 'boolean') estado[k] = g[k]; });
+        Object.keys(estado).forEach(k => {
+            if (VIVOS[k]) { estado[k] = true; return; } // en vivo: siempre al abrir
+            if (typeof g[k] === 'boolean') estado[k] = g[k];
+        });
     } catch { /* primera vez */ }
 
     // --- líneas sueltas ------------------------------------------------------
@@ -83,6 +94,11 @@
         const g = heredado(LLAVE_L, 'somhi_lineas_v1', Array.isArray) || {};
         Object.keys(ocultas).forEach(k => { if (Array.isArray(g[k])) ocultas[k] = new Set(g[k]); });
     } catch { /* primera vez */ }
+    // v169: un filtro de líneas persistido (aislar una línea oculta todas
+    // las demás; un estado corrupto puede ocultarlas TODAS) no puede dejar
+    // la app sin vehículos al abrir. Los filtros de modos en vivo valen
+    // para la sesión en que se ponen; al reabrir, todas las líneas vuelven.
+    Object.keys(VIVOS).forEach(k => { if (ocultas[k]) ocultas[k].clear(); });
 
     const clave = n => String(n || '').trim().toUpperCase();
 

@@ -213,7 +213,7 @@
             className: 'veh-icon',
             html: `<div class="veh${v.parado ? ' veh-parado' : ''}" style="--c:${c};--ct:${tinta(c)};--cg:${sobreBlanco(c)}">
                      ${abajo}
-                     <b class="veh-l">${esc(v.linea)}</b>
+                     <b class="veh-l">${esc(v.linea || String(v.red || 'tren').toUpperCase())}</b>
                      <span class="veh-chapa">
                        <svg class="veh-ico" viewBox="0 0 20 20" aria-hidden="true">${DIBUJO[tipo]}</svg>
                        <i class="veh-pulse"></i>

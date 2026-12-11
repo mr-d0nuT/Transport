@@ -143,7 +143,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v168'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v169'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -165,9 +165,9 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v168<') &&
-    swSrc.includes('transport-bcn-v168'),
-    'document, versió i caché en v168 amb lang=ca');
+assert(html.includes('<html lang="ca">') && html.includes('>v169<') &&
+    swSrc.includes('transport-bcn-v169'),
+    'document, versió i caché en v169 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
 
@@ -478,7 +478,7 @@ assert(appSrc.includes("t('OK · He subido al {l}'") && appSrc.includes('Espera 
     'pantalla interior coherente: espera con OK al subir');
 console.log('✓ v167: directo fijado con OK al subir, sin recalcular');
 
-// v168: indicador que cierra siempre (sin bucle redlista), contador de
+// v169: indicador que cierra siempre (sin bucle redlista), contador de
 // vehículos visibles y bocas Renfe compartidas de OSM.
 assert(estimados161.includes("e.detail === 'bus-error') return;") &&
     estimados161.includes('estadoVivo.vigilante') &&
@@ -489,4 +489,28 @@ assert(paradasSrc.includes('subway_entrance|train_station_entrance') &&
     !paradasSrc.includes("node[\"entrance\"]('"),
     'bocas Renfe: entradas ferroviarias OSM, no puertas genéricas');
 require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'tests/test_estimados_bucle.js')], { stdio: 'inherit' });
-console.log('✓ v168: indicador cierra con contador y bocas Renfe compartidas');
+console.log('✓ v169: indicador cierra con contador y bocas Renfe compartidas');
+
+// v169: vehículos en vivo visibles al abrir sin tocar nada. Bus/AMB ya no
+// arrancan apagados y el estado persistido no puede apagar los modos en
+// vivo ni dejar un filtro de líneas que oculte todos los vehículos.
+const capasSrc = fs.readFileSync(path.join(ROOT, 'capas.js'), 'utf8');
+assert(capasSrc.includes("const APAGADOS = { altres: 1 };") &&
+    capasSrc.includes("const VIVOS = { renfe: 1, fgc: 1, metro: 1, bus: 1, amb: 1 };") &&
+    capasSrc.includes('if (VIVOS[k]) { estado[k] = true; return; }') &&
+    capasSrc.includes('Object.keys(VIVOS).forEach(k => { if (ocultas[k]) ocultas[k].clear(); });'),
+    'capas en vivo encendidas al abrir, sin filtro persistido');
+require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'tests/test_capas_arranque.js')], { stdio: 'inherit' });
+console.log('✓ v169: vehículos en vivo visibles al abrir');
+
+// v169b: una sonda caída no condena la fuente; el contador manda si hay
+// vehículos aunque otra fuente falle; pastilla siempre con texto.
+const estimados169 = fs.readFileSync(path.join(ROOT, 'estimados.js'), 'utf8');
+assert(estimados169.includes('res.every(d => !d)') &&
+    estimados169.includes("T('{n} vehículos en directo', { n: total })") &&
+    estimados169.includes('finEstado(vehiculosVisibles())') &&
+    !estimados169.includes('finEstado(0)'),
+    'fallo solo si cae la fuente entera y contador con vehículos');
+assert(estimados169.includes("esc(v.linea || String(v.modo || 'bus').toUpperCase())"),
+    'pastilla de línea nunca vacía');
+console.log('✓ v169b: contador manda y pastilla legible');

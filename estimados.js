@@ -75,7 +75,11 @@
                 if (r.ok) return await r.json();
             } catch { /* fallo contado abajo */ }
         }
-        estadoVivo.fallos++;
+        // v169: una sonda que falla (un andén sin iMetro, un 404) no
+        // condena la fuente entera: el fallo se cuenta en deMetro/deBus
+        // solo si fallan TODAS las sondas. Antes cualquier sonda caída
+        // dejaba «Una font en directe no respon» fijo aunque el resto
+        // contestara y hubiera vehículos.
         return null;
     }
     // Indicador visible de carga en vivo: pasos reales (geometría →
@@ -113,6 +117,7 @@
         const total = n;
         if (txt) txt.textContent = total > 0
             ? T('{n} vehículos en directo', { n: total })
+                + (estadoVivo.fallos > 0 ? ' · ' + T('Una fuente en directo no responde') : '')
             : (estadoVivo.fallos > 0 ? T('Una fuente en directo no responde')
                                       : T('Sin vehículos en esta zona ahora'));
         estadoVivo.el.className = 'on ' + (total > 0 ? 'ok' : 'mal');
@@ -588,7 +593,7 @@
                      <span class="veh-r2">
                        ${dest ? `<span class="veh-d">${esc(dest)}</span>` : ''}${cola}
                      </span>
-                     <b class="veh-l">${esc(v.linea)}</b>
+                     <b class="veh-l">${esc(v.linea || String(v.modo || 'bus').toUpperCase())}</b>
                      <span class="veh-chapa">
                        <svg class="veh-ico" viewBox="0 0 20 20" aria-hidden="true">${dibujo}</svg>
                      </span>
@@ -849,6 +854,7 @@
         const geo = (window.Red && window.Red.cargaMetro)
             ? conTimeout(window.Red.cargaMetro(), ESPERA_GEO).catch(() => 0) : null;
         const todas = await conTimeout(getMetroStations(), ESPERA_CARGA).catch(() => []);
+        if (!todas.length) { estadoVivo.fallos++; return; } // estaciones metro: fuente caída
         const dentro = [];
         const puestas = new Set();
         todas.forEach(s => {
@@ -865,6 +871,7 @@
 
         const sondas = reparte(dentro, cuantasSondas(b), b);
         const res = await Promise.all(sondas.map(s => pideTmb(`v1/imetro/estacions/${s.id}`)));
+        if (sondas.length && res.every(d => !d)) estadoVivo.fallos++; // iMetro entero caído
         if (geo) await geo;
 
         const porTren = new Map();
@@ -909,6 +916,7 @@
 
         const sondas = reparte(recortaCandidatas(dentro, b), cuantasSondas(b), b);
         const res = await Promise.all(sondas.map(s => pideTmb(`v1/itransit/bus/parades/${s.id}`)));
+        if (sondas.length && res.every(d => !d)) estadoVivo.fallos++; // iTransit entero caído
         if (geo) await geo;
 
         const ahora = Date.now();
@@ -950,6 +958,7 @@
 
         const sondas = reparte(recortaCandidatas(dentro, b), cuantasSondas(b), b);
         const res = await Promise.all(sondas.map(x => conTimeout(ambLiveStop(x.id)).catch(() => null)));
+        if (sondas.length && res.every(d => !d)) estadoVivo.fallos++; // AMB entero caído
         const ahora = Date.now();
         res.forEach((lista, i) => {
             (lista || []).forEach(x => {
@@ -1099,7 +1108,7 @@
             if (pendiente) { pendiente = false; if (!document.hidden) refresca('mapa'); }
         }, PLAZO_TOTAL);
         const trabajo = (async () => { try {
-            if (!(await cargaHorario())) { if (gen === generacionRefresco) { estadoVivo.fallos++; finEstado(0); } return; }
+            if (!(await cargaHorario())) { if (gen === generacionRefresco) { estadoVivo.fallos++; finEstado(vehiculosVisibles()); } return; } // horarios caídos: el contador manda si hay trenes GPS
             if (gen !== generacionRefresco) return; // plazo vencido: no pintar tarde
             muestraEstado('Llegadas en directo');
             const b = m.getBounds().pad(0.25);
