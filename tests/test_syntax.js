@@ -124,7 +124,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v179'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v180'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -132,7 +132,9 @@ assert(!introSrc.includes('firmaSonora();\n        temporizador') && introSrc.in
     'nada de sonido forzado sin gesto del usuario');
 assert(introSrc.includes('prefers-reduced-motion'), 'la intro respeta prefers-reduced-motion');
 const durIntro = Number((introSrc.match(/DURACION_MS = (\d+)/) || [])[1]);
-assert(durIntro > 0 && durIntro <= 1800, `la intro dura como mucho 1,8 s (${durIntro} ms)`);
+assert(durIntro >= 3000 && durIntro <= 3500, `v180 ventana larga para tocar y oír la firma (${durIntro} ms)`);
+assert(introSrc.includes("localStorage.getItem(CLAVE_SONIDO) !== '0'") && introSrc.includes('Primer toque en cualquier sitio'),
+    'v180: sonido por defecto, mute explícito respetado, primer toque reproduce');
 console.log('✓ Intro verificada: líneas al dónut, saltable, sonido con gesto y mute');
 
 // 3E. Català per defecte, elecció guardada respectada (app + intro)
@@ -146,9 +148,9 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v179<') &&
-    swSrc.includes('transport-bcn-v179'),
-    'document, versió i caché en v178 amb lang=ca');
+assert(html.includes('<html lang="ca">') && html.includes('>v180<') &&
+    swSrc.includes('transport-bcn-v180') && swSrc.includes("const VER = 'v=180'"),
+    'document, versió i caché en v180 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
 
@@ -488,7 +490,7 @@ assert(net175.includes("['bus', pintaBus]") && net175.includes('Promise.all(fuen
     'v175: bus pedido desde el arranque y fuentes en paralelo');
 assert(net175.includes('aplicaZoom();   // la capa, al mapa desde el primer momento'),
     'v175: capa de trazados en el mapa ya, no al final');
-assert(net175.includes('opacity: flojo ? .88 : 1') && net175.includes('base: 4.2'),
+assert(net175.includes('opacity: flojo ? .88 : 1') && net175.includes('base: 4.6'),
     'v175: colores legibles, bus/AMB casi opacos y trazo grueso');
 assert(capas175.includes('tram: 1 }; // v175'),
     'v175: tram encendido al abrir como el resto');
@@ -528,7 +530,7 @@ assert(css177.includes('.capa-btn.on') && css177.includes('radial-gradient(120% 
 assert(css177.includes('[data-capa="transporte"]') && css177.includes('[data-capa="callejero"]') &&
     css177.includes('[data-capa="satelite"]') && css177.includes('.map-fab.capas-mapa .fab-ico'),
     'v177: selector de capa con color vivo por tipo, nada gris');
-assert(red177.includes("createPane('redPane')") && red177.includes('zIndex = 450') &&
+assert(red177.includes("createPane('redPane')") && red177.includes("p.style.zIndex = '450'") &&
     red177.includes("pane: 'redPane'") && red177.includes('estado:'),
     'v177: trazados en pane propio z450 sobre MapLibre, con estado comprobable');
 console.log('✓ v177: iconos 3D luminosos, capa a color y líneas sobre el fondo');
@@ -560,3 +562,48 @@ assert(lin179.includes('window.SobreLinea = api') &&
 assert(veh179.includes('proyectaGPS') && veh179.includes('enArco(v.camino'),
     'v179: GPS proyectado a su vía y avance por arco, sin ocultar trenes');
 console.log('✓ v179: sobre la línea, estimado coherente');
+
+// v180: desplegable NAP usable, trazados visibles sí o sí, botones
+// TMB/AMB/metro blancos con borde gris oscuro y ficha aturat primero.
+const capas180 = fs.readFileSync(path.join(ROOT, 'capas.js'), 'utf8');
+const nap180 = fs.readFileSync(path.join(ROOT, 'nap.js'), 'utf8');
+const red180 = fs.readFileSync(path.join(ROOT, 'network.js'), 'utf8');
+const css180 = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8');
+const veh180 = fs.readFileSync(path.join(ROOT, 'vehicles.js'), 'utf8');
+const est180 = fs.readFileSync(path.join(ROOT, 'estimados.js'), 'utf8');
+assert(capas180.includes("if (abierto === 'nap') return;") &&
+    capas180.includes("'pointerdown','touchstart','mousedown','click','dblclick','wheel'"),
+    'v180: redlista no recrea el panel NAP ni el toque llega al mapa (select no se cierra)');
+assert(nap180.includes('somhi_nap_region_elegida') &&
+    nap180.includes('regionElegida = select.value') &&
+    nap180.includes('select.value = regionElegida'),
+    'v180: la región elegida persiste al cerrar/reabrir y recargar');
+assert(red180.includes('renderRed.addTo(m)') && red180.includes("p.style.zIndex = '450'") &&
+    red180.includes('cuentaTrazas() === 0') && red180.includes('rendererEnMapa') &&
+    red180.includes('ZOOM_MIN = 7') && !red180.includes('intentosEspera'),
+    'v180: renderer/pane/capa reafirmados, vigilante con cero trazas, sin caducidad de arranque');
+assert(css180.includes('.leaflet-pane.leaflet-red-pane') &&
+    css180.includes('z-index: 450 !important'),
+    'v180: CSS explícito del pane de trazados sobre MapLibre');
+assert(css180.includes('.capa-btn[data-modo="bus"]') &&
+    css180.includes('.capa-btn[data-modo="amb"]') &&
+    css180.includes('.capa-btn[data-modo="metro"]') &&
+    css180.includes('border: 2px solid #3d4451') &&
+    css180.includes('linear-gradient(165deg, #ffffff, #f2f4f7)'),
+    'v180: botones TMB/AMB/metro blancos con borde exterior gris oscuro');
+assert(veh180.indexOf("T('Parado en')") < veh180.indexOf("T('Próximas paradas')") &&
+    est180.indexOf("T('Parado en')") < est180.indexOf("T('Próximas paradas')"),
+    'v180: aturat a X antes de próximas paradas en ficha GPS y estimada');
+assert(css180.includes('.veh-pop .vp-estado') &&
+    css180.includes('.veh-pop .vp-n { overflow-wrap: normal; word-break: normal; hyphens: none; }'),
+    'v180: Torredembarra no se parte en dos líneas');
+const par180 = fs.readFileSync(path.join(ROOT, 'paradas.js'), 'utf8');
+assert(par180.includes('duplicadaRail') && par180.includes('<= 300') &&
+    par180.includes('codigoEstacion') && nap180.includes('modoIconoDe') &&
+    nap180.includes("'100': 1") && nap180.includes("'900': 1"),
+    'v180: Altafulla general — estación NAP rail duplicada fuera, bus real queda');
+assert(nap180.includes('pastillaLegible') && nap180.includes("AVE: '6C1D7A'") &&
+    nap180.includes("INTERCITY: '0D47A1'") && !nap180.includes("'5B6B7B'") &&
+    css180.includes('.hero-linea,.bus-line,.dep-badge'),
+    'v180: pastillas Intercity/AVE/AVLO con contraste, nada gris sobre gris');
+console.log('✓ v180: select NAP, líneas, botones, aturat, Altafulla, contraste, sonido');

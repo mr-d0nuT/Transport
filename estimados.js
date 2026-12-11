@@ -560,14 +560,22 @@
             ([k, val]) => `<dt>${esc(k)}</dt><dd>${val}</dd>`).join('')}</dl>`;
 
         const prox = (v.proximas || []).slice();
+        // v180: aturat primero, próximas paradas después (como en GPS).
+        if (v.parado && prox.length) {
+            h += `<div class="vp-estado"><span aria-hidden="true">🛑</span>`
+                + `<span>${esc(T('Parado en'))} <b class="vp-n">${esc(limpia(prox[0].nom))}</b></span></div>`;
+            prox.shift();
+        } else if (v.parado) {
+            h += `<div class="vp-estado"><span aria-hidden="true">🛑</span>`
+                + `<span>${esc(T('parado en la parada'))}</span></div>`;
+        }
         if (prox.length) {
             h += `<div class="vp-tit">${esc(T('Próximas paradas'))}</div>`;
-            h += '<dl class="vp-dl vp-prox">' + prox.map((p, i) => {
-                const parada = i === 0 && v.parado;
-                return `<dt class="${parada ? 'vp-stop' : ''}">${parada ? '🛑' : (i + 1)}</dt>`
-                    + `<dd><span class="vp-n">${esc(limpia(p.nom))}</span>`
-                    + `<b class="vp-t">${parada ? esc(T('parado')) : reloj(p.min)}</b></dd>`;
-            }).join('') + '</dl>';
+            h += '<dl class="vp-dl vp-prox">' + prox.map((p, i) =>
+                `<dt>${i + 1}</dt>`
+                + `<dd><span class="vp-n">${esc(limpia(p.nom))}</span>`
+                + `<b class="vp-t">${reloj(p.min)}</b></dd>`
+            ).join('') + '</dl>';
         }
         return `<div class="veh-pop" style="--c:${c};--ct:${tinta(c)};--cg:${window.VehiculoSobreBlanco ? window.VehiculoSobreBlanco(c) : c}">${h}</div>`;
     }

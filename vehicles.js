@@ -235,18 +235,22 @@
         if (v.saliendoDe && !v.parado)
             h += `<div class="vp-de">${esc(T('ha salido de {x}', { x: limpia(v.saliendoDe) }))}</div>`;
 
-        if (v.parado || v.siguiente) {
+        // v180: aturat primero, próximas paradas después. Antes el estado
+        // iba DEBAJO de «Pròximes parades» y Torredembarra se partía en
+        // dos líneas por el overflow-wrap:anywhere de la ficha.
+        if (v.parado) {
+            h += `<div class="vp-estado"><span aria-hidden="true">🛑</span>`
+                + `<span>${esc(T('Parado en'))} <b class="vp-n">${esc(limpia(v.parado))}</b></span></div>`;
+        }
+        if (v.siguiente && limpia(v.siguiente) !== limpia(v.parado)) {
             h += `<div class="vp-tit">${esc(T('Próximas paradas'))}</div>`;
             const hora = () => {
                 const t2 = v.eta ? new Date(v.eta) : null;
                 return t2 && !isNaN(t2) ? t2.toTimeString().slice(0, 5) : '';
             };
             h += '<dl class="vp-dl vp-prox">'
-                + (v.parado
-                    ? `<dt class="vp-stop">🛑</dt><dd><span class="vp-n">${esc(limpia(v.parado))}</span>`
-                      + `<b class="vp-t">${esc(T('parado'))}</b></dd>`
-                    : `<dt>1</dt><dd><span class="vp-n">${esc(limpia(v.siguiente))}</span>`
-                      + `<b class="vp-t">${hora()}</b></dd>`)
+                + `<dt>1</dt><dd><span class="vp-n">${esc(limpia(v.siguiente))}</span>`
+                + `<b class="vp-t">${hora()}</b></dd>`
                 + '</dl>';
         }
 
