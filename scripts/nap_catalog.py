@@ -102,6 +102,54 @@ def main():
         except Exception as e:  # la auditoría sigue con lo que haya
             resumen[ruta] = {"error": str(e)}
 
+    # Manifiesto normalizado: un registro por conjunto con lo que la ingesta
+    # necesita para decidir qué descargar y qué solapa con qué. Sin imágenes
+    # ni metadatos crudos, que pesan y no aportan.
+    conjuntos = catalogo.get("conjuntosDatoDto", []) if isinstance(catalogo, dict) else []
+    manifiesto = []
+    for c in conjuntos:
+        org = c.get("organizacion") or {}
+        manifiesto.append({
+            "id": c.get("conjuntoDatoId"),
+            "nombre": c.get("nombre"),
+            "descripcion": (c.get("descripcion") or "")[:300],
+            "obsoleto": bool(c.get("isObsolete")),
+            "organizacion": org.get("nombre"),
+            "tiposTransporte": [
+                {"id": t.get("tipoTransporteId"), "nombre": t.get("nombre")}
+                for t in c.get("tiposTransporte") or []
+            ],
+            "regiones": [
+                {"id": r.get("regionId"), "nombre": r.get("nombre"),
+                 "tipo": r.get("tipoNombre")}
+                for r in c.get("regiones") or []
+            ],
+            "operadores": [
+                {"id": o.get("operadorId"), "nombre": o.get("nombre")}
+                for o in c.get("operadores") or []
+            ],
+            "ficheros": [
+                {"id": f.get("ficheroId"), "tipo": f.get("tipoFicheroNombre"),
+                 "paradas": f.get("numeroParadas"), "rutas": f.get("numeroRutas"),
+                 "viajes": f.get("numeroViajes"), "tamanio": f.get("tamanio"),
+                 "validado": f.get("validado"),
+                 "actualizado": f.get("fechaActualizacion"),
+                 "desde": f.get("fechaDesde"), "hasta": f.get("fechaHasta")}
+                for f in c.get("ficherosDto") or []
+            ],
+        })
+    manifiesto.sort(key=lambda c: (c["nombre"] or "").lower())
+    with open("nap-catalog.json", "w", encoding="utf-8") as f:
+        json.dump({"conjuntos": manifiesto}, f, ensure_ascii=False, indent=1)
+    resumen["manifiesto"] = {
+        "conjuntos": len(manifiesto),
+        "obsoletos": sum(1 for c in manifiesto if c["obsoleto"]),
+        "ficheros": sum(len(c["ficheros"]) for c in manifiesto),
+        "operadores": len({o["id"] for c in manifiesto for o in c["operadores"]}),
+        "paradas_gtfs": sum(f["paradas"] or 0 for c in manifiesto
+                            for f in c["ficheros"] if f["tipo"] == "GTFS-ZIP"),
+    }
+
     with open(SALIDA, "w", encoding="utf-8") as f:
         json.dump(resumen, f, ensure_ascii=False, indent=1)
     print(f"Catálogo auditado -> {SALIDA}")
