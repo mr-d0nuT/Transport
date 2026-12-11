@@ -5497,10 +5497,17 @@ window.PENA_CLIMA = function(it) {
             // Hispano Igualadina (bus interurbano), y fusionamos lo que salga
             // Siempre ejecutamos la búsqueda por la red entera (RAPTOR) para encontrar
             // combinaciones de tren+bus que el planner de TMB ignora (ej: BCN -> Esparreguera)
+            // Viaje largo (Altafulla → Diagonal 335): las fuentes Renfe se
+            // preguntan SIEMPRE, no solo si TMB no dio nada. Antes, un
+            // itinerario cualquiera con transporte (o uno que luego caía en
+            // remata por incoherente) cerraba la puerta al tren que sí existe
+            // y la app decía que no había transporte habiendo trenes.
+            const largo = getDistance(origin.lat, origin.lon, dest.lat, dest.lon) > 12000;
+            const sinTransporte = !its.some(it => it.legs.some(l => l.transitLeg));
             const [rF, hF, mF, redF] = await Promise.allSettled([
-                (!its.some(it => it.legs.some(l => l.transitLeg))) ? renfeFallbackJourneys(origin, dest, whenMs) : Promise.resolve([]),
-                (!its.some(it => it.legs.some(l => l.transitLeg))) ? hbusFallbackJourneys(origin, dest, whenMs) : Promise.resolve([]),
-                (!its.some(it => it.legs.some(l => l.transitLeg))) ? renfeSchedJourneys(origin, dest, whenMs) : Promise.resolve([]),
+                (sinTransporte || largo) ? renfeFallbackJourneys(origin, dest, whenMs) : Promise.resolve([]),
+                sinTransporte ? hbusFallbackJourneys(origin, dest, whenMs) : Promise.resolve([]),
+                (sinTransporte || largo) ? renfeSchedJourneys(origin, dest, whenMs) : Promise.resolve([]),
                 redJourneys(origin, dest, whenMs)
             ]);
             its = [
@@ -5704,7 +5711,12 @@ window.PENA_CLIMA = function(it) {
         }
 
         async function renfeFallbackJourneys(origin, dest, whenMs) {
-            const destStations = nearestRenfe(dest, 2, 4000).filter(s => s.pie <= 600);
+            // Diagonal 335 está a 621 m en línea recta de Passeig de Gràcia y más
+            // a pie: con el filtro de 600 m no había estación destino y la app
+            // decía que no había transporte desde Altafulla habiendo trenes.
+            // La estación destino puede quedar a 2 km: chainEgress encadena el
+            // tramo final en bus/metro o la caminata honesta.
+            const destStations = nearestRenfe(dest, 4, 6000).filter(s => s.pie <= 2000);
             const origStations = nearestRenfe(origin, 3, 8000);
             if (!destStations.length || !origStations.length) return [];
 
@@ -6705,7 +6717,7 @@ window.PENA_CLIMA = function(it) {
         // Renfe que la API de cercanías no cubre: cambian el dataset, los radios
         // (una estación está más lejos que una parada) y cómo se pinta el tramo.
         async function schedJourneys(d, origin, dest, whenMs, opts) {
-            const { rOrigen = 4500, nOrigen = 150, rDestino = 2500, nDestino = 40, sinEnlaces = false } = opts;
+            const { rOrigen = 4500, nOrigen = 150, rDestino = 2500, nDestino = 40, sinEnlaces = false, pieDestino = 600 } = opts;
             const near = (pt, max, n) => d.stops
                 .map((s, i) => ({ i, name: s[1], lat: s[2], lon: s[3], dist: getDistance(pt.lat, pt.lon, s[2], s[3]) }))
                 .filter(s => s.dist <= max)
@@ -6718,7 +6730,7 @@ window.PENA_CLIMA = function(it) {
             // tantas paradas que las 25 primeras no llegaban ni a 1,5 km, así que
             // el bus de Igualada, que sale de la Diagonal, no se veía nunca.
             const oNear = new Map(near(origin, rOrigen, nOrigen).map(s => [s.i, s]));
-            const dNear = new Map(near(dest, rDestino, nDestino).filter(s => s.pie <= 600).map(s => [s.i, s]));
+            const dNear = new Map(near(dest, rDestino, nDestino).filter(s => s.pie <= pieDestino).map(s => [s.i, s]));
             if (!oNear.size || !dNear.size) return [];
 
             const now = new Date(whenMs || Date.now());
@@ -6850,7 +6862,7 @@ window.PENA_CLIMA = function(it) {
             try { d = await ensureRenfeMD(); } catch { return []; }
             // las estaciones están mucho más separadas que las paradas de bus
             return schedJourneys(d, origin, dest, whenMs,
-                { rOrigen: 9000, nOrigen: 40, rDestino: 6000, nDestino: 15, ...(opts || {}) });
+                { rOrigen: 9000, nOrigen: 40, rDestino: 6000, nDestino: 15, pieDestino: 2000, ...(opts || {}) });
         }
 
         // --- Rutas con FGC: con su horario oficial compilado (fgc-sched.json) ---

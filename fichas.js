@@ -114,7 +114,8 @@
                 + (Number.isFinite(d.paradoDesde)
                     ? `<div class="vp-hora-grande">${esc(horaSegTexto(d.paradoDesde))}</div>` : '')
                 + '</div>');
-        } else if (d.salioDe) {
+        } else if (d.salioDe && !(Number.isFinite(d.salioEn) && d.salioEn > Date.now() + 30000)) {
+            // nunca «salió de» con hora futura: aún no ha llegado ahí
             filas.push('<div class="vp-tramo-fila vp-estado">'
                 + '<i class="vp-punto vp-punto-salida" aria-hidden="true"></i>'
                 + `<div class="vp-tramo-txt"><div class="vp-rotulo">${esc(T('Salió de'))}</div>`
