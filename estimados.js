@@ -916,7 +916,7 @@
             if (typeof window.reparteVehiculos === 'function') window.reparteVehiculos();
         } finally {
             pidiendo = false;
-            // v172: contador simple, sin tocar el pintado original.
+            // v173: contador simple, sin tocar el pintado original.
             try {
                 let el = document.getElementById('envivo-estado');
                 if (!el) { el = document.createElement('div'); el.id = 'envivo-estado'; el.setAttribute('role','status'); el.innerHTML = '<span class="ev-punto"></span><span class="ev-txt"></span>'; document.body.appendChild(el); }

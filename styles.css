@@ -1891,9 +1891,11 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
     max-height: min(330px, 56vh); overflow-y: auto; overscroll-behavior: contain;
     background: var(--card); border: 1px solid var(--border);
     border-radius: 12px; box-shadow: var(--shadow-lg);
-    padding: 8px; animation: slideUp .16s ease both;
+    padding: 8px; touch-action: pan-y;
 }
-.cl-cab { display: flex; justify-content: flex-end; margin-bottom: 7px; }
+.cl-cab { display: flex; justify-content: flex-end; align-items: center; gap: 6px; margin-bottom: 7px; }
+.cl-cerrar { border: 1px solid var(--border-strong); background: var(--bg-deep); color: var(--text);
+    width: 34px; height: 34px; border-radius: 999px; cursor: pointer; font: 800 .9rem/1 system-ui, sans-serif; }
 .cl-todas {
     border: 1px solid var(--border-strong); background: var(--bg-deep);
     color: var(--text-soft); font: 800 .66rem/1 system-ui, sans-serif;
@@ -1905,7 +1907,7 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
 .cl-chip {
     border: 1.5px solid var(--c, #888); background: none; color: var(--text-faint);
     font: 800 .68rem/1 system-ui, sans-serif; letter-spacing: -.02em;
-    min-width: 30px; padding: 5px 7px; border-radius: 7px; cursor: pointer;
+    min-width: 38px; min-height: 36px; padding: 8px 9px; border-radius: 7px; cursor: pointer;
     opacity: .5; transition: opacity .14s, background .14s, color .14s;
     -webkit-tap-highlight-color: transparent;
 }

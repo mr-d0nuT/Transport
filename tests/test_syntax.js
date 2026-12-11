@@ -124,7 +124,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v172'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v173'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -146,9 +146,9 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v172<') &&
-    swSrc.includes('transport-bcn-v172'),
-    'document, versió i caché en v172 amb lang=ca');
+assert(html.includes('<html lang="ca">') && html.includes('>v173<') &&
+    swSrc.includes('transport-bcn-v173'),
+    'document, versió i caché en v173 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
 
@@ -463,3 +463,16 @@ assert(est172.includes('https://api.tmb.cat/v1/itransit/bus/parades/') &&
 assert(veh172.includes('posicionament') || veh172.includes('dadesobertes.fgc.cat'),
     'v172: vehicles original Renfe/FGC restaurado');
 console.log('✓ v172: pintado original 47192e6 restaurado');
+
+// v173: panel de filtros sin parpadeo + trenes visibles.
+const capas173 = fs.readFileSync(path.join(ROOT, 'capas.js'), 'utf8');
+const veh173 = fs.readFileSync(path.join(ROOT, 'vehicles.js'), 'utf8');
+const css173 = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8');
+assert(capas173.includes("e.detail === 'bus-error'") && capas173.includes('repintaChips') &&
+    capas173.includes('cl-cerrar') && !capas173.includes('avisa(); abre(modo, boton);'),
+    'v173: redlista no reabre panel con líneas, chips en el sitio, cierre claro');
+assert(veh173.includes('conPlazo') && veh173.includes('zIndexOffset: 900'),
+    'v173: Renfe/FGC con plazo y trenes por encima');
+assert(!css173.includes('animation: slideUp .16s ease both;\n}') || css173.includes('touch-action: pan-y'),
+    'v173: panel sin animación de reapertura');
+console.log('✓ v173: filtros estables y trenes visibles');
