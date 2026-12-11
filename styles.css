@@ -2661,3 +2661,11 @@ body.ar-abierta { overflow: hidden; }
     .hero-grupos { margin-top: 8px; padding-top: 8px; }
     .hero-dest { flex-basis: calc(100% - 96px); }
 }
+
+/* v167: OK al subir en el trayecto directo fijado */
+.trip-ok { display: inline-block; margin: 6px 0 2px 8px; padding: 10px 18px; border: 0; border-radius: 999px;
+    background: var(--primary); color: #fff; font-weight: 900; font-size: 1rem; cursor: pointer; }
+.trip-ok:active { transform: scale(.97); }
+.pi-ok { margin-left: 16px; padding: 10px 22px; border: 0; border-radius: 999px; background: #fff;
+    color: var(--primary-dark, #8f1d14); font-weight: 900; font-size: .95em; cursor: pointer; vertical-align: middle; }
+.pi-ok:active { transform: scale(.97); }

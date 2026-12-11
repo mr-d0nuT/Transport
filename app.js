@@ -76,6 +76,28 @@
             'Quedan {n} paradas': '{n} stops to go'
         });
 
+        // v167 (directo fijado parada→transporte→destino en la misma línea)
+        Object.assign(I18N.ca, {
+            'Sí, este mismo': 'Sí, aquest mateix',
+            'Cuando subas al {l}, pulsa OK y empieza tu trayecto hasta {x}. Sin recalcular ni cambiar de transporte.':
+                'Quan pugis al {l}, prem OK i comença el teu trajecte fins a {x}. Sense recalcular ni canviar de transport.',
+            'Espera en {x} el {l} hacia {d}. Cuando subas, pulsa OK.':
+                'Espera a {x} el {l} cap a {d}. Quan pugis, prem OK.',
+            'OK · Ya he subido': 'OK · Ja he pujat',
+            'OK · He subido al {l}': 'OK · He pujat al {l}',
+            'Espera el {l} · pulsa OK al subir': 'Espera el {l} · prem OK en pujar'
+        });
+        Object.assign(I18N.en, {
+            'Sí, este mismo': 'Yes, this one',
+            'Cuando subas al {l}, pulsa OK y empieza tu trayecto hasta {x}. Sin recalcular ni cambiar de transporte.':
+                'When you board the {l}, tap OK and your trip to {x} starts. No replanning, no changing transport.',
+            'Espera en {x} el {l} hacia {d}. Cuando subas, pulsa OK.':
+                'Wait at {x} for the {l} towards {d}. When you board, tap OK.',
+            'OK · Ya he subido': 'OK · I have boarded',
+            'OK · He subido al {l}': 'OK · I boarded the {l}',
+            'Espera el {l} · pulsa OK al subir': 'Wait for the {l} · tap OK when boarding'
+        });
+
         function renderLangUI() {
             const btn = document.getElementById('langBtn');
             if (!btn) return;
@@ -3869,7 +3891,8 @@
                 // por delante de donde estás. Si el recorrido no sabe marcar tu
                 // parada (sin 📍), se dan por buenas todas menos la primera.
                 const iAqui = nodes.findIndex(n => n.hl);
-                window._itin = { key: d.itinKey, nodes, linea: d.line, dest: d.dest, color: d.color };
+                window._itin = { key: d.itinKey, nodes, linea: d.line, dest: d.dest, color: d.color,
+                    modo: d.itin.mode, arriveAt: d.arriveAt, origenIdx: iAqui >= 0 ? iAqui : 0 };
 
                 let html = '<div>';
                 const latlngs = [];
@@ -3915,11 +3938,11 @@
            tenías que volver al buscador y escribir «Reus» a mano para que la
            app te planificara el viaje.
 
-           Ahora la estación del recorrido es el destino: la tocas, te pregunta
-           si coges ese tren y bajas ahí, y si dices que sí arranca la misma
-           planificación completa que el buscador. Que proponga ese tren o uno
-           mejor ya es cosa suya; lo que no tiene sentido es hacerte teclear lo
-           que acabas de señalar con el dedo. */
+           Ahora la estación del recorrido es el destino: la tocas y el
+           trayecto queda FIJADO a ese transporte (orden de Josep): nada de
+           recalcular ni mandarte a coger otro. Arranca el guiado en espera
+           en tu parada y, cuando subas, pulsas OK («Ja he pujat») y pasas
+           a bordo de esa línea hasta tu parada. */
         function bajarEnParada(i, desdeMapa) {
             const it = window._itin;
             const n = it && it.nodes[i];
@@ -3939,8 +3962,9 @@
                 ? t('¿Coges el {l} hasta {x}?', { l: it.linea, x: n.name })
                 : t('¿Coges el {l} hacia {d} y bajas en {x}?', { l: it.linea, d: it.dest, x: n.name });
             caja.innerHTML = `<div class="na-q">${esc(pregunta)}</div>
+                <div class="na-q">${esc(t('Cuando subas al {l}, pulsa OK y empieza tu trayecto hasta {x}. Sin recalcular ni cambiar de transporte.', { l: it.linea, x: n.name }))}</div>
                 <div class="na-b">
-                    <button class="na-si" onclick="confirmaBajada(${i})">${esc(t('Sí, calcula el viaje'))}</button>
+                    <button class="na-si" onclick="confirmaBajada(${i})">${esc(t('Sí, este mismo'))}</button>
                     <button class="na-no" onclick="this.closest('.node-ask').remove()">${esc(t('No'))}</button>
                 </div>`;
             caja.addEventListener('click', e => e.stopPropagation());
@@ -3965,7 +3989,19 @@
             const n = it && it.nodes[i];
             if (!n) return;
             document.querySelectorAll('.node-ask').forEach(x => x.remove());
-            planTo(n.lat, n.lon, n.name);
+            const modo = { metro: 'SUBWAY', tram: 'SUBWAY', train: 'RAIL', fgc: 'RAIL',
+                           rsched: 'RAIL', fgcsched: 'RAIL' }[it.modo] || 'BUS';
+            const directo = window.Viaje && Viaje.itinerarioDirecto({
+                linea: it.linea, dest: it.dest, color: it.color, mode: modo,
+                nodes: it.nodes, desde: it.origenIdx || 0, hasta: i, arriveAt: it.arriveAt
+            });
+            if (!directo) { planTo(n.lat, n.lon, n.name); return; } // no va por delante: planificador general
+            planSeq++;                       // ningún plan en vuelo puede pisarlo
+            journeyDest = { name: n.name, lat: n.lat, lon: n.lon };
+            journeyItins = [directo];
+            journeyManana = false;
+            marcaDestino(n.lat, n.lon, n.name);
+            startTrip(0);                    // guiado ya, en espera de tu OK al subir
         }
 
         // Recorrido de un tren de Renfe: no hay orden oficial de estaciones en los
@@ -7818,6 +7854,12 @@ window.PENA_CLIMA = function(it) {
                 paradas: activeTrip.paradasViaje
             }) : null;
             activeTrip.estado = null;
+            if (it._esperaOk && activeTrip.maquina) {
+                activeTrip.maquina.fase = 'espera';   // en tu parada, esperando tu OK
+                activeTrip.estado = Viaje.tick(activeTrip.maquina, Date.now());
+            }
+            const btnAlt = document.querySelector('.trip-alt');
+            if (btnAlt) btnAlt.style.display = it._directoFijado ? 'none' : '';
             ocultaMejora();
             map.on('dragstart', tripOnDrag);
 
@@ -8140,9 +8182,30 @@ window.PENA_CLIMA = function(it) {
                 return t('🚶 Sigue caminando hasta {x}', { x: `<b>${esc(journeyDest.name)}</b>` });
             }
             const c = leg.routeColor ? '#' + leg.routeColor : '#0a84ff';
+            if (it._esperaOk && (!estado || (estado.fase !== 'bordo' && estado.fase !== 'bajada'))) {
+                return esc(t('Espera en {x} el {l} hacia {d}. Cuando subas, pulsa OK.',
+                        { x: leg.from.name, l: leg.routeShortName || leg.mode, d: leg.headsign || leg.to.name })) +
+                    ` <button type="button" class="trip-ok" onclick="confirmaEmbarqueOk()">${esc(t('OK · Ya he subido'))}</button>`;
+            }
             const tip = wagonTip(it, rt.segLeg[proj.seg]);
             const wagon = tip ? ` <span class="trip-wagon">🚇 ${esc(t(tip.zone.label))}</span>` : '';
             return `<span class="trip-next-badge" style="background:${c}">${esc(leg.routeShortName || leg.mode)}</span> ${t('Baja en')} <b>${esc(leg.to.name)}</b>${wagon}`;
+        }
+
+        // OK «Ja he pujat»: tu palabra manda sobre el GPS y arranca a bordo
+        // en la línea fijada, sin recalcular nada.
+        function confirmaEmbarqueOk() {
+            if (!activeTrip || !activeTrip.maquina) return;
+            const li = activeTrip.it.legs.findIndex(l => l.transitLeg);
+            activeTrip.estado = Viaje.confirmaEmbarque(activeTrip.maquina, li >= 0 ? li : undefined);
+            if (activeTrip.lastProj) updateTripPanel(
+                Math.max(0, Math.min(1, activeTrip.lastProj.along / activeTrip.rt.total)),
+                Math.max(0, activeTrip.rt.total - activeTrip.lastProj.along),
+                activeTrip.lastRemSecs != null ? activeTrip.lastRemSecs : activeTrip.it.duration,
+                activeTrip.lastProj);
+            else document.getElementById('tripNext').innerHTML =
+                nextStepHTML(projectOnRoute(activeTrip.rt, activeTrip.rt.pts[0][0], activeTrip.rt.pts[0][1]));
+            pintaInterior();
         }
 
         // Mientras andas hacia la parada, tu vehículo en directo (cada 20 s), y el
@@ -8432,6 +8495,7 @@ window.PENA_CLIMA = function(it) {
             if (userPos) map.setView([userPos.lat, userPos.lon], 17, { animate: true });
         }
         function replanFromTrip() {
+            if (activeTrip && activeTrip.it._directoFijado) return; // fijado: no se recalcula
             const dest = journeyDest;
             stopTrip();
             if (dest) planTo(dest.lat, dest.lon, dest.name);
@@ -8616,7 +8680,7 @@ window.PENA_CLIMA = function(it) {
         }
 
         async function tripAlternatives() {
-            if (!activeTrip || !journeyDest) return;
+            if (!activeTrip || !journeyDest || activeTrip.it._directoFijado) return;
             const panel = document.getElementById('tripAltPanel');
             if (panel.style.display === 'block') { panel.style.display = 'none'; return; } // segundo toque: cerrar
             panel.style.display = 'block';
@@ -8720,7 +8784,7 @@ window.PENA_CLIMA = function(it) {
         }
 
         async function vigilaTrayecto() {
-            if (!activeTrip || activeTrip.arrived || !activeTrip.lastProj) return;
+            if (!activeTrip || activeTrip.arrived || !activeTrip.lastProj || activeTrip.it._directoFijado) return;
             if (document.hidden && !activeTrip.sinGps) return;  // en segundo plano no se gasta red
             const v = activeTrip.vigila || (activeTrip.vigila = { buscado: 0, dicho: 0, ahorroDicho: 0 });
 
@@ -8982,7 +9046,8 @@ window.PENA_CLIMA = function(it) {
                 </div>`;
             }).join('');
             let banda, claseBanda = '';
-            if (!aBordo) banda = t('Espera en {x} · sube al {l}', { x: leg.from.name, l: leg.routeShortName || leg.mode });
+            if (!aBordo) banda = it._esperaOk ? t('Espera el {l} · pulsa OK al subir', { l: leg.routeShortName || leg.mode })
+                : t('Espera en {x} · sube al {l}', { x: leg.from.name, l: leg.routeShortName || leg.mode });
             else if (n === 0 || fase === 'bajada') { banda = t('Bájate aquí: {x}', { x: leg.to.name }); claseBanda = ' alerta'; }
             else if (n === 1) { banda = t('Prepárate para bajar en {x}', { x: leg.to.name }); claseBanda = ' alerta'; }
             else banda = t('Próxima parada: {x}', { x: proxima ? proxima.nombre : leg.to.name })
@@ -9002,7 +9067,8 @@ window.PENA_CLIMA = function(it) {
                     <button type="button" class="pi-close" onclick="cierraInterior()" aria-label="${esc(t('Cerrar vista interior'))}">✕</button>
                 </div>
                 <div class="pi-track" style="--pi-color:${color}"><div class="pi-rail"></div>${nodos}</div>
-                <div class="pi-band${claseBanda}" role="status">${esc(banda)}</div>`;
+                <div class="pi-band${claseBanda}" role="status">${esc(banda)}${!aBordo && it._esperaOk
+                    ? ` <button type="button" class="pi-ok" onclick="confirmaEmbarqueOk()">${esc(t('OK · He subido al {l}', { l: leg.routeShortName || leg.mode }))}</button>` : ''}</div>`;
             caja.style.display = 'flex';
         }
 
