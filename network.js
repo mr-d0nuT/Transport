@@ -439,6 +439,7 @@
             // renderer y capa; si hay CERO trazas se reintentan las
             // fuentes desde cero (también las marcadas hechas sin pintar).
             vigilante = setInterval(() => {
+                if (document.hidden) return;   // v190: en segundo plano no se gasta batería
                 try {
                     reafirma();
                     if (!pintando && cuentaTrazas() === 0 && rescates < 12) {

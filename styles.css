@@ -3131,3 +3131,51 @@ body.en-viaje #tripPanel { z-index: 1300; }
     .lang-btn { padding: 4px 7px; }
     .flag { width: 20px; height: 14px; }
 }
+
+/* ===== v190: conexión honesta, teclado y tacto cuidado ===== */
+/* Sin retardo de doble toque ni destello gris al tocar controles. */
+button, input, select, .chip, .dest-suggestion, .bus-card-content {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+}
+/* Pastilla de conexión: discreta, contenida en pantalla y con safe-areas. */
+.offline-pill {
+    position: fixed; z-index: 1400;
+    left: 50%; transform: translateX(-50%);
+    bottom: calc(14px + env(safe-area-inset-bottom));
+    max-width: calc(100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right));
+    padding: 9px 15px; border-radius: 999px;
+    background: color-mix(in srgb, var(--card) 88%, transparent);
+    -webkit-backdrop-filter: saturate(160%) blur(12px); backdrop-filter: saturate(160%) blur(12px);
+    border: 1px solid var(--border-strong); box-shadow: var(--shadow-lg);
+    color: var(--text); font-size: .85rem; font-weight: 700; text-align: center;
+    animation: offline-entra .3s ease-out both;
+}
+.offline-pill[hidden] { display: none; }
+.offline-pill.ok { color: var(--green); border-color: color-mix(in srgb, var(--green) 45%, var(--border-strong)); }
+@keyframes offline-entra { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@media (prefers-reduced-motion: reduce) { .offline-pill { animation: none; } }
+/* Instalador: dos botones reales (instalar y cerrar), foco visible. */
+#installFab .install-main {
+    display: flex; align-items: center; gap: 8px;
+    border: 0; background: none; color: inherit; font: inherit;
+    min-height: 44px; padding: 0; cursor: pointer;
+}
+#installFab .install-tanca {
+    border: 0; background: none; cursor: pointer; font: inherit;
+}
+#installFab .install-main:focus-visible, #installFab .install-tanca:focus-visible {
+    outline: none; box-shadow: var(--ring);
+}
+/* Sugerencia elegida con flechas: mismo realce que al pasar el ratón. */
+.dest-suggestion.sel { background: color-mix(in srgb, var(--primary) 10%, var(--card)); }
+/* Más contraste cuando el sistema lo pide: textos suaves más firmes. */
+@media (prefers-contrast: more) {
+    :root { --text-soft: #39424e; --text-faint: #4c5563; --border-strong: #aeb6c2; }
+    :root[data-tema="fosc"] { --text-soft: #c3ccd8; --text-faint: #a7b0bd; --border-strong: #55606d; }
+}
+/* Colores forzados (Windows): los controles conservan borde y foco. */
+@media (forced-colors: active) {
+    button, input, select, .offline-pill { border: 1px solid ButtonText; }
+    :focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+}
