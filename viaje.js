@@ -217,13 +217,75 @@
         return resultado(est);
     }
 
+    /* Embarque confirmado por el usuario («OK, he pujat»): manda su palabra,
+     * no el GPS. Pasa a bordo en el tramo en transporte indicado (o el
+     * próximo) y desde ahí vale todo lo demás: progreso monótono y jamás
+     * instrucción de volver a pie a la parada de origen. */
+    function confirmaEmbarque(est, legIdx) {
+        var li = legIdx != null ? legIdx : proximoTransporte(est);
+        if (li < 0 || !est.ruta.legs[li] || !est.ruta.legs[li].transit) return resultado(est);
+        est.fase = 'bordo';
+        est.legIdx = Math.max(est.legIdx, li);
+        est.alerta = null;
+        est.rapidoSeguido = 0;
+        var rango = est.rangos[li];
+        if (rango) {
+            est.alongMax = Math.max(est.alongMax, rango.ini);
+            if (!est.proj || est.proj.along < rango.ini) {
+                var seg = 0;
+                while (seg < est.ruta.cum.length - 2 && est.ruta.cum[seg + 1] < rango.ini) seg++;
+                est.proj = { seg: seg, t: 0, dist: 0, along: rango.ini, alongCrudo: rango.ini, legIdx: li };
+            }
+        }
+        return resultado(est);
+    }
+
+    /* Trayecto directo fijado: parada → transporte elegido → destino que es
+     * parada de ese mismo transporte en ese sentido. Un solo tramo, esa
+     * línea y ninguna otra: no se recalcula ni se manda a coger otro
+     * transporte. nodes va en orden de recorrido; desde/hasta son índices
+     * (origen = parada donde se sube). Devuelve null si el destino no está
+     * por delante en ese sentido. La duración es estimada por distancia y
+     * paradas (se marca _est), salvo que venga la llegada prevista. */
+    function itinerarioDirecto(op) {
+        var nodes = (op && op.nodes) || [];
+        var desde = op.desde != null ? op.desde : 0;
+        var hasta = op.hasta;
+        if (!(hasta > desde) || hasta >= nodes.length) return null;
+        var tramo = nodes.slice(desde, hasta + 1);
+        if (tramo.length < 2 || tramo.some(function (n) { return n.lat == null || n.lon == null; })) return null;
+        var dist = 0;
+        for (var i = 1; i < tramo.length; i++)
+            dist += distM(tramo[i - 1].lat, tramo[i - 1].lon, tramo[i].lat, tramo[i].lon);
+        var velocidad = op.mode === 'RAIL' ? 13 : op.mode === 'SUBWAY' ? 9 : 5; // m/s, estimación honesta
+        var rideMs = Math.max(60000, dist / velocidad * 1000 + (tramo.length - 1) * 20000);
+        var ahora = op.ahora != null ? op.ahora : Date.now();
+        var dep = op.arriveAt != null && op.arriveAt > ahora - 60000 ? op.arriveAt : ahora;
+        var leg = {
+            transitLeg: true, mode: op.mode || 'BUS', _est: true, _directo: true,
+            routeShortName: op.linea, routeColor: String(op.color || '').replace(/^#/, '') || null,
+            headsign: op.dest || tramo[tramo.length - 1].name,
+            from: { name: tramo[0].name, lat: tramo[0].lat, lon: tramo[0].lon },
+            to: { name: tramo[tramo.length - 1].name, lat: tramo[tramo.length - 1].lat, lon: tramo[tramo.length - 1].lon },
+            startTime: dep, endTime: dep + rideMs, duration: rideMs / 1000, distance: dist,
+            intermediateStops: null,
+            _stops: tramo.map(function (n) { return { name: n.name, lat: n.lat, lon: n.lon, code: n.code || null }; }),
+            _pts: tramo.map(function (n) { return [n.lat, n.lon]; }),
+        };
+        return {
+            startTime: dep, endTime: leg.endTime, duration: rideMs / 1000,
+            legs: [leg], _directoFijado: true, _esperaOk: true,
+        };
+    }
+
     /* Sin fixes: el estado se mantiene y se dice, no se inventa movimiento. */
     function tick(est, ahora) {
         if (est.ultimoFix != null && ahora - est.ultimoFix > 30000) est.sinSenal = true;
         return resultado(est);
     }
 
-    var api = { crea: crea, actualiza: actualiza, tick: tick, distM: distM };
+    var api = { crea: crea, actualiza: actualiza, tick: tick, distM: distM,
+                confirmaEmbarque: confirmaEmbarque, itinerarioDirecto: itinerarioDirecto };
     raiz.Viaje = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

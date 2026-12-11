@@ -107,5 +107,48 @@ const ok = (cond, msg) => { console.log((cond ? '✅ ' : '❌ ') + msg); if (!co
     ok(r.fase === 'llegado', `llegada detectada (fase=${r.fase})`);
 }
 
+// 7. EL CASO DE JOSEP: parada → transporte → destino parada de ese mismo
+//    transporte. Trayecto directo fijado a esa línea, OK al subir y a bordo
+//    sin recalcular a otro transporte ni mandar volver a la parada.
+{
+    const nodes = [0, 500, 1000, 1500, 2000].map((x, i) => {
+        const [lat, lon] = xy(x, 0);
+        return { name: 'P' + i, lat, lon };
+    });
+    const it = Viaje.itinerarioDirecto({
+        linea: 'V15', dest: 'Av. Tibidabo', color: '#da291c', mode: 'BUS',
+        nodes, desde: 1, hasta: 4, ahora: 1000000, arriveAt: 1120000,
+    });
+    ok(it && it._directoFijado && it._esperaOk && it.legs.length === 1,
+        'directo fijado: un solo tramo, espera OK');
+    ok(it.legs[0].routeShortName === 'V15' && it.legs[0].from.name === 'P1' &&
+       it.legs[0].to.name === 'P4' && it.legs[0]._stops.length === 4,
+        'directo fijado: esa línea, de tu parada a tu destino');
+    ok(Viaje.itinerarioDirecto({ linea: 'V15', nodes, desde: 3, hasta: 1 }) === null,
+        'destino detrás en ese sentido: no es directo (planificador general)');
+
+    // máquina del trayecto directo: sin tramo a pie, espera en la parada
+    const pts = it.legs[0]._pts;
+    const cum = [0];
+    for (let i = 1; i < pts.length; i++)
+        cum.push(cum[i - 1] + Viaje.distM(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]));
+    const e = Viaje.crea({
+        pts, cum, segLeg: [0, 0, 0], legs: [{ transit: true }],
+        paradas: it.legs[0]._stops.map((s, i) => ({ li: 0, along: cum[i], nombre: s.name })),
+    });
+    e.fase = 'espera';
+    let r = Viaje.actualiza(e, fix(500, 0, 0, 0.2));
+    ok(r.fase === 'espera' && r.legIdx === 0, `esperando el V15 en tu parada (fase=${r.fase})`);
+    // OK «he pujat»: a bordo al instante, mande lo que mande el GPS
+    r = Viaje.confirmaEmbarque(e, 0);
+    ok(r.fase === 'bordo' && r.legIdx === 0 && r.proximaParada.nombre === 'P2',
+        `OK al subir: a bordo, próxima P2 (fase=${r.fase})`);
+    r = Viaje.actualiza(e, fix(520, 5, 10000, 0.5));
+    ok(r.fase === 'bordo' && r.legIdx === 0, 'GPS junto al origen no desmonta ni manda volver');
+    r = Viaje.actualiza(e, fix(1600, 20, 60000, 8));
+    ok(r.fase === 'bordo' && r.proximaParada.nombre === 'P4' && r.avisoBajada === 'preparate',
+        'a bordo hacia tu destino: prepárate en la penúltima');
+}
+
 console.log(fallos ? `\n${fallos} FALLOS` : '\nViaje guiado: todas las trazas OK');
 process.exit(fallos ? 1 : 0);
