@@ -7271,7 +7271,8 @@ window.PENA_CLIMA = function(it) {
             try {
                 // linies/metro/estacions devuelve cada andén (L4, L5) por separado
                 // con su CODI_ESTACIO específico para que imetro pueda pedir los trenes de ESA línea
-                const res = await fetch(`https://api.tmb.cat/v1/transit/linies/metro/estacions?${TMB_AUTH}`);
+                const res = await fetch(`https://api.tmb.cat/v1/transit/linies/metro/estacions?${TMB_AUTH}`,
+                    (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? { signal: AbortSignal.timeout(6000) } : {});
                 if (!res.ok) throw new Error();
                 const data = await res.json();
                                 // Agrupar IDs por nombre de estación

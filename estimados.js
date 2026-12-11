@@ -20,8 +20,16 @@
     // Sondas por modo: 5 de cerca, 7-9 de lejos (ver cuantasSondas).
     const CADUCA = 65000;     // 1 vuelta de margen si una petición falla, sin acumular fantasmas
     const SALTO = 260;
-    const ESPERA = 8000;      // un sondeo colgado no puede bloquear los tres modos
-    const ESPERA_CARGA = 20000; // horarios/paradas locales: más margen, pero no infinito
+    const ESPERA = 5000;      // relé: en producción contesta en 1-3 s (curl verificado)
+    const ESPERA_DIRECTO = 4000; // respaldo directo, sin sumar 8+8 por sonda
+    const ESPERA_CARGA = 7000;  // horarios/paradas locales
+    const ESPERA_GEO = 7000;    // geometría: si tarda más, sigue detrás y redlista repinta
+    // Plazo duro de la búsqueda entera. Antes los plazos se sumaban en serie
+    // (horarios 20+20, estaciones 20, sondas 8+8, geometría 20 = >55 s en
+    // navegador, donde SW/IndexedDB/red compiten; en Node todo era local y
+    // salían 49-52 vehículos). Ahora la búsqueda siempre cierra en segundos:
+    // vehículos pintados o error honesto, nunca indicador colgado.
+    const PLAZO_TOTAL = (typeof window !== 'undefined' && window.ESTIMADOS_PLAZO_MS) || 14000;
     const OBSOLETO = 45000;   // sin dato nuevo en 45 s, el icono lo dice
 
     const elMapa = () => window.map || (typeof map !== 'undefined' ? map : null);
@@ -51,7 +59,7 @@
     // sin depender de que api.tmb.cat conteste desde el móvil); si el relé
     // falla, directo como antes. Cada fallo total se cuenta para el
     // indicador: honesto, sin inventar vehículos ni porcentajes.
-    const estadoVivo = { fallos: 0, inicio: 0, el: null, oculta: null };
+    const estadoVivo = { fallos: 0, inicio: 0, el: null, oculta: null, reloj: null, fase: '' };
     async function pideTmb(ruta) {
         const rele = typeof RELAY !== 'undefined' ? RELAY : null;
         if (rele) {
@@ -62,7 +70,7 @@
         }
         if (typeof TMB_AUTH !== 'undefined') {
             try {
-                const r = await fetchConTimeout(`https://api.tmb.cat/${ruta}?${TMB_AUTH}`);
+                const r = await fetchConTimeout(`https://api.tmb.cat/${ruta}?${TMB_AUTH}`, ESPERA_DIRECTO);
                 if (r.ok) return await r.json();
             } catch { /* fallo contado abajo */ }
         }
@@ -81,13 +89,21 @@
             estadoVivo.el = d;
         }
         clearTimeout(estadoVivo.oculta);
-        const seg = Math.max(0, Math.round((Date.now() - estadoVivo.inicio) / 1000));
-        const txt = estadoVivo.el.querySelector('.ev-txt');
-        if (txt) txt.textContent = T('Buscando vehículos en directo…') + ' ' + T(fase)
-            + (seg >= 2 ? ' · ' + seg + ' s' : '');
+        estadoVivo.fase = fase;
+        const pinta = () => {
+            const seg = Math.max(0, Math.round((Date.now() - estadoVivo.inicio) / 1000));
+            const txt = estadoVivo.el && estadoVivo.el.querySelector('.ev-txt');
+            if (txt) txt.textContent = T('Buscando vehículos en directo…') + ' ' + T(estadoVivo.fase)
+                + (seg >= 1 ? ' · ' + seg + ' s' : '');
+        };
+        pinta();
+        // Segundos en vivo: el usuario ve que avanza y cuánto lleva, no un
+        // texto congelado que parece colgado aunque esté trabajando.
+        if (!estadoVivo.reloj) estadoVivo.reloj = setInterval(pinta, 1000);
         estadoVivo.el.className = 'on';
     }
     function finEstado(n) {
+        clearInterval(estadoVivo.reloj); estadoVivo.reloj = null;
         if (!estadoVivo.el) return;
         const txt = estadoVivo.el.querySelector('.ev-txt');
         const gps = (window.Vehiculos && window.Vehiculos.cuantos) || 0;
@@ -141,18 +157,20 @@
     }
 
     async function cargaHorario() {
-        if (!TABLA.tmb.rec && typeof ensureTmbLines === 'function' && typeof ensureTmbStops === 'function') {
+        // TMB y AMB en paralelo: en serie sumaban 20+20 s de plazo en el
+        // peor caso y el indicador nacía ya condenado a colgar.
+        const carga = async (red, fnLin, fnPar) => {
+            if (TABLA[red].rec || typeof fnLin !== 'function' || typeof fnPar !== 'function') return;
             const [lin, par] = await Promise.all([
-                conTimeout(ensureTmbLines(), ESPERA_CARGA).catch(() => null),
-                conTimeout(ensureTmbStops(), ESPERA_CARGA).catch(() => null)]);
-            if (lin && lin.r && par) TABLA.tmb = indexa(lin, par);
-        }
-        if (!TABLA.amb.rec && typeof ensureAmbLines === 'function' && typeof ensureAmbStops === 'function') {
-            const [lin, par] = await Promise.all([
-                conTimeout(ensureAmbLines(), ESPERA_CARGA).catch(() => null),
-                conTimeout(ensureAmbStops(), ESPERA_CARGA).catch(() => null)]);
-            if (lin && lin.r && par) TABLA.amb = indexa(lin, par);
-        }
+                conTimeout(fnLin(), ESPERA_CARGA).catch(() => null),
+                conTimeout(fnPar(), ESPERA_CARGA).catch(() => null)]);
+            if (lin && lin.r && par) TABLA[red] = indexa(lin, par);
+        };
+        await Promise.all([
+            carga('tmb', typeof ensureTmbLines !== 'undefined' ? ensureTmbLines : null,
+                         typeof ensureTmbStops !== 'undefined' ? ensureTmbStops : null),
+            carga('amb', typeof ensureAmbLines !== 'undefined' ? ensureAmbLines : null,
+                         typeof ensureAmbStops !== 'undefined' ? ensureAmbStops : null)]);
         return !!(TABLA.tmb.rec || TABLA.amb.rec);
     }
 
@@ -815,7 +833,7 @@
         // Geometría y llegadas en paralelo, prioridad a la zona visible:
         // esperar la geometría antes de sondear dejaba el mapa vacío.
         const geo = (window.Red && window.Red.cargaMetro)
-            ? conTimeout(window.Red.cargaMetro(), ESPERA_CARGA).catch(() => 0) : null;
+            ? conTimeout(window.Red.cargaMetro(), ESPERA_GEO).catch(() => 0) : null;
         const todas = await conTimeout(getMetroStations(), ESPERA_CARGA).catch(() => []);
         const dentro = [];
         const puestas = new Set();
@@ -865,7 +883,7 @@
         if (!window.Capas || !window.Capas.on('bus')) return;
         // Geometría en paralelo con las sondas de la zona visible.
         const geo = (window.Red && typeof window.Red.cargaBus === 'function')
-            ? conTimeout(window.Red.cargaBus(), ESPERA_CARGA).catch(() => 0) : null;
+            ? conTimeout(window.Red.cargaBus(), ESPERA_GEO).catch(() => 0) : null;
         const todas = TABLA.tmb.par && typeof ensureTmbStops === 'function'
             ? await conTimeout(ensureTmbStops(), ESPERA_CARGA).catch(() => []) : [];
         const dentro = [];
@@ -935,6 +953,7 @@
     }
 
     let seqAuto = 1;
+    let generacionRefresco = 0;
     function resuelveIdentidades(crudos) {
         const candidatos = [];
         for (const v of crudos) {
@@ -1028,12 +1047,15 @@
         pidiendo = true;
         estadoVivo.fallos = 0; estadoVivo.inicio = Date.now();
         muestraEstado('Geometría de líneas');
-        try {
-            if (!(await cargaHorario())) { finEstado(0); return; }
+        const gen = ++generacionRefresco;
+        const trabajo = (async () => { try {
+            if (!(await cargaHorario())) { if (gen === generacionRefresco) finEstado(0); return; }
+            if (gen !== generacionRefresco) return; // plazo vencido: no pintar tarde
             muestraEstado('Llegadas en directo');
             const b = m.getBounds().pad(0.25);
             const crudos = [];
             await Promise.all([deMetro(b, crudos), deBus(b, crudos), deAmb(b, crudos)]);
+            if (gen !== generacionRefresco) return;
 
             const unicos = resuelveIdentidades(crudos);
             const vistos = new Set();
@@ -1081,6 +1103,18 @@
             destaca();
             aplicaCapas();
             if (typeof window.reparteVehiculos === 'function') window.reparteVehiculos();
+        } catch (e) {
+            // Un error pintando no puede dejar el indicador colgado para
+            // siempre (antes no había catch: finEstado nunca se llamaba).
+            if (gen === generacionRefresco) { estadoVivo.fallos++; finEstado(0); }
+        } })();
+        try {
+            await conTimeout(trabajo, PLAZO_TOTAL);
+        } catch {
+            // Plazo duro: se invalida el trabajo tardío y se dice la verdad.
+            generacionRefresco++;
+            estadoVivo.fallos++;
+            finEstado(0);
         } finally {
             pidiendo = false;
             if (pendiente) { pendiente = false; if (!document.hidden) refresca(); }

@@ -143,7 +143,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v162'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v163'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -165,9 +165,9 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v162<') &&
-    swSrc.includes('transport-bcn-v162'),
-    'document, versió i caché en v162 amb lang=ca');
+assert(html.includes('<html lang="ca">') && html.includes('>v163<') &&
+    swSrc.includes('transport-bcn-v163'),
+    'document, versió i caché en v163 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
 
@@ -420,3 +420,11 @@ assert(cssSrc.includes('#envivo-estado') && cssSrc.includes('.map-fab { z-index:
     'indicador discreto y casa sobre la ficha');
 require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'tests/test_estimados.js')], { stdio: 'inherit' });
 console.log('✓ v162: vehículos en vivo prioritarios, indicador honesto y reintentos');
+
+// v163: plazo duro — la búsqueda siempre cierra en segundos
+assert(estimados161.includes('PLAZO_TOTAL') && estimados161.includes('conTimeout(trabajo, PLAZO_TOTAL)'),
+    'plazo duro total de la búsqueda en vivo');
+assert(!estimados161.includes('ESPERA_CARGA = 20000') && estimados161.includes('ESPERA_GEO'),
+    'sin plazos de 20 s sumándose en serie');
+require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'tests/test_estimados_cuelgue.js')], { stdio: 'inherit' });
+console.log('✓ v163: plazo duro, error honesto y sin indicador colgado');

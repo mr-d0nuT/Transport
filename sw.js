@@ -3,7 +3,7 @@
 // Los datos en tiempo real (iBus, iMetro, iTransit, TRAM, FGC, AMB, relé)
 // NUNCA se cachean: sin red deben fallar al instante para que la app active
 // el respaldo de horarios GTFS compilados.
-const CACHE = 'transport-bcn-v162';
+const CACHE = 'transport-bcn-v163';
 const DATA_CACHE = 'transport-bcn-data-v2';
 const SHELL = [
     './', './index.html', './styles.css', './app.js', './db.js',
@@ -63,7 +63,10 @@ function networkFirst(req, cacheName) {
                 if (!/no-store/i.test(cc)) {
                     const cabeceras = new Headers(res.headers);
                     cabeceras.set('x-transport-cached-at', String(Date.now()));
-                    cache.put(req, new Response(await res.clone().arrayBuffer(), {
+                    // Sin await: esperar a descargar el clon entero antes de
+                    // responder duplicaba la espera de cada JSON en el
+                    // navegador (en Node no hay SW: por eso allí volaba).
+                    cache.put(req, new Response(res.clone().body, {
                         status: res.status, statusText: res.statusText, headers: cabeceras
                     })).catch(() => {});
                 }
