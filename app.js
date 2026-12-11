@@ -45,6 +45,7 @@
             'siguiente punto': 'següent punt', 'destino': 'destí',
             'Paradas a tu alrededor': 'Parades al teu voltant',
             'Cargando líneas… toca para reintentar': 'Carregant línies… toca per reintentar',
+            'Ver en el mapa': 'Veure al mapa', 'Horario caducado': 'Horari caducat',
             'Ver vehículo {l} hacia {x}': 'Veure vehicle {l} cap a {x}',
             'hacia {x}': 'cap a {x}', 'hacia {x} · {m} min': 'cap a {x} · {m} min',
             'Vista interior del trayecto': 'Vista interior del trajecte',
@@ -63,6 +64,7 @@
             'siguiente punto': 'next point', 'destino': 'destination',
             'Paradas a tu alrededor': 'Stops around you',
             'Cargando líneas… toca para reintentar': 'Loading lines… tap to retry',
+            'Ver en el mapa': 'View on map', 'Horario caducado': 'Expired timetable',
             'Ver vehículo {l} hacia {x}': 'View vehicle {l} towards {x}',
             'hacia {x}': 'towards {x}', 'hacia {x} · {m} min': 'towards {x} · {m} min',
             'Vista interior del trayecto': 'On-board trip view',
@@ -951,12 +953,13 @@
 
         // Modelo unificado de salida:
         // { line, color, dest, mins, arriveAt (epoch ms), next, occ, itin }
-        function etaHTML(arriveAt, sched) {
+        function etaHTML(arriveAt, sched, caducado) {
             const secs = Math.round((arriveAt - Date.now()) / 1000);
             // Un horario no es tiempo real: manda la hora prevista. Antes salía
             // "LLEGANDO" en rojo parpadeando para un bus que quizá no venía.
             if (sched) {
                 const hora = new Date(arriveAt).toLocaleTimeString(lang === 'en' ? 'en-GB' : lang === 'ca' ? 'ca-ES' : 'es-ES', { hour: '2-digit', minute: '2-digit' });
+                if (caducado) return `<div class="bus-time sched">${hora}</div><div class="sched-tag">${t('Horario caducado')}</div>`;
                 return `<div class="bus-time sched">${hora}</div><div class="sched-tag">${Math.max(0, Math.ceil(secs / 60))} ${t('min')} · ${t('horario')}</div>`;
             }
             const tag = '';
@@ -1182,7 +1185,7 @@
                                 ${d.occ ? `<div class="occ-badge ${d.occ.high ? 'occ-high' : ''}">${d.occ.icon || '👥'} ${esc(d.occ.label)}${barrasCoches(d.occ.coches)}</div>` : ''}
                                 ${d.alert ? `<div class="occ-badge occ-high" title="${esc(d.alert)}">⚠️ ${esc(d.alert.length > 64 ? d.alert.slice(0, 63) + '…' : d.alert)}</div>` : ''}
                             </div>
-                            <div class="bus-eta">${etaHTML(d.arriveAt, d.sched)}${tight ? '<span class="catch-warn" title="Justo de tiempo llegando andando">🏃</span>' : ''}</div>
+                            <div class="bus-eta">${etaHTML(d.arriveAt, d.sched, d.caducado)}${tight ? '<span class="catch-warn" title="Justo de tiempo llegando andando">🏃</span>' : ''}</div>
                             ${d.itin ? '<div class="bus-chevron">▼</div>' : ''}
                         </div>
                         <div class="bus-itinerary" style="display:${isExpanded ? 'block' : 'none'}" onclick="event.stopPropagation()">
@@ -1190,7 +1193,11 @@
                         </div>
                     </div>`;
             });
-            container.innerHTML = heroParadaHTML(departures) + linea + html;
+            // Aviso con salidas: horario caducado/futuro declarado delante
+            // de sus líneas, nunca en vez de ellas.
+            const avisoCon = departures.aviso
+                ? `<div class="nap-aviso">🌙 ${esc(departures.aviso)}</div>` : '';
+            container.innerHTML = avisoCon + heroParadaHTML(departures) + linea + html;
             if (window.Linea) window.Linea.monta(container);
         }
 
@@ -4504,6 +4511,7 @@
                     .filter(Boolean).join(' · ');
                 return { name: p.name || p.street || t('Sin nombre'), detail,
                          lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0],
+                         lugar: p.osm_value || p.type || '',
                          osm: (p.osm_type && p.osm_id) ? { tipo: p.osm_type, id: p.osm_id } : null };
             });
         }
@@ -4513,7 +4521,7 @@
                 const calle = a.road ? `${a.road}${a.house_number ? ' ' + a.house_number : ''}` : '';
                 return { name: a.amenity || a.shop || calle || (x.display_name || '').split(',')[0] || t('Sin nombre'),
                          detail: [a.suburb || a.quarter, a.city || a.town || a.village].filter(Boolean).join(' · '),
-                         lat: +x.lat, lon: +x.lon, osm: null };
+                         lat: +x.lat, lon: +x.lon, lugar: x.type || '', osm: null };
             });
         }
         async function buscaDirecciones(q) {
@@ -4636,6 +4644,7 @@
                 <div class="dest-suggestion" onclick="pickSuggestion(${i})">
                     <div class="dest-sug-name">${s.stop ? esc(s.icono) : (s.parada ? '🚏' : '📍')} ${esc(s.name)}</div>
                     ${s.detail ? `<div class="dest-sug-detail">${esc(s.detail)}</div>` : ''}
+                    ${!s.stop && !s.parada && s.lat != null ? `<button type="button" class="dest-sug-mapa" onclick="event.stopPropagation(); irAlLugar(${i})">🗺️ ${esc(t('Ver en el mapa'))}</button>` : ''}
                 </div>`).join('');
         }
         // El destino no es el centro del edificio, es su puerta: en el Hospital de
@@ -4662,6 +4671,21 @@
             return puertas;
         }
 
+        // Ir al lugar sin pedir GPS: centrar el mapa allí y que las celdas
+        // NAP de esa zona se carguen solas. Es lo que se espera al buscar
+        // «Cuenca» desde Barcelona; el destino guiado sigue en el toque
+        // principal para direcciones cercanas.
+        const esCiudad = s => /^(city|town|village|municipality|hamlet|suburb|county|state)$/.test(s.lugar || '');
+        function irAlLugar(i) {
+            const s = (window._destSugs || [])[i];
+            if (!s || s.lat == null || s.lon == null) return;
+            document.getElementById('destSuggestions').style.display = 'none';
+            document.getElementById('destInput').blur();
+            clearDest();
+            map.setView([s.lat, s.lon], esCiudad(s) ? 13 : 16);
+            marcaDestino(s.lat, s.lon, s.name);
+        }
+
         async function pickSuggestion(i) {
             const s = (window._destSugs || [])[i];
             if (!s) return;
@@ -4684,6 +4708,9 @@
                 return;
             }
             if (s.parada) { searchManual(s.parada); return; }
+            // Una ciudad no es un destino guiado desde otra provincia:
+            // tocarla mueve el mapa allí, sin exigir GPS.
+            if (esCiudad(s)) { irAlLugar(i); return; }
             if (s.stop) {                          // una parada: sus llegadas
                 document.getElementById('destInput').blur();
                 clearDest();

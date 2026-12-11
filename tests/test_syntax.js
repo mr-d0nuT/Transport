@@ -143,7 +143,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v160'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v161'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -165,9 +165,9 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v160<') &&
-    swSrc.includes('transport-bcn-v160'),
-    'document, versió i caché en v160 amb lang=ca');
+assert(html.includes('<html lang="ca">') && html.includes('>v161<') &&
+    swSrc.includes('transport-bcn-v161'),
+    'document, versió i caché en v161 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
 
@@ -382,3 +382,27 @@ assert(appSrc.includes('correspAt({ code: p.code') && cssSrc.includes('.pi-badge
 assert(appSrc.includes("Prepárate para bajar en {x}") && appSrc.includes("Próxima parada: {x}"),
     'banda inferior de estado del guiado');
 console.log('✓ v160: AR con icono, bugs de presentación y pantalla interior horizontal');
+
+// v161: vehículos visibles, panel bus, buscador-ciudad, controles, caducados
+const network161 = fs.readFileSync(path.join(ROOT, 'network.js'), 'utf8');
+assert(network161.includes('/tmb/v1/transit/linies/') && network161.includes('geoTmb'),
+    'geometría TMB por el relé cacheado: sin ella no hay vehículos sobre su línea');
+assert(network161.includes("detail: 'bus-error'"),
+    'si la geometría de bus falla se avisa: nada de cargando permanente');
+const estimados161 = fs.readFileSync(path.join(ROOT, 'estimados.js'), 'utf8');
+assert(estimados161.includes('const ZOOM_MIN = 11'),
+    'vehículos estimados visibles desde zoom 11');
+assert(capas160.includes('cargaCatalogoBus') && capas160.includes("tmb-sched/lines.json"),
+    'panel Bus TMB con catálogo local compilado, no depende de TMB');
+assert(capas160.includes('todas.filter(n => n !== l.nombre)'),
+    'seleccionar una línea la aísla (L1 no se apaga al tocarla)');
+assert(appSrc.includes('function irAlLugar') && appSrc.includes('esCiudad(s)') &&
+    appSrc.includes('Ver en el mapa'),
+    'buscador: ciudad centra el mapa sin GPS y botón Ver en el mapa');
+assert(cssSrc.includes('.leaflet-top.leaflet-left') && cssSrc.includes('max(12px, env(safe-area-inset-left))') &&
+    cssSrc.includes('.dest-sug-mapa') && cssSrc.includes('.nap-aviso'),
+    'controles izquierdos dentro de pantalla; aviso caducado con líneas');
+const nap161 = fs.readFileSync(path.join(ROOT, 'nap.js'), 'utf8');
+assert(nap161.includes('caducado: !futura') && appSrc.includes('departures.aviso'),
+    'Zaragoza: líneas caducadas declaradas con aviso, no ficha muda');
+console.log('✓ v161: vehículos, panel bus, buscador-ciudad, controles y caducados');

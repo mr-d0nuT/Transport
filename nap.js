@@ -329,14 +329,47 @@
             .map(([f]) => f).sort();
         const hoyTxt = claveDia(hoy);
         const futura = fechas.find(f => f > hoyTxt);
-        if (futura) {
-            return conAviso([], T('Sin salidas hoy. Próximo servicio: {f}.',
-                                  { f: fmtFecha(futura) }));
-        }
         const ultima = fechas[fechas.length - 1];
-        if (ultima && ultima < hoyTxt) {
-            return conAviso([], T('Horario caducado el {f}: el operador no ha publicado uno nuevo en el NAP.',
-                                  { f: fmtFecha(ultima) }));
+        // Sin servicio hoy pero con horario compilado (caducado o futuro):
+        // enseñar sus líneas y horas reales de la fecha más cercana, con
+        // el aviso delante. Una ficha solo con «caducado» esconde qué
+        // líneas pasan por la parada, que es justo lo que se viene a ver.
+        const fechaRef = futura || (ultima && ultima < hoyTxt ? ultima : null);
+        if (fechaRef) {
+            const activosRef = new Set((datos.dates || {})[fechaRef] || []);
+            const inicioRef = new Date(+fechaRef.slice(0, 4),
+                +fechaRef.slice(4, 6) - 1, +fechaRef.slice(6, 8)).getTime();
+            const deRef = [];
+            for (const [li, hi, svc, mins] of grupos) {
+                if (!activosRef.has(svc) || !mins.length) continue;
+                const linea = datos.lines[li] || [];
+                deRef.push({
+                    line: linea[0] || '?',
+                    color: '#' + (linea[2] || '5B6B7B'),
+                    textColor: '#' + (linea[3] || 'FFFFFF'),
+                    op: linea[4] || (stop.operadores || [])[0] || '',
+                    dest: (datos.heads || [])[hi] || '',
+                    mins: Math.round((inicioRef + mins[0] * 60000 - ahora.getTime()) / 60000),
+                    arriveAt: inicioRef + mins[0] * 60000,
+                    sched: true,
+                    caducado: !futura,
+                    next: mins[1] != null
+                        ? T('Siguiente: {t}', { t: fmtMin(mins[1]) }) : null,
+                    occ: null,
+                    itinKey: `nap:${linea[6] || linea[0]}:${hi}:${mins[0]}`,
+                    itin: { mode: 'nap', line: linea[0] || '', head: (datos.heads || [])[hi] || '' }
+                });
+            }
+            const porLinea = new Map();
+            deRef.sort((a, b) => a.arriveAt - b.arriveAt).forEach(d => {
+                const k = d.line + '|' + d.dest;
+                if (!porLinea.has(k)) porLinea.set(k, d);
+            });
+            const aviso = futura
+                ? T('Sin salidas hoy. Próximo servicio: {f}.', { f: fmtFecha(futura) })
+                : T('Horario caducado el {f}: el operador no ha publicado uno nuevo en el NAP.',
+                    { f: fmtFecha(ultima) });
+            return conAviso([...porLinea.values()], aviso);
         }
         return conAviso([], T('Sin salidas previstas hoy en esta parada.'));
     }

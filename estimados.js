@@ -16,7 +16,7 @@
 
     const REFRESCO = 30000;   // cada 30 s: peticiones a la API de TMB / AMB
     const DESLIZA = 29500;    // avance continuo y lineal sobre el trazado
-    const ZOOM_MIN = 12;      // más lejos no se distingue una parada de otra
+    const ZOOM_MIN = 11;      // a 11 ya se lee la ciudad; más lejos, maraña
     // Sondas por modo: 5 de cerca, 7-9 de lejos (ver cuantasSondas).
     const CADUCA = 65000;     // 1 vuelta de margen si una petición falla, sin acumular fantasmas
     const SALTO = 260;
