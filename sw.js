@@ -3,7 +3,7 @@
 // Los datos en tiempo real (iBus, iMetro, iTransit, TRAM, FGC, AMB, relé)
 // NUNCA se cachean: sin red deben fallar al instante para que la app active
 // el respaldo de horarios GTFS compilados.
-const CACHE = 'transport-bcn-v161';
+const CACHE = 'transport-bcn-v162';
 const DATA_CACHE = 'transport-bcn-data-v2';
 const SHELL = [
     './', './index.html', './styles.css', './app.js', './db.js',
@@ -33,7 +33,7 @@ self.addEventListener('activate', e => {
     );
 });
 
-const ESPERA_RED = 8000;
+const ESPERA_RED = 20000; // la geometría bus de TMB son 620 KB: a 8 s moría en móvil
 const MAX_EDAD_DATOS = 30 * 24 * 3600 * 1000;
 
 async function podaDatos() {
