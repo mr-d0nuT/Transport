@@ -143,7 +143,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v169'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v170'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -165,9 +165,9 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v169<') &&
-    swSrc.includes('transport-bcn-v169'),
-    'document, versió i caché en v169 amb lang=ca');
+assert(html.includes('<html lang="ca">') && html.includes('>v170<') &&
+    swSrc.includes('transport-bcn-v170'),
+    'document, versió i caché en v170 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
 
@@ -514,3 +514,12 @@ assert(estimados169.includes('res.every(d => !d)') &&
 assert(estimados169.includes("esc(v.linea || String(v.modo || 'bus').toUpperCase())"),
     'pastilla de línea nunca vacía');
 console.log('✓ v169b: contador manda y pastilla legible');
+
+// v170: sondas desde la tabla compilada, diagnóstico por fuente y garantía
+// de horario ≈ si el vivo devuelve cero (nunca mapa vacío en Barcelona).
+const estimados170 = fs.readFileSync(path.join(ROOT, 'estimados.js'), 'utf8');
+assert(estimados170.includes('deHorario') && estimados170.includes("motivo('iTransit')") &&
+    estimados170.includes('TABLA.tmb.par') && estimados170.includes("v.horario ? '≈'"),
+    'v170: horario compilado marcado y diagnóstico honesto');
+require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'tests/test_estimados_horario.js')], { stdio: 'inherit' });
+console.log('✓ v170: garantía de horario y diagnóstico por fuente');

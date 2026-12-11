@@ -60,7 +60,8 @@
     // falla, directo como antes. Cada fallo total se cuenta para el
     // indicador: honesto, sin inventar vehículos ni porcentajes.
     const estadoVivo = { fallos: 0, inicio: 0, el: null, oculta: null, reloj: null, fase: '',
-        finEn: 0, vigilante: null };
+        finEn: 0, vigilante: null, motivos: new Set(), horario: 0 };
+    const motivo = m => { estadoVivo.motivos.add(m); };
     async function pideTmb(ruta) {
         const rele = typeof RELAY !== 'undefined' ? RELAY : null;
         if (rele) {
@@ -115,11 +116,15 @@
         if (!estadoVivo.el) return;
         const txt = estadoVivo.el.querySelector('.ev-txt');
         const total = n;
+        const diag = estadoVivo.motivos.size
+            ? ' (' + [...estadoVivo.motivos].join(', ') + ')' : '';
         if (txt) txt.textContent = total > 0
-            ? T('{n} vehículos en directo', { n: total })
-                + (estadoVivo.fallos > 0 ? ' · ' + T('Una fuente en directo no responde') : '')
-            : (estadoVivo.fallos > 0 ? T('Una fuente en directo no responde')
-                                      : T('Sin vehículos en esta zona ahora'));
+            ? (estadoVivo.horario > 0 && estadoVivo.horario >= total
+                ? total + ' ≈ ' + T('Según horario')
+                : T('{n} vehículos en directo', { n: total }))
+                + (estadoVivo.fallos > 0 ? ' · ' + T('Una fuente en directo no responde') + diag : '')
+            : (estadoVivo.fallos > 0 ? T('Una fuente en directo no responde') + diag
+                                      : T('Sin vehículos en esta zona ahora') + diag);
         estadoVivo.el.className = 'on ' + (total > 0 ? 'ok' : 'mal');
         clearTimeout(estadoVivo.oculta);
         estadoVivo.oculta = setTimeout(() => {
@@ -161,18 +166,37 @@
             rec.set(item.id, item);
             lista.push(item);
         });
-        return { rec, lista, par: new Map(par.map(x => [x[0], [x[1], x[2], x[3]]])) };
+        return { rec, lista, par: new Map(par.map(x => [String(x[0]), [x[1], x[2], x[3], x[4], x[5] || []]])) };
     }
 
     async function cargaHorario() {
         // TMB y AMB en paralelo: en serie sumaban 20+20 s de plazo en el
         // peor caso y el indicador nacía ya condenado a colgar.
         const carga = async (red, fnLin, fnPar) => {
-            if (TABLA[red].rec || typeof fnLin !== 'function' || typeof fnPar !== 'function') return;
-            const [lin, par] = await Promise.all([
+            if (TABLA[red].rec) return;
+            const habiaFn = typeof fnLin === 'function' || typeof fnPar === 'function';
+            if (typeof fnLin !== 'function') fnLin = async () => null;
+            if (typeof fnPar !== 'function') fnPar = async () => null;
+            let [lin, par] = await Promise.all([
                 conTimeout(fnLin(), ESPERA_CARGA).catch(() => null),
                 conTimeout(fnPar(), ESPERA_CARGA).catch(() => null)]);
-            if (lin && lin.r && par) TABLA[red] = indexa(lin, par);
+            if (habiaFn && (lin || (par && par.length)) && !(lin && lin.r && par && par.length)) {
+                // v170: ensure* puede devolver []/null por caché local o SW
+                // y dejaba la app sin sondas aunque los compilados existan.
+                // Descarga directa de los mismos ficheros, sin intermediarios.
+                const dir = red === 'tmb' ? './tmb-sched/' : './amb-bus/';
+                const baja = async f => {
+                    try {
+                        const r = await fetchConTimeout(dir + f, ESPERA_CARGA);
+                        return r.ok ? await r.json() : null;
+                    } catch { return null; }
+                };
+                const [l2, p2] = await Promise.all([baja('lines.json'), baja('stops.json')]);
+                if (l2 && l2.r) lin = l2;
+                if (p2 && p2.s && p2.s.length) par = p2.s;
+                if (red === 'tmb' && !(lin && lin.r && par && par.length)) motivo('horarios tmb');
+            }
+            if (lin && lin.r && par && par.length) TABLA[red] = indexa(lin, par);
         };
         await Promise.all([
             carga('tmb', typeof ensureTmbLines !== 'undefined' ? ensureTmbLines : null,
@@ -593,7 +617,7 @@
                      <span class="veh-r2">
                        ${dest ? `<span class="veh-d">${esc(dest)}</span>` : ''}${cola}
                      </span>
-                     <b class="veh-l">${esc(v.linea || String(v.modo || 'bus').toUpperCase())}</b>
+                     <b class="veh-l">${v.horario ? '≈' : ''}${esc(v.linea || String(v.modo || 'bus').toUpperCase())}</b>
                      <span class="veh-chapa">
                        <svg class="veh-ico" viewBox="0 0 20 20" aria-hidden="true">${dibujo}</svg>
                      </span>
@@ -853,8 +877,16 @@
         // esperar la geometría antes de sondear dejaba el mapa vacío.
         const geo = (window.Red && window.Red.cargaMetro)
             ? conTimeout(window.Red.cargaMetro(), ESPERA_GEO).catch(() => 0) : null;
-        const todas = await conTimeout(getMetroStations(), ESPERA_CARGA).catch(() => []);
-        if (!todas.length) { estadoVivo.fallos++; return; } // estaciones metro: fuente caída
+        let todas = await conTimeout(getMetroStations(), ESPERA_CARGA).catch(() => []);
+        if (!todas.length && TABLA.tmb.par) {
+            // Estaciones desde el compilado (códigos mNNN): iMetro sigue
+            // pudiendo contestar aunque la lista TMB no cargue.
+            todas = [...TABLA.tmb.par.entries()]
+                .filter(([cod]) => String(cod).startsWith('m'))
+                .map(([cod, x]) => ({ id: String(cod).slice(1), _realId: String(cod).slice(1),
+                    lat: x[1], lon: x[2], lines: (x[4] || []).join('·') }));
+        }
+        if (!todas.length) { estadoVivo.fallos++; motivo('estaciones metro'); return; }
         const dentro = [];
         const puestas = new Set();
         todas.forEach(s => {
@@ -867,11 +899,11 @@
                 peso: String(s.lines || '').split('·').length
             });
         });
-        if (!dentro.length) return;
+        if (!dentro.length) { motivo('sin sondas metro'); return; }
 
         const sondas = reparte(dentro, cuantasSondas(b), b);
         const res = await Promise.all(sondas.map(s => pideTmb(`v1/imetro/estacions/${s.id}`)));
-        if (sondas.length && res.every(d => !d)) estadoVivo.fallos++; // iMetro entero caído
+        if (sondas.length && res.every(d => !d)) { estadoVivo.fallos++; motivo('iMetro'); }
         if (geo) await geo;
 
         const porTren = new Map();
@@ -905,18 +937,19 @@
         // Geometría en paralelo con las sondas de la zona visible.
         const geo = (window.Red && typeof window.Red.cargaBus === 'function')
             ? conTimeout(window.Red.cargaBus(), ESPERA_GEO).catch(() => 0) : null;
-        const todas = TABLA.tmb.par && typeof ensureTmbStops === 'function'
-            ? await conTimeout(ensureTmbStops(), ESPERA_CARGA).catch(() => []) : [];
+        // v170: sondas desde la tabla compilada ya cargada. Antes dependía
+        // de ensureTmbStops() otra vez: si devolvía [] (caché local/SW),
+        // no había sondas, no había vehículos y ni siquiera contaba fallo.
         const dentro = [];
-        for (const x of todas) {
-            if (String(x[0]).startsWith('m')) continue;
-            if (b.contains([x[2], x[3]])) dentro.push({ id: String(x[0]), lat: x[2], lon: x[3], peso: (x[5] || []).length });
+        if (TABLA.tmb.par) for (const [cod, x] of TABLA.tmb.par) {
+            if (String(cod).startsWith('m')) continue;
+            if (b.contains([x[1], x[2]])) dentro.push({ id: String(cod), lat: x[1], lon: x[2], peso: (x[4] || []).length });
         }
-        if (!dentro.length) return;
+        if (!dentro.length) { motivo('sin sondas bus'); return; }
 
         const sondas = reparte(recortaCandidatas(dentro, b), cuantasSondas(b), b);
         const res = await Promise.all(sondas.map(s => pideTmb(`v1/itransit/bus/parades/${s.id}`)));
-        if (sondas.length && res.every(d => !d)) estadoVivo.fallos++; // iTransit entero caído
+        if (sondas.length && res.every(d => !d)) { estadoVivo.fallos++; motivo('iTransit'); }
         if (geo) await geo;
 
         const ahora = Date.now();
@@ -948,17 +981,16 @@
     // --- AMB: metropolitanos y NitBus ---------------------------------------
     async function deAmb(b, salida) {
         if (!window.Capas || !window.Capas.on('amb')) return;
-        if (typeof ensureAmbStops !== 'function' || typeof ambLiveStop !== 'function') return;
-        const todas = await conTimeout(ensureAmbStops(), ESPERA_CARGA).catch(() => []);
+        if (typeof ambLiveStop !== 'function') { motivo('AMB no cargado'); return; }
         const dentro = [];
-        for (const x of todas) {
-            if (b.contains([x[2], x[3]])) dentro.push({ id: String(x[0]), lat: x[2], lon: x[3], peso: (x[5] || []).length });
+        if (TABLA.amb.par) for (const [cod, x] of TABLA.amb.par) {
+            if (b.contains([x[1], x[2]])) dentro.push({ id: String(cod), lat: x[1], lon: x[2], peso: (x[4] || []).length });
         }
-        if (!dentro.length) return;
+        if (!dentro.length) { motivo('sin sondas AMB'); return; }
 
         const sondas = reparte(recortaCandidatas(dentro, b), cuantasSondas(b), b);
         const res = await Promise.all(sondas.map(x => conTimeout(ambLiveStop(x.id)).catch(() => null)));
-        if (sondas.length && res.every(d => !d)) estadoVivo.fallos++; // AMB entero caído
+        if (sondas.length && res.every(d => !d)) { estadoVivo.fallos++; motivo('AMB'); }
         const ahora = Date.now();
         res.forEach((lista, i) => {
             (lista || []).forEach(x => {
@@ -973,6 +1005,34 @@
                 });
             });
         });
+    }
+
+    // Garantía de presentación v170: si el vivo devuelve cero en
+    // Barcelona, vehículos desde el horario compilado (salidas reales de
+    // las sondas, posición retrocedida por el recorrido), marcados ≈.
+    // Nunca mapa vacío por una fuente caída; nunca disfrazados de directo.
+    async function deHorario(b, salida) {
+        if (typeof tmbSchedArrivals !== 'function' || !TABLA.tmb.par) return;
+        const dentro = [];
+        for (const [cod, x] of TABLA.tmb.par) {
+            if (b.contains([x[1], x[2]])) dentro.push({ id: String(cod), lat: x[1], lon: x[2], peso: (x[4] || []).length });
+        }
+        if (!dentro.length) return;
+        const sondas = reparte(recortaCandidatas(dentro, b), cuantasSondas(b) + 2, b);
+        const res = await Promise.all(sondas.map(s =>
+            conTimeout(tmbSchedArrivals({ code: s.id.replace(/^m/, ''), type: s.id.startsWith('m') ? 'metro' : 'bus',
+                lat: s.lat, lon: s.lon }, 30), ESPERA_CARGA).catch(() => [])));
+        res.forEach((deps, i) => (deps || []).slice(0, 4).forEach(d => {
+            const seg = d.arriveAt ? (d.arriveAt - Date.now()) / 1000 : (d.mins || 0) * 60;
+            if (!(seg >= -60 && seg <= 1800)) return;
+            const metro = /^L\d|^FM/.test(String(d.line || ''));
+            if (!window.Capas || !window.Capas.on(metro ? 'metro' : 'bus')) return;
+            salida.push({ clave: '', matricula: false, horario: true,
+                red: 'tmb', modo: metro ? 'metro' : 'bus', linea: d.line || '',
+                destino: d.dest || '', cod: sondas[i].id, seg,
+                at: Date.now() + seg * 1000 });
+        }));
+        if (salida.length) motivo('horario compilado');
     }
 
     let seqAuto = 1;
@@ -1092,7 +1152,7 @@
         }
         if (m.getZoom() < ZOOM_MIN) { pendiente = false; limpia(); return; }
         pidiendo = true;
-        estadoVivo.fallos = 0; estadoVivo.inicio = Date.now();
+        estadoVivo.fallos = 0; estadoVivo.motivos.clear(); estadoVivo.horario = 0; estadoVivo.inicio = Date.now();
         muestraEstado('Geometría de líneas');
         const gen = ++generacionRefresco;
         // Vigilante independiente del trabajo: pase lo que pase con las
@@ -1116,8 +1176,15 @@
             await Promise.all([deMetro(b, crudos), deBus(b, crudos), deAmb(b, crudos)]);
             if (gen !== generacionRefresco) return;
 
-            const unicos = await resuelveIdentidades(crudos);
+            let unicos = await resuelveIdentidades(crudos);
             if (gen !== generacionRefresco) return;
+            if (!unicos.length) {
+                const deHor = [];
+                await deHorario(b, deHor).catch(() => {});
+                if (gen !== generacionRefresco) return;
+                unicos = await resuelveIdentidades(deHor);
+                estadoVivo.horario = unicos.length;
+            }
             const vistos = new Set();
 
             muestraEstado('Pintando vehículos');
