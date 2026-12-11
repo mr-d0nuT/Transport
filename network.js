@@ -22,8 +22,8 @@
 (function () {
     'use strict';
 
-    const ZOOM_MIN = 10;        // más lejos, la red es una maraña
-    const GROSOR = { base: 3.2, lejos: 2.2 };
+    const ZOOM_MIN = 9;        // más lejos, la red es una maraña
+    const GROSOR = { base: 4.2, lejos: 3 };
     const CARRIL = 2.6;         // píxeles de separación entre carriles
 
     let capa = null, metroHecho = false;
@@ -194,14 +194,14 @@
         // El bus, más fino y más suave: son muchísimas líneas y por debajo de
         // ellas tiene que seguir leyéndose el tren.
         const flojo = red === 'bus' || red === 'amb';
-        const grosor = (elMapa().getZoom() >= 13 ? GROSOR.base : GROSOR.lejos) * (flojo ? .62 : 1);
+        const grosor = (elMapa().getZoom() >= 13 ? GROSOR.base : GROSOR.lejos) * (flojo ? .78 : 1);
         // Un filo oscuro debajo para que el color se despegue del fondo.
         const filo = L.polyline(puntos, {
-            color: '#000', weight: grosor + 2, opacity: flojo ? .14 : .25, smoothFactor: 0,
+            color: '#000', weight: grosor + 2, opacity: flojo ? .22 : .38, smoothFactor: 0,
             offset: desvio(carril), lineCap: 'round', lineJoin: 'round', interactive: false
         });
         const via = L.polyline(puntos, {
-            color, weight: grosor, opacity: flojo ? .62 : .95, smoothFactor: 0,
+            color, weight: grosor, opacity: flojo ? .88 : 1, smoothFactor: 0, interactive: false,
             offset: desvio(carril), lineCap: 'round', lineJoin: 'round',
             className: 'red-linea'
         });
@@ -215,7 +215,7 @@
         filo._modo = via._modo = modo;
         filo._carril = via._carril = carril;
         filo._nombre = via._nombre = String(nombre || '').toUpperCase();
-        filo._op = flojo ? .14 : .25; via._op = flojo ? .62 : .95;
+        filo._op = flojo ? .22 : .38; via._op = flojo ? .88 : 1;
         filo.addTo(capa); via.addTo(capa);
         return via;
     }
@@ -255,12 +255,12 @@
         const rele = typeof RELAY !== 'undefined' ? RELAY : null;
         if (rele) {
             try {
-                const r = await fetchConTimeout(`${rele}/tmb/v1/transit/linies/${ruta}`, 20000);
+                const r = await fetchConTimeout(`${rele}/tmb/v1/transit/linies/${ruta}`, 8000);
                 if (r.ok) return await r.json();
             } catch { /* a directo */ }
         }
         if (typeof TMB_AUTH === 'undefined') throw new Error('sin vía TMB');
-        const r = await fetchConTimeout(`https://api.tmb.cat/v1/transit/linies/${ruta}?${TMB_AUTH}`, 15000);
+        const r = await fetchConTimeout(`https://api.tmb.cat/v1/transit/linies/${ruta}?${TMB_AUTH}`, 8000);
         if (!r.ok) throw new Error('TMB ' + r.status);
         return r.json();
     }
@@ -357,38 +357,51 @@
         if (window.Capas.on('bus')) pintaBus();
     }
 
+    // v175: las líneas de colores se ven AL ABRIR, sin tocar filtros.
+    // Antes las fuentes cargaban en serie y la capa no entraba en el mapa
+    // hasta que terminaban TODAS: si la geometría TMB tardaba, no se veía
+    // ni el metro ni Renfe ni FGC ni Tram aunque ya estuvieran dibujados,
+    // y el bus ni se pedía hasta el final. Ahora la capa entra ya, cada
+    // fuente pinta en cuanto llega y el bus se pide desde el arranque.
+    let reintentos = 0;
     async function pinta() {
         const m = elMapa();
         if (!m) return;
-        if (pintando) return pintando;
         aseguraCapa();
-        // Cada fuente se marca hecha solo si cargó: si una falla, la
-        // siguiente llamada a pinta() la reintenta en vez de quedarse sin
-        // esa red toda la sesión. Al completar una se avisa con 'redlista'
-        // para que los estimados se recoloquen sobre el trazado real.
+        if (!escuchando) {
+            escuchando = true;
+            m.on('zoomend', aplicaZoom);
+            window.addEventListener('capaschange', aplicaCapas);
+        }
+        aplicaZoom();   // la capa, al mapa desde el primer momento
+        if (pintando) return pintando;
         const fuentes = [
             ['compiladas', pintaCompiladas],
             ['metro', pintaMetro],
             ['amb', pintaAmb],
-            ['tram', async () => pintaTram()]
+            ['tram', async () => pintaTram()],
+            ['bus', pintaBus]
         ];
-        pintando = (async () => {
-            for (const [nombre, fn] of fuentes) {
-                if (fuentesHechas.has(nombre)) continue;
-                try {
-                    await fn();
-                    fuentesHechas.add(nombre);
-                    window.dispatchEvent(new CustomEvent('redlista', { detail: nombre }));
-                } catch (e) { console.warn('[red] ' + nombre + ':', e.message); }
-            }
+        pintando = Promise.all(fuentes.map(async ([nombre, fn]) => {
+            if (fuentesHechas.has(nombre)) return;
+            try {
+                const n = await fn();
+                if (nombre === 'bus' && !n) throw new Error('sin trazas de bus');
+                fuentesHechas.add(nombre);
+                aplicaCapas();
+                aplicaZoom();
+                window.dispatchEvent(new CustomEvent('redlista', { detail: nombre }));
+            } catch (e) { console.warn('[red] ' + nombre + ':', e.message); }
+        })).then(() => {
+            pintando = null;
             aplicaCapas();
             aplicaZoom();
-            if (!escuchando) {
-                escuchando = true;
-                m.on('zoomend', aplicaZoom);
-                window.addEventListener('capaschange', aplicaCapas);
+            // Lo que falló se reintenta solo, sin tocar nada.
+            if (fuentesHechas.size < fuentes.length && reintentos < 4) {
+                reintentos++;
+                setTimeout(pinta, 12000);
             }
-        })().finally(() => { pintando = null; });
+        });
         return pintando;
     }
 
@@ -404,7 +417,7 @@
         capa.eachLayer(l => {
             if (!l.setStyle) return;
             const esFilo = l.options.color === '#000';
-            let g = grosor * (l._modo === 'bus' || l._modo === 'amb' ? .62 : 1);
+            let g = grosor * (l._modo === 'bus' || l._modo === 'amb' ? .78 : 1);
             if (destacadas.size && destacadas.has(l._nombre)) g += 2.6;
             l.setStyle({ weight: esFilo ? g + 2 : g, offset: desvio(l._carril || 0) });
         });

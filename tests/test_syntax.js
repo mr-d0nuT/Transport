@@ -124,7 +124,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v174'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v175'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -146,9 +146,9 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v174<') &&
-    swSrc.includes('transport-bcn-v174'),
-    'document, versió i caché en v174 amb lang=ca');
+assert(html.includes('<html lang="ca">') && html.includes('>v175<') &&
+    swSrc.includes('transport-bcn-v175'),
+    'document, versió i caché en v175 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
 
@@ -439,7 +439,7 @@ console.log('✓ bocas Renfe compartidas');
 // vivo ni dejar un filtro de líneas que oculte todos los vehículos.
 const capasSrc = fs.readFileSync(path.join(ROOT, 'capas.js'), 'utf8');
 assert(capasSrc.includes("const APAGADOS = { altres: 1 };") &&
-    capasSrc.includes("const VIVOS = { renfe: 1, fgc: 1, metro: 1, bus: 1, amb: 1 };") &&
+    capasSrc.includes("const VIVOS = { renfe: 1, fgc: 1, metro: 1, bus: 1, amb: 1, tram: 1 }") &&
     capasSrc.includes('if (VIVOS[k]) { estado[k] = true; return; }') &&
     capasSrc.includes('Object.keys(VIVOS).forEach(k => { if (ocultas[k]) ocultas[k].clear(); });'),
     'capas en vivo encendidas al abrir, sin filtro persistido');
@@ -480,3 +480,16 @@ assert(veh174.includes('lineaFiltroFgc') && veh174.includes('conPlazo(u, 15000)'
 assert(!css174.includes('animation: slideUp .16s ease both;\n}') || css174.includes('touch-action: pan-y'),
     'v174: panel sin animación de reapertura');
 console.log('✓ v174: filtros estables y trenes visibles');
+
+// v175: líneas de colores visibles al abrir, sin tocar filtros.
+const net175 = fs.readFileSync(path.join(ROOT, 'network.js'), 'utf8');
+const capas175 = fs.readFileSync(path.join(ROOT, 'capas.js'), 'utf8');
+assert(net175.includes("['bus', pintaBus]") && net175.includes('Promise.all(fuentes.map'),
+    'v175: bus pedido desde el arranque y fuentes en paralelo');
+assert(net175.includes('aplicaZoom();   // la capa, al mapa desde el primer momento'),
+    'v175: capa de trazados en el mapa ya, no al final');
+assert(net175.includes('opacity: flojo ? .88 : 1') && net175.includes('base: 4.2'),
+    'v175: colores legibles, bus/AMB casi opacos y trazo grueso');
+assert(capas175.includes('tram: 1 }; // v175'),
+    'v175: tram encendido al abrir como el resto');
+console.log('✓ v175: líneas de colores al abrir');
