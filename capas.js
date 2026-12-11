@@ -124,7 +124,9 @@
                 .then(r => r.ok ? r.json() : null)
                 .then(d => {
                     const nombres = new Set();
-                    ((d && d.r) || []).forEach(r => { if (r && r[0]) nombres.add(String(r[0]).toUpperCase()); });
+                    ((d && d.r) || []).forEach(r => { const n = r && r[0] && String(r[0]).toUpperCase();
+                        // lines.json trae bus Y metro: el panel de bus no lista L1…FM
+                        if (n && !/^L\d+N?S?$/.test(n) && n !== 'FM') nombres.add(n); });
                     catalogoBus = [...nombres].map(n => [n,
                         typeof busColor === 'function' ? busColor(n) : '#DA291C']);
                     return catalogoBus;
@@ -150,7 +152,7 @@
         // panel no puede salir vacío con un «—»: las líneas conocidas de la
         // red se pueden encender/apagar igual y mandan en cuanto haya geometría.
         if (!vistas.size && CATALOGO[modo]) CATALOGO[modo].forEach(([n,c]) => apunta(n,c));
-        if (modo === 'bus' && catalogoBus) catalogoBus.forEach(([n,c]) => apunta(n,c));
+        if (modo === 'bus' && catalogoBus) catalogoBus.forEach(([n,c]) => { if (!/^L\d+N?S?$/.test(n) && n !== 'FM') apunta(n,c); });
         return [...vistas.entries()]
             .map(([nombre, color]) => ({ nombre, color }))
             .sort((a, b) => a.nombre.localeCompare(b.nombre, 'ca', { numeric: true }));

@@ -187,7 +187,9 @@
         return Trayecto.subPolilinea(piezas, desde, hasta);
     }
 
+    function aseguraCapa() { if (!capa) capa = L.layerGroup(); return capa; }
     function dibuja(puntos, color, carril, nombre, red) {
+        aseguraCapa();
         registraGeometria(nombre, puntos);
         // El bus, más fino y más suave: son muchísimas líneas y por debajo de
         // ellas tiene que seguir leyéndose el tren.
@@ -253,7 +255,7 @@
         const rele = typeof RELAY !== 'undefined' ? RELAY : null;
         if (rele) {
             try {
-                const r = await fetchConTimeout(`${rele}/tmb/v1/transit/linies/${ruta}`, 15000);
+                const r = await fetchConTimeout(`${rele}/tmb/v1/transit/linies/${ruta}`, 20000);
                 if (r.ok) return await r.json();
             } catch { /* a directo */ }
         }
@@ -307,6 +309,7 @@
     function pintaBus() {
         if (busHecho) return Promise.resolve(0);
         if (busPidiendo) return busPidiendo;
+        aseguraCapa();
         busPidiendo = geoTmb('bus')
             .then(d => {
                 let n = 0;
@@ -320,6 +323,10 @@
                     tramos.forEach(t => { try { if (traza(t, color, 0, p.NOM_LINIA || '', 'bus')) n++; } catch {} });
                 });
                 if (n > 0) busHecho = true;
+                // Sin trazas no se cachea el fracaso: la próxima llamada
+                // reintenta. Antes la promesa quedaba guardada toda la
+                // sesión y ni vehículos ni trazas volvían jamás.
+                busPidiendo = null;
                 aplicaCapas();
                 window.dispatchEvent(new CustomEvent('redlista', { detail: 'bus' }));
                 aplicaZoom();
@@ -354,7 +361,7 @@
         const m = elMapa();
         if (!m) return;
         if (pintando) return pintando;
-        if (!capa) capa = L.layerGroup();
+        aseguraCapa();
         // Cada fuente se marca hecha solo si cargó: si una falla, la
         // siguiente llamada a pinta() la reintenta en vez de quedarse sin
         // esa red toda la sesión. Al completar una se avisa con 'redlista'

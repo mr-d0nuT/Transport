@@ -47,6 +47,62 @@
         return fetch(url, { cache: 'no-store', signal: ctrl.signal })
             .finally(() => clearTimeout(id));
     }
+    // Llegadas TMB por el relé primero (clave del worker, caché corta y
+    // sin depender de que api.tmb.cat conteste desde el móvil); si el relé
+    // falla, directo como antes. Cada fallo total se cuenta para el
+    // indicador: honesto, sin inventar vehículos ni porcentajes.
+    const estadoVivo = { fallos: 0, inicio: 0, el: null, oculta: null };
+    async function pideTmb(ruta) {
+        const rele = typeof RELAY !== 'undefined' ? RELAY : null;
+        if (rele) {
+            try {
+                const r = await fetchConTimeout(`${rele}/tmb/${ruta}`);
+                if (r.ok) return await r.json();
+            } catch { /* a directo */ }
+        }
+        if (typeof TMB_AUTH !== 'undefined') {
+            try {
+                const r = await fetchConTimeout(`https://api.tmb.cat/${ruta}?${TMB_AUTH}`);
+                if (r.ok) return await r.json();
+            } catch { /* fallo contado abajo */ }
+        }
+        estadoVivo.fallos++;
+        return null;
+    }
+    // Indicador visible de carga en vivo: pasos reales (geometría →
+    // llegadas → pintado), segundos transcurridos y contador final.
+    function muestraEstado(fase) {
+        if (typeof document === 'undefined' || !document.body) return;
+        if (!estadoVivo.el) {
+            const d = document.createElement('div');
+            d.id = 'envivo-estado'; d.setAttribute('role', 'status');
+            d.innerHTML = '<span class="ev-punto"></span><span class="ev-txt"></span>';
+            document.body.appendChild(d);
+            estadoVivo.el = d;
+        }
+        clearTimeout(estadoVivo.oculta);
+        const seg = Math.max(0, Math.round((Date.now() - estadoVivo.inicio) / 1000));
+        const txt = estadoVivo.el.querySelector('.ev-txt');
+        if (txt) txt.textContent = T('Buscando vehículos en directo…') + ' ' + T(fase)
+            + (seg >= 2 ? ' · ' + seg + ' s' : '');
+        estadoVivo.el.className = 'on';
+    }
+    function finEstado(n) {
+        if (!estadoVivo.el) return;
+        const txt = estadoVivo.el.querySelector('.ev-txt');
+        const gps = (window.Vehiculos && window.Vehiculos.cuantos) || 0;
+        const total = n + gps;
+        if (txt) txt.textContent = total > 0
+            ? T('{n} vehículos en directo', { n: total })
+            : (estadoVivo.fallos > 0 ? T('Una fuente en directo no responde')
+                                      : T('Sin vehículos en esta zona ahora'));
+        estadoVivo.el.className = 'on ' + (total > 0 ? 'ok' : 'mal');
+        clearTimeout(estadoVivo.oculta);
+        estadoVivo.oculta = setTimeout(() => {
+            if (estadoVivo.el) estadoVivo.el.className = '';
+        }, total > 0 ? 2600 : 5200);
+    }
+
     // Para promesas ajenas (app.js) que no aceptan señal de aborto.
     function conTimeout(promesa, ms) {
         let id = null;
@@ -755,7 +811,11 @@
     // --- metro ---------------------------------------------------------------
     async function deMetro(b, salida) {
         if (!window.Capas || !window.Capas.on('metro')) return;
-        if (typeof getMetroStations !== 'function' || typeof TMB_AUTH === 'undefined') return;
+        if (typeof getMetroStations !== 'function') return;
+        // Geometría y llegadas en paralelo, prioridad a la zona visible:
+        // esperar la geometría antes de sondear dejaba el mapa vacío.
+        const geo = (window.Red && window.Red.cargaMetro)
+            ? conTimeout(window.Red.cargaMetro(), ESPERA_CARGA).catch(() => 0) : null;
         const todas = await conTimeout(getMetroStations(), ESPERA_CARGA).catch(() => []);
         const dentro = [];
         const puestas = new Set();
@@ -772,9 +832,8 @@
         if (!dentro.length) return;
 
         const sondas = reparte(dentro, cuantasSondas(b), b);
-        const res = await Promise.all(sondas.map(s =>
-            fetchConTimeout(`https://api.tmb.cat/v1/imetro/estacions/${s.id}?${TMB_AUTH}`)
-                .then(r => r.ok ? r.json() : null).catch(() => null)));
+        const res = await Promise.all(sondas.map(s => pideTmb(`v1/imetro/estacions/${s.id}`)));
+        if (geo) await geo;
 
         const porTren = new Map();
         res.forEach(d => (d || []).forEach(via => {
@@ -804,10 +863,9 @@
     // --- bus TMB -------------------------------------------------------------
     async function deBus(b, salida) {
         if (!window.Capas || !window.Capas.on('bus')) return;
-        if (typeof TMB_AUTH === 'undefined') return;
-        if (window.Red && typeof window.Red.cargaBus === 'function') {
-            await conTimeout(window.Red.cargaBus(), ESPERA_CARGA).catch(() => 0);
-        }
+        // Geometría en paralelo con las sondas de la zona visible.
+        const geo = (window.Red && typeof window.Red.cargaBus === 'function')
+            ? conTimeout(window.Red.cargaBus(), ESPERA_CARGA).catch(() => 0) : null;
         const todas = TABLA.tmb.par && typeof ensureTmbStops === 'function'
             ? await conTimeout(ensureTmbStops(), ESPERA_CARGA).catch(() => []) : [];
         const dentro = [];
@@ -818,9 +876,8 @@
         if (!dentro.length) return;
 
         const sondas = reparte(recortaCandidatas(dentro, b), cuantasSondas(b), b);
-        const res = await Promise.all(sondas.map(s =>
-            fetchConTimeout(`https://api.tmb.cat/v1/itransit/bus/parades/${s.id}?${TMB_AUTH}`)
-                .then(r => r.ok ? r.json() : null).catch(() => null)));
+        const res = await Promise.all(sondas.map(s => pideTmb(`v1/itransit/bus/parades/${s.id}`)));
+        if (geo) await geo;
 
         const ahora = Date.now();
         res.forEach((d, i) => {
@@ -969,8 +1026,11 @@
         if (pidiendo) { pendiente = true; return; }
         if (m.getZoom() < ZOOM_MIN) { pendiente = false; limpia(); return; }
         pidiendo = true;
+        estadoVivo.fallos = 0; estadoVivo.inicio = Date.now();
+        muestraEstado('Geometría de líneas');
         try {
-            if (!(await cargaHorario())) return;
+            if (!(await cargaHorario())) { finEstado(0); return; }
+            muestraEstado('Llegadas en directo');
             const b = m.getBounds().pad(0.25);
             const crudos = [];
             await Promise.all([deMetro(b, crudos), deBus(b, crudos), deAmb(b, crudos)]);
@@ -1015,7 +1075,9 @@
                 vistos.add(v.clave);
                 coloca(v, r);
             });
+            muestraEstado('Pintando vehículos');
             barre(vistos, unicos);
+            finEstado(vistos.size);
             destaca();
             aplicaCapas();
             if (typeof window.reparteVehiculos === 'function') window.reparteVehiculos();
@@ -1080,7 +1142,7 @@
         m.on('moveend zoomend', () => {
             if (typeof window.reparteVehiculos === 'function') window.reparteVehiculos();
             if (window.Encuadre && window.Encuadre.siguiendo) return;
-            clearTimeout(espera); espera = setTimeout(refresca, 700);
+            clearTimeout(espera); espera = setTimeout(refresca, 250); // la zona visible manda
         });
         window.addEventListener('capaschange', () => { aplicaCapas(); arrancaDesliza(); refresca(); });
         // Geometría nueva de la red: fuera cachés de trazado y a recolocar.

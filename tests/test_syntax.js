@@ -143,7 +143,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v161'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v162'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -165,9 +165,9 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v161<') &&
-    swSrc.includes('transport-bcn-v161'),
-    'document, versió i caché en v161 amb lang=ca');
+assert(html.includes('<html lang="ca">') && html.includes('>v162<') &&
+    swSrc.includes('transport-bcn-v162'),
+    'document, versió i caché en v162 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
 
@@ -406,3 +406,17 @@ const nap161 = fs.readFileSync(path.join(ROOT, 'nap.js'), 'utf8');
 assert(nap161.includes('caducado: !futura') && appSrc.includes('departures.aviso'),
     'Zaragoza: líneas caducadas declaradas con aviso, no ficha muda');
 console.log('✓ v161: vehículos, panel bus, buscador-ciudad, controles y caducados');
+
+// v162: en vivo prioritario en la zona visible + indicador honesto
+assert(estimados161.includes('pideTmb') && estimados161.includes('/tmb/${ruta}'),
+    'llegadas iTransit/iMetro por el relé primero, directo de respaldo');
+assert(estimados161.includes('envivo-estado') && estimados161.includes('Cercant vehicles') === false &&
+    appSrc.includes('Cercant vehicles en directe') && estimados161.includes('finEstado(vistos.size)'),
+    'indicador de carga en vivo con pasos reales y contador, ca/es/en');
+assert(network161.includes('busPidiendo = null;') && network161.includes('aseguraCapa'),
+    'geometría bus reintentable: un fallo no envenena la sesión');
+assert(capas160.includes("n !== 'FM'"), 'panel Bus sin líneas de metro');
+assert(cssSrc.includes('#envivo-estado') && cssSrc.includes('.map-fab { z-index: 1300; }'),
+    'indicador discreto y casa sobre la ficha');
+require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'tests/test_estimados.js')], { stdio: 'inherit' });
+console.log('✓ v162: vehículos en vivo prioritarios, indicador honesto y reintentos');
