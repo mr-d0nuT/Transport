@@ -220,15 +220,32 @@
         window.dispatchEvent(new CustomEvent('capaschange', { detail: { ...estado, vista } }));
     }
 
+    // v193: UN solo interruptor deslizante de 3 posiciones (Josep: no
+    // tres iconos separados). Orden del raíl: arriba transportes, en
+    // medio todo, abajo paradas. El pulgar se desliza al detente.
+    const ORDEN_VISTA = ['transportes', 'ambos', 'paradas'];
     function refrescaVista() {
         marcaVistaEnBody();
-        if (!document.querySelectorAll) return;
-        document.querySelectorAll('.vista-btn').forEach(b => {
-            const activa = b.dataset.vista === vista;
-            b.classList.toggle('on', activa);
-            b.setAttribute('aria-checked', String(activa));
-            b.tabIndex = activa ? 0 : -1;
-        });
+        if (!document.querySelector) return;
+        const sw = document.querySelector('.vista-switch');
+        if (!sw) return;
+        const i = Math.max(0, ORDEN_VISTA.indexOf(vista));
+        sw.dataset.vista = vista;
+        sw.style.setProperty('--pos', String(i));
+        sw.setAttribute('aria-valuenow', String(i));
+        const T = (t, v) => (typeof window.t === 'function' ? window.t(t, v) : t);
+        const ui = VISTA_UI.find(v => v.id === vista);
+        if (ui) {
+            sw.setAttribute('aria-valuetext', T(ui.largo));
+            sw.title = T(ui.largo);
+            const txt = sw.querySelector('.vista-switch-txt');
+            if (txt) { txt.textContent = T(ui.corto); txt.dataset.i18n = ui.corto; }
+            const pulgar = sw.querySelector('.vista-thumb');
+            if (pulgar) pulgar.innerHTML = svgVista(ui.ico);
+        }
+    }
+    function svgVista(ico) {
+        return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' + ico + '</svg>';
     }
     function setVista(nueva) {
         if (!VISTAS.includes(nueva) || nueva === vista) { refrescaVista(); return vista; }
@@ -472,41 +489,59 @@
     ];
     function pintaVista(caja) {
         const T = (s, v) => (typeof window.t === 'function' ? window.t(s, v) : (v ? s.replace(/\{(\w+)\}/g, (m,k)=>v[k]!=null?v[k]:m) : s));
-        const grupo = document.createElement('div');
-        grupo.className = 'vista-ctl';
-        grupo.setAttribute('role', 'radiogroup');
-        grupo.setAttribute('aria-label', T('Qué ver en el mapa'));
-        grupo.dataset.i18nLabel = 'Qué ver en el mapa';
-        VISTA_UI.forEach(v => {
-            const b = document.createElement('button');
-            b.type = 'button';
-            b.className = 'vista-btn' + (vista === v.id ? ' on' : '');
-            b.dataset.vista = v.id;
-            b.setAttribute('role', 'radio');
-            b.setAttribute('aria-checked', String(vista === v.id));
-            b.setAttribute('aria-label', T(v.largo));
-            b.dataset.i18nLabel = v.largo;
-            b.title = T(v.largo);
-            b.tabIndex = vista === v.id ? 0 : -1;
-            b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">'
-                + v.ico + '</svg><span data-i18n="' + v.corto + '">' + T(v.corto) + '</span>';
-            b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); cierra(); setVista(v.id); });
-            b.addEventListener('keydown', e => {
-                const i = VISTAS.indexOf(vista);
-                let j = null;
-                if (e.key === 'ArrowDown' || e.key === 'ArrowRight') j = (i + 1) % VISTAS.length;
-                else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') j = (i + VISTAS.length - 1) % VISTAS.length;
-                else if (e.key === 'Home') j = 0;
-                else if (e.key === 'End') j = VISTAS.length - 1;
-                if (j == null) return;
-                e.preventDefault(); e.stopPropagation();
-                cierra(); setVista(VISTAS[j]);
-                const siguiente = document.querySelector('.vista-btn[data-vista="' + VISTAS[j] + '"]');
-                if (siguiente) siguiente.focus();
-            });
-            grupo.appendChild(b);
+        // Un único interruptor: carril con tres detentes y un pulgar que
+        // se desliza. Tocar un tercio del carril o arrastrar el pulgar
+        // mueve la posición; flechas/Home/End también (role=slider).
+        const sw = document.createElement('button');
+        sw.type = 'button';
+        sw.className = 'vista-switch';
+        sw.setAttribute('role', 'slider');
+        sw.setAttribute('aria-label', T('Qué ver en el mapa'));
+        sw.dataset.i18nLabel = 'Qué ver en el mapa';
+        sw.setAttribute('aria-orientation', 'vertical');
+        sw.setAttribute('aria-valuemin', '0');
+        sw.setAttribute('aria-valuemax', '2');
+        const marcas = ORDEN_VISTA.map(id => {
+            const ui = VISTA_UI.find(v => v.id === id);
+            return '<span class="vista-marca" aria-hidden="true">' + svgVista(ui.ico) + '</span>';
+        }).join('');
+        sw.innerHTML = '<span class="vista-rail" aria-hidden="true">' + marcas
+            + '<span class="vista-thumb"></span></span>'
+            + '<span class="vista-switch-txt"></span>';
+        const desdeY = clientY => {
+            const rail = sw.querySelector('.vista-rail');
+            const r = rail.getBoundingClientRect();
+            const f = r.height ? (clientY - r.top) / r.height : 0.5;
+            return Math.max(0, Math.min(2, Math.floor(f * 3)));
+        };
+        let arrastrando = false;
+        sw.addEventListener('pointerdown', e => {
+            e.preventDefault(); e.stopPropagation();
+            arrastrando = true;
+            if (sw.setPointerCapture) { try { sw.setPointerCapture(e.pointerId); } catch { /* sin captura */ } }
+            cierra(); setVista(ORDEN_VISTA[desdeY(e.clientY)]);
         });
-        caja.appendChild(grupo);
+        sw.addEventListener('pointermove', e => {
+            if (!arrastrando) return;
+            e.preventDefault(); e.stopPropagation();
+            setVista(ORDEN_VISTA[desdeY(e.clientY)]);
+        });
+        const suelta = e => { arrastrando = false; if (e) e.stopPropagation(); };
+        sw.addEventListener('pointerup', suelta);
+        sw.addEventListener('pointercancel', suelta);
+        sw.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); });
+        sw.addEventListener('keydown', e => {
+            const i = ORDEN_VISTA.indexOf(vista);
+            let j = null;
+            if (e.key === 'ArrowDown' || e.key === 'ArrowRight') j = Math.min(2, i + 1);
+            else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') j = Math.max(0, i - 1);
+            else if (e.key === 'Home') j = 0;
+            else if (e.key === 'End') j = 2;
+            if (j == null) return;
+            e.preventDefault(); e.stopPropagation();
+            cierra(); setVista(ORDEN_VISTA[j]);
+        });
+        caja.appendChild(sw);
         refrescaVista();
     }
 
