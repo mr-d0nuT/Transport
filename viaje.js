@@ -1,0 +1,229 @@
+/* Máquina de estados del viaje guiado.
+ *
+ * El bug que esto arregla: la navegación proyectaba el GPS sobre el segmento
+ * globalmente más cercano de la ruta, sin memoria. Al montar en el bus, el
+ * tramo a pie hasta la parada y el tramo en bus se solapan (la misma calle),
+ * el GPS del usuario no coincide con el icono estimado del vehículo, y la
+ * proyección caía otra vez en el tramo a pie: «camina hasta la parada» con
+ * el usuario ya sentado dentro. Locura.
+ *
+ * Aquí la referencia a bordo es el progreso del usuario sobre la ruta, no la
+ * coincidencia con ningún icono:
+ *  - el tramo (leg) confirmado nunca retrocede y el progreso mostrado es
+ *    monótono salvo histéresis pequeña;
+ *  - una vez detectado el embarque (velocidad + avance a lo largo del tramo
+ *    en transporte, o paso de la siguiente parada), jamás se vuelve a
+ *    instruir caminar a la parada de origen;
+ *  - los saltos GPS imposibles se retienen hasta confirmarse;
+ *  - sin señal se mantiene el estado y se dice;
+ *  - solo se avisa de sentido contrario con retroceso sostenido y grande.
+ *
+ * Módulo puro: sin DOM ni Leaflet, para poder probarlo con trazas sintéticas
+ * en tests/test_viaje.js. En el navegador cuelga de window.Viaje.
+ */
+(function (raiz) {
+    'use strict';
+
+    var M_LAT = 110540;
+    function mLon(lat) { return 111320 * Math.cos(lat * Math.PI / 180); }
+    function distM(aLat, aLon, bLat, bLon) {
+        var dx = (bLon - aLon) * mLon((aLat + bLat) / 2);
+        var dy = (bLat - aLat) * M_LAT;
+        return Math.hypot(dx, dy);
+    }
+
+    /* ruta: { pts:[[lat,lon]...], cum:[m...], segLeg:[legIdx por segmento],
+     *         legs:[{transit:bool}...], paradas:[{li, along, nombre}] } */
+    function crea(ruta) {
+        var rangos = ruta.legs.map(function () { return null; });
+        ruta.segLeg.forEach(function (li, seg) {
+            var ini = ruta.cum[seg], fin = ruta.cum[seg + 1];
+            if (!rangos[li]) rangos[li] = { ini: ini, fin: fin };
+            else { rangos[li].ini = Math.min(rangos[li].ini, ini); rangos[li].fin = Math.max(rangos[li].fin, fin); }
+        });
+        return {
+            ruta: ruta, rangos: rangos,
+            fase: 'pie',            // pie | espera | bordo | bajada | pie-final | llegado
+            legIdx: 0,              // tramo confirmado: nunca retrocede
+            alongMax: 0,            // progreso máximo confirmado (m sobre la ruta)
+            proj: null,             // última proyección aceptada
+            ultimoFix: null, ultimaPos: null, velocidad: 0,
+            rapidoSeguido: 0,       // fixes seguidos a velocidad de vehículo
+            sospechoso: null,       // salto GPS retenido esperando confirmación
+            contrarioDesde: 0, contrarioFixes: 0, alerta: null,
+            sinSenal: false, impreciso: false,
+        };
+    }
+
+    function candidatos(est, lat, lon, ahora) {
+        var r = est.ruta, escLon = mLon(lat);
+        var px = lon * escLon, py = lat * M_LAT;
+        var dt = est.ultimoFix != null ? Math.max(1, (ahora - est.ultimoFix) / 1000) : 0;
+        var avancePlausible = est.proj ? 400 + dt * 38 : Infinity;
+        var mejor = null;
+        for (var i = 0; i < r.pts.length - 1; i++) {
+            var ax = r.pts[i][1] * escLon, ay = r.pts[i][0] * M_LAT;
+            var bx = r.pts[i + 1][1] * escLon, by = r.pts[i + 1][0] * M_LAT;
+            var dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
+            var t = len2 ? ((px - ax) * dx + (py - ay) * dy) / len2 : 0;
+            t = Math.max(0, Math.min(1, t));
+            var d = Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+            var along = r.cum[i] + t * Math.sqrt(len2);
+            var li = r.segLeg[i];
+            var score = d;
+            // retroceder de tramo confirmado sale muy caro: es el bug original
+            if (li < est.legIdx) score += 600;
+            // a bordo, un tramo a pie ya pasado no puede ganar nunca
+            if ((est.fase === 'bordo' || est.fase === 'bajada') && !r.legs[li].transit && li <= est.legIdx) score += 800;
+            // regresión de progreso: penalizada pero no imposible, para poder
+            // detectar el sentido contrario real si es sostenido y grande
+            if (along < est.alongMax - 40) score += (est.alongMax - 40 - along) * 0.6;
+            // salto hacia delante imposible en el tiempo transcurrido
+            if (along > est.alongMax + avancePlausible) score += (along - est.alongMax - avancePlausible) * 0.8;
+            if (!mejor || score < mejor.score) mejor = { seg: i, t: t, dist: d, along: along, legIdx: li, score: score };
+        }
+        return mejor;
+    }
+
+    function proximoTransporte(est) {
+        for (var li = est.legIdx; li < est.ruta.legs.length; li++)
+            if (est.ruta.legs[li].transit && est.rangos[li]) return li;
+        return -1;
+    }
+
+    function resultado(est) {
+        var r = est.ruta;
+        var li = est.legIdx;
+        var paradas = (r.paradas || []).filter(function (p) { return p.li === li; });
+        var along = est.proj ? est.proj.along : 0;
+        var siguientes = paradas.filter(function (p) { return p.along > along + 40; });
+        var bajada = paradas.length ? paradas[paradas.length - 1] : null;
+        var aviso = null;
+        if (est.fase === 'bordo' || est.fase === 'bajada') {
+            if (bajada && bajada.along - along < 60) aviso = 'bajate';
+            else if (siguientes.length === 1 || (bajada && bajada.along - along < 400)) aviso = 'preparate';
+        }
+        return {
+            fase: est.fase, legIdx: li, proj: est.proj,
+            velocidad: est.velocidad, sinSenal: est.sinSenal, impreciso: est.impreciso,
+            alerta: est.alerta, avisoBajada: aviso,
+            proximaParada: siguientes[0] || null, quedanParadas: siguientes.length,
+            paradaBajada: bajada,
+        };
+    }
+
+    /* fix: { lat, lon, accuracy, speed (m/s, puede faltar), t (ms) } */
+    function actualiza(est, fix) {
+        var ahora = fix.t != null ? fix.t : Date.now();
+        var acc = fix.accuracy != null ? fix.accuracy : 30;
+
+        // Fix demasiado impreciso a bordo: se mantiene lo último bueno. Un
+        // círculo de 150 m dentro de un bus no debe mover la instrucción.
+        if (acc > 120 && est.proj && (est.fase === 'bordo' || est.fase === 'bajada')) {
+            est.impreciso = true;
+            return resultado(est);
+        }
+        est.impreciso = acc > 60;
+
+        // Salto imposible: se retiene un fix; si el siguiente lo confirma
+        // (está cerca del sospechoso), era un túnel/salida y se acepta.
+        if (est.ultimaPos && est.ultimoFix != null) {
+            var dtS = Math.max(0.5, (ahora - est.ultimoFix) / 1000);
+            var salto = distM(est.ultimaPos.lat, est.ultimaPos.lon, fix.lat, fix.lon);
+            if (salto / dtS > 50 && salto > 300) {
+                if (est.sospechoso && distM(est.sospechoso.lat, est.sospechoso.lon, fix.lat, fix.lon) < 200) {
+                    est.sospechoso = null; // confirmado: se acepta abajo
+                } else {
+                    est.sospechoso = { lat: fix.lat, lon: fix.lon };
+                    return resultado(est);
+                }
+            } else est.sospechoso = null;
+        }
+
+        // Velocidad: la del GPS si viene; si no, derivada y suavizada.
+        var vel = (fix.speed != null && isFinite(fix.speed) && fix.speed >= 0) ? fix.speed : null;
+        if (vel == null && est.ultimaPos && est.ultimoFix != null) {
+            var dt2 = Math.max(0.5, (ahora - est.ultimoFix) / 1000);
+            vel = distM(est.ultimaPos.lat, est.ultimaPos.lon, fix.lat, fix.lon) / dt2;
+        }
+        if (vel != null) { est.velocidadCruda = vel; est.velocidad = est.ultimaPos ? est.velocidad * 0.5 + vel * 0.5 : vel; }
+
+        var cand = candidatos(est, fix.lat, fix.lon, ahora);
+        if (!cand) return resultado(est);
+
+        var liTransporte = proximoTransporte(est);
+        var rangoT = liTransporte >= 0 ? est.rangos[liTransporte] : null;
+
+        // --- detección de embarque ---
+        if ((est.fase === 'pie' || est.fase === 'espera') && rangoT) {
+            var avanceEnTramo = cand.along - rangoT.ini;
+            var cercaRuta = cand.dist < 150;
+            if (est.velocidad > 4 && cercaRuta && avanceEnTramo > 40) est.rapidoSeguido++;
+            else if (est.velocidad < 2.5) est.rapidoSeguido = 0;
+            var paradasT = (est.ruta.paradas || []).filter(function (p) { return p.li === liTransporte; });
+            var pasoSegunda = paradasT.length > 1 && cand.along > paradasT[1].along - 20 && cercaRuta;
+            var embarcado = cercaRuta && (
+                (avanceEnTramo > 100 && est.velocidad > 2.5) ||
+                est.rapidoSeguido >= 2 ||
+                pasoSegunda
+            );
+            if (embarcado) {
+                est.fase = 'bordo';
+                est.legIdx = Math.max(est.legIdx, liTransporte);
+                est.alerta = null;
+            } else if (cand.dist < 200 && Math.abs(cand.along - rangoT.ini) < 70 && est.velocidad < 2) {
+                est.fase = 'espera';
+            } else if (est.fase === 'espera' && Math.abs(cand.along - rangoT.ini) > 140) {
+                est.fase = 'pie';
+            }
+        }
+
+        // --- a bordo: progreso monótono con histéresis ---
+        var alongMostrado = cand.along;
+        if (est.fase === 'bordo' || est.fase === 'bajada' || est.fase === 'pie-final') {
+            // sentido contrario real: retroceso grande y sostenido
+            if (est.alongMax - cand.along > 250 && cand.dist < 200) {
+                if (!est.contrarioDesde) { est.contrarioDesde = ahora; est.contrarioFixes = 0; }
+                est.contrarioFixes++;
+                if (ahora - est.contrarioDesde >= 30000 && est.contrarioFixes >= 3) est.alerta = 'sentido-contrario';
+            } else { est.contrarioDesde = 0; est.contrarioFixes = 0; if (est.alerta === 'sentido-contrario' && cand.along >= est.alongMax - 60) est.alerta = null; }
+            if (est.alerta !== 'sentido-contrario')
+                alongMostrado = Math.max(cand.along, est.alongMax - 60);
+        }
+        est.alongMax = Math.max(est.alongMax, Math.min(cand.along, alongMostrado + 60));
+        // El tramo confirmado solo avanza a otro tramo en transporte desde
+        // a bordo; pasar al tramo a pie lo decide la detección de bajada,
+        // no que un fix caiga ya sobre la acera de destino.
+        if (cand.legIdx > est.legIdx && est.fase !== 'pie' && est.fase !== 'espera' && est.ruta.legs[cand.legIdx].transit)
+            est.legIdx = cand.legIdx;
+
+        est.proj = { seg: cand.seg, t: cand.t, dist: cand.dist, along: alongMostrado, alongCrudo: cand.along, legIdx: Math.max(cand.legIdx, est.legIdx) };
+        est.ultimoFix = ahora;
+        est.ultimaPos = { lat: fix.lat, lon: fix.lon };
+        est.sinSenal = false;
+
+        // --- bajada y tramo final ---
+        var rango = est.rangos[est.legIdx];
+        if ((est.fase === 'bordo') && rango && est.ruta.legs[est.legIdx].transit && alongMostrado >= rango.fin - 50)
+            est.fase = 'bajada';
+        if ((est.fase === 'bordo' || est.fase === 'bajada') && rango && alongMostrado > rango.fin + 80 && Math.min(est.velocidad, est.velocidadCruda != null ? est.velocidadCruda : 99) < 3) {
+            var siguiente = proximoTransporte({ ruta: est.ruta, rangos: est.rangos, legIdx: est.legIdx + 1 });
+            if (siguiente >= 0) { est.legIdx = siguiente - 1; est.fase = 'pie'; est.rapidoSeguido = 0; }
+            else est.fase = 'pie-final';
+        }
+        var total = est.ruta.cum[est.ruta.cum.length - 1] || 0;
+        if (total && alongMostrado >= total - 25) est.fase = 'llegado';
+
+        return resultado(est);
+    }
+
+    /* Sin fixes: el estado se mantiene y se dice, no se inventa movimiento. */
+    function tick(est, ahora) {
+        if (est.ultimoFix != null && ahora - est.ultimoFix > 30000) est.sinSenal = true;
+        return resultado(est);
+    }
+
+    var api = { crea: crea, actualiza: actualiza, tick: tick, distM: distM };
+    raiz.Viaje = api;
+    if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : globalThis);
