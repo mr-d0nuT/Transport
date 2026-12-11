@@ -143,7 +143,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v170'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v171'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -165,9 +165,9 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v170<') &&
-    swSrc.includes('transport-bcn-v170'),
-    'document, versió i caché en v170 amb lang=ca');
+assert(html.includes('<html lang="ca">') && html.includes('>v171<') &&
+    swSrc.includes('transport-bcn-v171'),
+    'document, versió i caché en v171 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
 
@@ -455,8 +455,8 @@ console.log('✓ v165: ficha de parada legible en móvil');
 
 // v166: regresión vehículos — c8d15c6 quitó el respaldo del recorrido y
 // dejó el pintado rehén del registro de geometría: 0 vehículos en navegador
-assert(estimados161.includes('hayPintada') && estimados161.includes('return hayPintada ? null : recto'),
-    'sin geometría pintada registrada se pinta sobre el recorrido compilado; con ella, nunca fuera');
+assert(estimados161.includes('v171 EMERGENCIA') && !estimados161.includes('return hayPintada ? null : recto'),
+    'v171 restaura el respaldo pre-c8d15c6: nunca cero por proyección lejana');
 require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'tests/test_estimados_regresion.js')], { stdio: 'inherit' });
 console.log('✓ v166: vehículos como antes, sin renunciar a sobre-la-línea');
 
@@ -523,3 +523,11 @@ assert(estimados170.includes('deHorario') && estimados170.includes("motivo('iTra
     'v170: horario compilado marcado y diagnóstico honesto');
 require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'tests/test_estimados_horario.js')], { stdio: 'inherit' });
 console.log('✓ v170: garantía de horario y diagnóstico por fuente');
+
+// v171 emergencia: camino de pintado pre-c8d15c6 restaurado y garantía
+// directa a shards compilados con TABLA real (arranque tipo navegador).
+assert(estimados170.includes('v171 EMERGENCIA') && estimados170.includes("fetchConTimeout('./tmb-sched/' + name + '.json'") &&
+    !estimados170.includes('return hayPintada ? null : recto;'),
+    'v171: sin null por geometría pintada lejana y shards directos');
+require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'tests/test_estimados_v171.js')], { stdio: 'inherit' });
+console.log('✓ v171: vehículos pintan con TABLA real compilada');

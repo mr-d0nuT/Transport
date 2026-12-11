@@ -174,13 +174,12 @@
         // peor caso y el indicador nacía ya condenado a colgar.
         const carga = async (red, fnLin, fnPar) => {
             if (TABLA[red].rec) return;
-            const habiaFn = typeof fnLin === 'function' || typeof fnPar === 'function';
             if (typeof fnLin !== 'function') fnLin = async () => null;
             if (typeof fnPar !== 'function') fnPar = async () => null;
             let [lin, par] = await Promise.all([
                 conTimeout(fnLin(), ESPERA_CARGA).catch(() => null),
                 conTimeout(fnPar(), ESPERA_CARGA).catch(() => null)]);
-            if (habiaFn && (lin || (par && par.length)) && !(lin && lin.r && par && par.length)) {
+            if (!(lin && lin.r && par && par.length) && (red === 'tmb' || lin || (par && par.length))) {
                 // v170: ensure* puede devolver []/null por caché local o SW
                 // y dejaba la app sin sondas aunque los compilados existan.
                 // Descarga directa de los mismos ficheros, sin intermediarios.
@@ -524,7 +523,8 @@
         const j = Math.max(0, Math.min(r.stops.length - 2, Math.floor(u)));
         const f = Math.max(0, Math.min(1, u - j));
         const a = PARADA.get(r.stops[j]), b = PARADA.get(r.stops[j + 1]);
-        if (!a || !b) return null;
+        if (!a) return null;
+        if (!b) return [a[1], a[2]];
         const via = porLaVia(linea, modo, a, b, f);
         if (via) return via;
         const recto = [a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
@@ -541,9 +541,14 @@
         // la pintada, 'redlista' recoloca todo sobre ella. Si la geometría
         // pintada SÍ existe pero el punto queda lejos, no se pinta: nunca
         // fuera de su línea.
-        const hayPintada = window.Linea && window.Linea.tiene
-            && window.Linea.tiene(modo, linea);
-        return hayPintada ? null : recto;
+        // v171 EMERGENCIA: restaurar el camino que pintaba antes de
+        // c8d15c6/PR#4. Si la proyección a la geometría pintada queda
+        // lejos, antes se caía a la parada cercana / recorrido compilado;
+        // devolver null dejaba Barcelona a cero en navegador real aunque
+        // hubiera llegadas. La posición sigue sobre el recorrido
+        // compilado parada a parada y redlista la pega al trazado al llegar.
+        const cerca = f < 0.5 ? a : b;
+        return pegaAlTrazado([cerca[1], cerca[2]], linea, modo) || recto;
     }
 
     function pegaAlTrazado(p, linea, modo) {
@@ -1012,27 +1017,62 @@
     // las sondas, posición retrocedida por el recorrido), marcados ≈.
     // Nunca mapa vacío por una fuente caída; nunca disfrazados de directo.
     async function deHorario(b, salida) {
-        if (typeof tmbSchedArrivals !== 'function' || !TABLA.tmb.par) return;
+        if (!TABLA.tmb.par) return;
         const dentro = [];
         for (const [cod, x] of TABLA.tmb.par) {
-            if (b.contains([x[1], x[2]])) dentro.push({ id: String(cod), lat: x[1], lon: x[2], peso: (x[4] || []).length });
+            if (b.contains([x[1], x[2]])) dentro.push({ id: String(cod), lat: x[1], lon: x[2], shard: x[3], peso: (x[4] || []).length });
         }
-        if (!dentro.length) return;
-        const sondas = reparte(recortaCandidatas(dentro, b), cuantasSondas(b) + 2, b);
-        const res = await Promise.all(sondas.map(s =>
-            conTimeout(tmbSchedArrivals({ code: s.id.replace(/^m/, ''), type: s.id.startsWith('m') ? 'metro' : 'bus',
-                lat: s.lat, lon: s.lon }, 30), ESPERA_CARGA).catch(() => [])));
-        res.forEach((deps, i) => (deps || []).slice(0, 4).forEach(d => {
-            const seg = d.arriveAt ? (d.arriveAt - Date.now()) / 1000 : (d.mins || 0) * 60;
-            if (!(seg >= -60 && seg <= 1800)) return;
-            const metro = /^L\d|^FM/.test(String(d.line || ''));
+        if (!dentro.length) { motivo('sin sondas horario'); return; }
+        const sondas = reparte(recortaCandidatas(dentro, b), cuantasSondas(b) + 6, b);
+        const mete = (s, line, dest, seg) => {
+            if (!(seg >= -60 && seg <= 900)) return;
+            const metro = /^L\d|^FM/.test(String(line || ''));
             if (!window.Capas || !window.Capas.on(metro ? 'metro' : 'bus')) return;
             salida.push({ clave: '', matricula: false, horario: true,
-                red: 'tmb', modo: metro ? 'metro' : 'bus', linea: d.line || '',
-                destino: d.dest || '', cod: sondas[i].id, seg,
-                at: Date.now() + seg * 1000 });
+                red: 'tmb', modo: metro ? 'metro' : 'bus', linea: line || '',
+                destino: dest || '', cod: s.id, seg, at: Date.now() + seg * 1000 });
+        };
+        // Vía app.js si contesta; horizonte corto: con 30 min casi todo
+        // caía en avance() como «aún no ha salido» y la garantía no pintaba.
+        if (typeof tmbSchedArrivals === 'function') {
+            const res = await Promise.all(sondas.map(s =>
+                conTimeout(tmbSchedArrivals({ code: s.id.replace(/^m/, ''), type: s.id.startsWith('m') ? 'metro' : 'bus',
+                    lat: s.lat, lon: s.lon }, 15), ESPERA_CARGA).catch(() => [])));
+            res.forEach((deps, i) => (deps || []).slice(0, 8).forEach(d =>
+                mete(sondas[i], d.line, d.dest, d.arriveAt ? (d.arriveAt - Date.now()) / 1000 : (d.mins || 0) * 60)));
+        }
+        if (salida.length) { motivo('horario compilado'); return; }
+        // Directo a los shards compilados del repo, sin localStorage ni
+        // ensure*: es la garantía sí-o-sí en Barcelona.
+        const shards = [...new Set(sondas.map(s => s.shard).filter(Boolean))];
+        const datos = new Map();
+        await Promise.all(shards.map(async name => {
+            try {
+                const r = await fetchConTimeout('./tmb-sched/' + name + '.json', ESPERA_CARGA);
+                if (r.ok) datos.set(name, await r.json());
+            } catch { /* diagnóstico abajo */ }
         }));
-        if (salida.length) motivo('horario compilado');
+        const now = new Date(), nowMin = now.getHours() * 60 + now.getMinutes();
+        const key = d => d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+        const hoy = new Date(now); hoy.setHours(0, 0, 0, 0);
+        const ayer = new Date(hoy.getTime() - 864e5);
+        for (const s of sondas) {
+            const data = datos.get(s.shard);
+            const groups = data && data.stops && data.stops[s.id];
+            if (!groups) continue;
+            const dias = [{ start: hoy, off: 0, active: new Set((data.dates || {})[key(hoy)] || []) },
+                          { start: ayer, off: 1440, active: new Set((data.dates || {})[key(ayer)] || []) }];
+            for (const [li, hi, svc, mins] of groups) {
+                for (const dia of dias) {
+                    if (!dia.active.has(svc)) continue;
+                    for (const m of (mins || []).filter(m => m - dia.off >= nowMin - 1 && m - dia.off <= nowMin + 15).slice(0, 2)) {
+                        const line = (data.lines || [])[li] || [];
+                        mete(s, line[0], (data.heads || [])[hi] || '', (dia.start.getTime() + m * 60000 - Date.now()) / 1000);
+                    }
+                }
+            }
+        }
+        motivo(salida.length ? 'horario compilado' : 'horario compilado vacío');
     }
 
     let seqAuto = 1;
