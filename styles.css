@@ -3041,3 +3041,85 @@ body.en-viaje #tripPanel { z-index: 1300; }
         inset 0 2px 6px rgba(120,135,160,.28),
         inset 0 -1px 0 #ffffff;
 }
+
+/* ===== v187: móvil curioso y cuidado (foto v185 de Josep) =====
+   La ficha salía de pantalla y los raíles de iconos la tapaban; destino
+   partido en cuatro líneas. Causas: autoPan apagado, globo desplazado
+   22px a la derecha y cabecera en una fila (pastilla+destino+estado).
+   Ahora: autoPan con hueco para raíles (vehicles/estimados), globo sin
+   desplazar, ancho que deja ver ambos raíles, cabecera en dos filas
+   (pastilla+destino / estado) y bloques de iconos más pequeños con la
+   misma calidad 3D luminosa. Nada fuera de pantalla, nada tapado. */
+.leaflet-popup.veh-popup { left: 0 !important; margin-bottom: 40px !important; }
+.leaflet-popup.veh-popup .leaflet-popup-content-wrapper {
+    max-width: calc(100vw - 16px);
+    max-height: calc(100dvh - 150px);
+    overflow-y: auto; overscroll-behavior: contain;
+}
+.veh-pop {
+    width: min(300px, calc(100vw - 116px));
+    min-width: 0;
+    max-width: min(300px, calc(100vw - 116px));
+    padding: 11px 12px 10px; gap: 8px; font-size: .86rem;
+    box-sizing: border-box;
+}
+.veh-pop .vp-cab { flex-wrap: wrap; gap: 6px 9px; padding-bottom: 8px; }
+.veh-pop .vp-cab-txt { flex: 1 1 120px; }
+.veh-pop .vp-destino { font-size: 1rem; }
+.veh-pop .ficha-estado { order: 3; flex: 1 1 100%; margin-top: 0; }
+.veh-pop .vp-tramo { padding: 9px 10px; gap: 6px; }
+.veh-pop .vp-tramo-fila { flex-wrap: wrap; gap: 4px 9px; }
+.veh-pop .vp-tramo-txt { flex: 1 1 110px; }
+.veh-pop .vp-hora-grande { margin-left: auto; font-size: .95rem; white-space: nowrap; }
+.veh-pop .vp-cuenta-caja { margin-left: auto; }
+.veh-pop .vp-cuenta { font-size: 1.1rem; }
+.veh-pop .vp-prox-lista li { flex-wrap: wrap; row-gap: 1px; padding: 5px 8px; }
+.veh-pop .vp-prox-lista .vp-n { flex-basis: calc(100% - 90px); }
+
+/* Bloques de iconos más pequeños, igual o más calidad: misma tesela
+   glossy 3D, brillo y resplandor; solo encoge la caja y el paso. */
+.capas-ctl { gap: 4px; padding: 4px; border-radius: 14px; }
+.capa-btn { width: 36px; height: 32px; border-radius: 10px; }
+.capa-btn .mk { width: 21px; height: 21px; }
+.capa-btn.on::after { width: 6px; height: 6px; transform: translate(12px, 11px); }
+.leaflet-top.leaflet-left { top: calc(env(safe-area-inset-top) + 68px); left: max(8px, env(safe-area-inset-left)); }
+.leaflet-top.leaflet-left .leaflet-bar a {
+    width: 32px; height: 30px; line-height: 30px; font-size: 17px;
+}
+.capas-lineas { max-width: min(272px, calc(100vw - 64px)); }
+.capas-lineas.nap-caja { width: min(256px, calc(100vw - 64px)); }
+
+/* Raíl derecho: botones algo menores y paso más junto, sin solapes con
+   cabecera ni contador; el icono casa no cambia de dibujo. */
+.map-fab, #tripRecenter { width: 42px; height: 42px; border-radius: 13px; }
+.map-fab .fab-ico, #tripRecenter .fab-ico { width: 24px; height: 24px; }
+.map-fab { top: calc(env(safe-area-inset-top) + 70px) !important; }
+.map-fab.ar { top: calc(env(safe-area-inset-top) + 118px) !important; }
+.map-fab.capas-mapa { top: calc(env(safe-area-inset-top) + 166px) !important; }
+.map-fab.lupa { top: calc(env(safe-area-inset-top) + 214px) !important; }
+.map-fab.casa { top: calc(env(safe-area-inset-top) + 262px) !important; }
+#tripRecenter { top: calc(env(safe-area-inset-top) + 310px) !important; }
+@media (max-height: 620px) {
+    .capa-btn { width: 33px; height: 29px; }
+    .capa-btn .mk { width: 19px; height: 19px; }
+    .map-fab, #tripRecenter { width: 38px; height: 38px; }
+    .map-fab { top: calc(env(safe-area-inset-top) + 62px) !important; }
+    .map-fab.ar { top: calc(env(safe-area-inset-top) + 106px) !important; }
+    .map-fab.capas-mapa { top: calc(env(safe-area-inset-top) + 150px) !important; }
+    .map-fab.lupa { top: calc(env(safe-area-inset-top) + 194px) !important; }
+    .map-fab.casa { top: calc(env(safe-area-inset-top) + 238px) !important; }
+    #tripRecenter { top: calc(env(safe-area-inset-top) + 282px) !important; }
+    .leaflet-popup.veh-popup .leaflet-popup-content-wrapper { max-height: calc(100dvh - 120px); }
+}
+/* Cabecera compacta en móvil: título, idioma y tema sin apretarse */
+@media (max-width: 699px) {
+    .topbar { gap: 8px; padding-top: calc(8px + env(safe-area-inset-top)); padding-bottom: 8px;
+        padding-left: calc(10px + env(safe-area-inset-left));
+        padding-right: calc(10px + env(safe-area-inset-right)); }
+    .topmark { width: 30px; height: 30px; border-radius: 9px; }
+    .topmark img { width: 26px; height: 26px; }
+    .topbar h1 { font-size: 1rem; }
+    .tema-btn { width: 32px; height: 32px; margin-left: 5px; }
+    .lang-btn { padding: 4px 7px; }
+    .flag { width: 20px; height: 14px; }
+}
