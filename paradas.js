@@ -118,40 +118,52 @@
     // --- las bocas de Renfe/Rodalies -------------------------------------
     // Ni Renfe ni Adif publican los accesos como TMB los del metro, y el
     // NAP/GTFS de Rodalies no trae pathways ni entradas. La mejor fuente
-    // real disponible es OSM (entrance=* / railway=train_station_entrance,
-    // la misma que usa build_andenes.py para el metro): incompleta —no
-    // todas las estaciones tienen sus bocas mapeadas—, pero cada boca que
-    // se pinta existe de verdad; no se inventa ninguna. Se piden solo a
-    // zoom de calle y solo del trozo visible, y se asocian a la estación
-    // Renfe más cercana (<350 m). Donde OSM no tiene bocas, la estación
-    // sigue de una pieza, como hasta ahora.
+    // real disponible es OSM, incompleta pero sin inventar bocas.
+    // v168, comprobado en Passeig de Gràcia: NO hay ni una
+    // train_station_entrance; las bocas reales del intercambiador están
+    // mapeadas como railway=subway_entrance (Aragó/Pau Claris, Aragó/
+    // Rambla Catalunya, Consell de Cent…) y el código las excluía por
+    // «ser del metro»: por eso solo se veía 1 marcador Renfe. Son accesos
+    // compartidos metro+Rodalies y se pintan también como boca Renfe
+    // (separaSolapadas aparta los iconos que coinciden). En cambio las
+    // entrance=* genéricas son puertas de edificios (483 en la zona):
+    // asociarlas a Renfe sería inventar bocas, así que fuera.
     const BOCAS_RENFE = {};      // código estación → [{lat,lon,nom,asc}]
     const bocasRenfePedidas = new Set();
     function cargaBocasRenfe(b) {
         const llave = [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()]
-            .map(x => x.toFixed(2)).join(',');
+            .map(x => x.toFixed(3)).join(',');
         if (bocasRenfePedidas.has(llave)) return Promise.resolve(0);
         bocasRenfePedidas.add(llave);
-        const q = '[out:json][timeout:25];node["entrance"]('
-            + b.getSouth() + ',' + b.getWest() + ',' + b.getNorth() + ',' + b.getEast()
+        const caja = b.getSouth() + ',' + b.getWest() + ',' + b.getNorth() + ',' + b.getEast();
+        const q = '[out:json][timeout:25];('
+            + 'node["railway"~"subway_entrance|train_station_entrance"](' + caja + ');'
+            + 'node["entrance"]["public_transport"](' + caja + ');'
             + ');out tags;';
+        // Orden por fiabilidad comprobada: kumi devolvía HTML de error con
+        // 200 y overpass-api.de 502 por capacidad; el francés contestó.
         const endpoints = [
-            'https://overpass.kumi.systems/api/interpreter',
+            'https://overpass.openstreetmap.fr/api/interpreter',
             'https://overpass-api.de/api/interpreter',
-            'https://overpass.openstreetmap.fr/api/interpreter'
+            'https://overpass.kumi.systems/api/interpreter'
         ];
         let nuevas = 0;
-        const intenta = i => i >= endpoints.length ? Promise.resolve(nuevas)
+        const intenta = i => i >= endpoints.length
+            ? (bocasRenfePedidas.delete(llave), Promise.resolve(nuevas))
             : fetch(endpoints[i] + '?data=' + encodeURIComponent(q),
                     (typeof AbortSignal !== 'undefined' && AbortSignal.timeout)
                         ? { signal: AbortSignal.timeout(8000) } : {})
                 .then(r => r.ok ? r.json() : Promise.reject(new Error(r.status)))
                 .then(d => {
+                    if (!d || !Array.isArray(d.elements)) throw new Error('overpass');
                     const estaciones = typeof RENFE_STATIONS !== 'undefined' ? RENFE_STATIONS : [];
-                    (d.elements || []).forEach(n => {
+                    d.elements.forEach(n => {
                         const t = n.tags || {};
-                        if (t.railway === 'subway_entrance') return;  // esas son del metro
-                        let mejor = null, mejorD = 350;
+                        if (n.lat == null || n.lon == null) return;
+                        // Compartida de intercambiador: cerca de la estación
+                        // Renfe (≤220 m). De tren propiamente: ≤500 m.
+                        let mejor = null;
+                        let mejorD = t.railway === 'train_station_entrance' ? 500 : 220;
                         for (const [code, , lat, lon] of estaciones) {
                             const dd = Math.hypot(n.lat - lat, (n.lon - lon) * 0.75) * 111320;
                             if (dd < mejorD) { mejorD = dd; mejor = code; }

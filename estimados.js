@@ -59,7 +59,8 @@
     // sin depender de que api.tmb.cat conteste desde el móvil); si el relé
     // falla, directo como antes. Cada fallo total se cuenta para el
     // indicador: honesto, sin inventar vehículos ni porcentajes.
-    const estadoVivo = { fallos: 0, inicio: 0, el: null, oculta: null, reloj: null, fase: '' };
+    const estadoVivo = { fallos: 0, inicio: 0, el: null, oculta: null, reloj: null, fase: '',
+        finEn: 0, vigilante: null };
     async function pideTmb(ruta) {
         const rele = typeof RELAY !== 'undefined' ? RELAY : null;
         if (rele) {
@@ -94,20 +95,22 @@
             const seg = Math.max(0, Math.round((Date.now() - estadoVivo.inicio) / 1000));
             const txt = estadoVivo.el && estadoVivo.el.querySelector('.ev-txt');
             if (txt) txt.textContent = T('Buscando vehículos en directo…') + ' ' + T(estadoVivo.fase)
-                + (seg >= 1 ? ' · ' + seg + ' s' : '');
+                + ' · ' + seg + ' s';
         };
         pinta();
-        // Segundos en vivo: el usuario ve que avanza y cuánto lleva, no un
-        // texto congelado que parece colgado aunque esté trabajando.
-        if (!estadoVivo.reloj) estadoVivo.reloj = setInterval(pinta, 1000);
+        // Segundos en vivo desde el 0: el usuario ve que avanza y cuánto
+        // lleva, no un texto congelado que parece colgado aunque trabaje.
+        if (!estadoVivo.reloj) estadoVivo.reloj = setInterval(pinta, 500);
         estadoVivo.el.className = 'on';
     }
+    // n = vehículos VISIBLES pintados (estimados + GPS), nunca paradas:
+    // el contador que se enseña es el que se puede contar en el mapa.
     function finEstado(n) {
         clearInterval(estadoVivo.reloj); estadoVivo.reloj = null;
+        estadoVivo.finEn = Date.now();
         if (!estadoVivo.el) return;
         const txt = estadoVivo.el.querySelector('.ev-txt');
-        const gps = (window.Vehiculos && window.Vehiculos.cuantos) || 0;
-        const total = n + gps;
+        const total = n;
         if (txt) txt.textContent = total > 0
             ? T('{n} vehículos en directo', { n: total })
             : (estadoVivo.fallos > 0 ? T('Una fuente en directo no responde')
@@ -965,7 +968,13 @@
 
     let seqAuto = 1;
     let generacionRefresco = 0;
-    function resuelveIdentidades(crudos) {
+    function vehiculosVisibles() {
+        let n = marcadoresVisibles().length;
+        if (window.Vehiculos && window.Vehiculos.marcadoresVisibles)
+            n += window.Vehiculos.marcadoresVisibles().length;
+        return n;
+    }
+    async function resuelveIdentidades(crudos) {
         const candidatos = [];
         for (const v of crudos) {
             const tabla = TABLA[v.red];
@@ -985,7 +994,12 @@
         // L80), cinco paradas seguidas ven el MISMO autobús con ligeras
         // diferencias entre el horario GTFS y el tráfico real del día.
         const unicos = [];
+        let vistosDedup = 0;
         for (const c of candidatos) {
+            // Ceder el hilo: puntoDe proyecta contra la geometría y en
+            // navegador real este bucle síncrono ahogaba el reloj del
+            // indicador y el plazo duro (parecía colgado sin segundos).
+            if (++vistosDedup % 20 === 0) await new Promise(res => setTimeout(res, 0));
             if (c.v.matricula && c.v.clave) {
                 if (unicos.some(x => x.v.clave === c.v.clave)) continue;
                 unicos.push(c);
@@ -1046,19 +1060,44 @@
         return unicos;
     }
 
-    async function refresca() {
+    async function refresca(motivo) {
         const m = elMapa();
         if (!m) return;
-        // Refresco encolado, no perdido: mover el mapa durante una petición
-        // repetía la zona antigua hasta el siguiente intervalo. Y `pidiendo`
-        // se pone antes de cargar horarios: antes, varios refrescos a la vez
-        // duplicaban sondeos e identidades mientras cargaba la tabla.
-        if (pidiendo) { pendiente = true; return; }
+        // BUCLE v168: 'redlista' (geometría bus que falla → 'bus-error' →
+        // refresca → cargaBus reintenta → falla → 'redlista'…) y cualquier
+        // redlista/move durante el ciclo ponían `pendiente` y al acabar se
+        // relanzaba otro ciclo al instante: el indicador nunca llegaba a
+        // enseñar el contador ni los segundos, siempre «Arribades…».
+        // Ahora solo el usuario (mover el mapa, cambiar capas) encola otro
+        // ciclo; redlista/reloj durante un ciclo se ignoran, y tras cerrar
+        // el contador se deja ver unos segundos antes de buscar otra vez.
+        const delUsuario = motivo === 'mapa' || motivo === 'capas';
+        if (pidiendo) { if (delUsuario) pendiente = true; return; }
+        if (!delUsuario && Date.now() - estadoVivo.finEn < 3000) return;
+        // redlista puede llegar en ráfaga (cada fuente de la red avisa):
+        // un solo refresco por geometría nueva cada 15 s, no una cadena.
+        if (motivo === 'red') {
+            if (Date.now() - estadoVivo.finEn < 10000) return;
+            if (Date.now() - (estadoVivo.ultimaRed || 0) < 15000) return;
+            estadoVivo.ultimaRed = Date.now();
+        }
         if (m.getZoom() < ZOOM_MIN) { pendiente = false; limpia(); return; }
         pidiendo = true;
         estadoVivo.fallos = 0; estadoVivo.inicio = Date.now();
         muestraEstado('Geometría de líneas');
         const gen = ++generacionRefresco;
+        // Vigilante independiente del trabajo: pase lo que pase con las
+        // promesas de dentro, a los PLAZO_TOTAL el indicador cierra con
+        // el contador real de vehículos visibles o error honesto.
+        clearTimeout(estadoVivo.vigilante);
+        estadoVivo.vigilante = setTimeout(() => {
+            if (gen !== generacionRefresco || !pidiendo) return;
+            generacionRefresco++;
+            estadoVivo.fallos++;
+            pidiendo = false;
+            finEstado(vehiculosVisibles());
+            if (pendiente) { pendiente = false; if (!document.hidden) refresca('mapa'); }
+        }, PLAZO_TOTAL);
         const trabajo = (async () => { try {
             if (!(await cargaHorario())) { if (gen === generacionRefresco) { estadoVivo.fallos++; finEstado(0); } return; }
             if (gen !== generacionRefresco) return; // plazo vencido: no pintar tarde
@@ -1068,7 +1107,8 @@
             await Promise.all([deMetro(b, crudos), deBus(b, crudos), deAmb(b, crudos)]);
             if (gen !== generacionRefresco) return;
 
-            const unicos = resuelveIdentidades(crudos);
+            const unicos = await resuelveIdentidades(crudos);
+            if (gen !== generacionRefresco) return;
             const vistos = new Set();
 
             muestraEstado('Pintando vehículos');
@@ -1118,25 +1158,30 @@
                 coloca(v, r);
             }
             barre(vistos, unicos);
-            finEstado(vistos.size);
             destaca();
             aplicaCapas();
             if (typeof window.reparteVehiculos === 'function') window.reparteVehiculos();
+            // Contador real: vehículos visibles tras aplicar capas, no
+            // candidatos ni paradas. Si hay pastillas, el número cuadra.
+            if (gen === generacionRefresco) finEstado(vehiculosVisibles());
         } catch (e) {
             // Un error pintando no puede dejar el indicador colgado para
             // siempre (antes no había catch: finEstado nunca se llamaba).
-            if (gen === generacionRefresco) { estadoVivo.fallos++; finEstado(0); }
+            if (gen === generacionRefresco) { estadoVivo.fallos++; finEstado(vehiculosVisibles()); }
         } })();
         try {
             await conTimeout(trabajo, PLAZO_TOTAL);
         } catch {
             // Plazo duro: se invalida el trabajo tardío y se dice la verdad.
-            generacionRefresco++;
-            estadoVivo.fallos++;
-            finEstado(0);
+            if (gen === generacionRefresco) {
+                generacionRefresco++;
+                estadoVivo.fallos++;
+                finEstado(vehiculosVisibles());
+            }
         } finally {
+            if (gen === generacionRefresco) clearTimeout(estadoVivo.vigilante);
             pidiendo = false;
-            if (pendiente) { pendiente = false; if (!document.hidden) refresca(); }
+            if (pendiente) { pendiente = false; if (!document.hidden) refresca('mapa'); }
         }
     }
 
@@ -1189,23 +1234,29 @@
         const m = elMapa();
         if (!m) return;
         encendido = true;
-        refresca();
-        reloj = setInterval(refresca, REFRESCO);
+        refresca('mapa');
+        reloj = setInterval(() => refresca('reloj'), REFRESCO);
         let espera = null;
         m.on('moveend zoomend', () => {
             if (typeof window.reparteVehiculos === 'function') window.reparteVehiculos();
             if (window.Encuadre && window.Encuadre.siguiendo) return;
-            clearTimeout(espera); espera = setTimeout(refresca, 250); // la zona visible manda
+            clearTimeout(espera); espera = setTimeout(() => refresca('mapa'), 250); // la zona visible manda
         });
-        window.addEventListener('capaschange', () => { aplicaCapas(); arrancaDesliza(); refresca(); });
+        window.addEventListener('capaschange', () => { aplicaCapas(); arrancaDesliza(); refresca('capas'); });
         // Geometría nueva de la red: fuera cachés de trazado y a recolocar.
-        window.addEventListener('redlista', () => { generacionRed++; refresca(); });
+        // 'bus-error' NO: reintentar desde aquí era el bucle que dejaba el
+        // indicador en «Arribades…» para siempre (v168).
+        window.addEventListener('redlista', e => {
+            generacionRed++;
+            if (e && e.detail === 'bus-error') return;
+            refresca('red');
+        });
         document.addEventListener('visibilitychange', () => {
             if (document.hidden) {
                 clearInterval(reloj); reloj = null;
                 if (cuadro) { cancelAnimationFrame(cuadro); cuadro = null; }
             } else {
-                if (!reloj) { refresca(); reloj = setInterval(refresca, REFRESCO); }
+                if (!reloj) { refresca('mapa'); reloj = setInterval(() => refresca('reloj'), REFRESCO); }
                 arrancaDesliza();
             }
         });

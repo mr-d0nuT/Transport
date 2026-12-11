@@ -3,10 +3,10 @@
 // Los datos en tiempo real (iBus, iMetro, iTransit, TRAM, FGC, AMB, relé)
 // NUNCA se cachean: sin red deben fallar al instante para que la app active
 // el respaldo de horarios GTFS compilados.
-const CACHE = 'transport-bcn-v167';
-const VER = 'v167';
+const CACHE = 'transport-bcn-v168';
+const VER = 'v168';
 const DATA_CACHE = 'transport-bcn-data-v2';
-// Carcasa versionada: el HTML pide cada JS/CSS con ?v=167 y el SW guarda
+// Carcasa versionada: el HTML pide cada JS/CSS con ?v=168 y el SW guarda
 // exactamente esas URL. Un HTML viejo pide ?v=163 (o sin query): no está en
 // esta caché y va a red, así que jamás se mezcla HTML nuevo con JS viejo
 // (v163 en producción: indicador de v162 sin segundos colgado 40 s).
@@ -168,7 +168,7 @@ self.addEventListener('fetch', e => {
         return;
     }
 
-    // 6. Carcasa local: los JS/CSS versionados (?v=167) son inmutables por
+    // 6. Carcasa local: los JS/CSS versionados (?v=168) son inmutables por
     // versión, cache-first exacto; lo demás (iconos) revalida detrás. Una
     // petición sin query o de otra versión no casa con la caché y va a red.
     if (url.origin === self.location.origin) {
