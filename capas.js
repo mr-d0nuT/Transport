@@ -60,7 +60,7 @@
     // persistido no puede dejar la app sin vehículos al reabrirla (un
     // estado guardado corrupto o de una sesión de pruebas apagaba bus,
     // metro y trenes para siempre y parecía que no había transporte).
-    const VIVOS = { renfe: 1, fgc: 1, metro: 1, bus: 1, amb: 1 };
+    const VIVOS = { renfe: 1, fgc: 1, metro: 1, bus: 1, amb: 1, tram: 1 }; // v175: tram y sus líneas, al abrir
     // Quién funciona como interruptor de un toque (sin desplegable) y quién
     // abre su lista de líneas.
     const INTERRUPTOR = { tram: 1, altres: 1 };
