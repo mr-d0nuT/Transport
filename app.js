@@ -124,6 +124,18 @@
             'Paradas': 'Stops', 'Todo': 'Both'
         });
 
+        // v194 (barra izquierda plegable, plegada por defecto)
+        Object.assign(I18N.ca, {
+            'Menú': 'Menú',
+            'Desplegar el menú izquierdo': 'Desplega el menú esquerre',
+            'Plegar el menú izquierdo': 'Plega el menú esquerre'
+        });
+        Object.assign(I18N.en, {
+            'Menú': 'Menu',
+            'Desplegar el menú izquierdo': 'Expand the left menu',
+            'Plegar el menú izquierdo': 'Collapse the left menu'
+        });
+
         function renderLangUI() {
             const btn = document.getElementById('langBtn');
             if (!btn) return;
