@@ -1,0 +1,95 @@
+#!/usr/bin/env node
+'use strict';
+/* REGRESIÓN v166: sin geometría pintada registrada (network.js aún no
+   llegó, como en navegador real) los vehículos deben pintar igual sobre
+   el recorrido compilado, como antes de c8d15c6, y el indicador cerrar
+   con contador. Antes: 0 vehículos e indicador colgado. */
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const ROOT = path.resolve(__dirname, '..');
+
+global.window = global;
+global.addEventListener = () => {};
+global.dispatchEvent = () => {};
+global.CustomEvent = class {};
+const txtEl = { textContent: '' };
+const estadoEl = { id: '', className: '', innerHTML: '', setAttribute() {},
+    querySelector: () => txtEl };
+global.document = { hidden: false, addEventListener() {},
+    body: { appendChild() {} }, createElement: () => estadoEl };
+global.localStorage = { getItem: () => null, setItem() {} };
+
+const markers = [];
+global.L = {
+    marker(pos, opt) {
+        const m = { pos, opt, el: { style: {}, classList: { toggle() {} },
+                querySelector: () => null },
+            bindPopup() { return this; }, on() { return this; },
+            addTo() { markers.push(this); return this; },
+            getLatLng() { return { lat: this.pos[0], lng: this.pos[1] }; },
+            setLatLng(p) { this.pos = p; }, setIcon() {}, setPopupContent() {},
+            getElement() { return this.el; }, isPopupOpen: () => false };
+        return m;
+    },
+    divIcon: o => o,
+    layerGroup: () => ({ addTo() { return this; },
+        removeLayer(m) { const i = markers.indexOf(m); if (i >= 0) markers.splice(i, 1); } })
+};
+const bounds = { contains: ([la, lo]) => la > 41.3 && la < 41.5 && lo > 2.05 && lo < 2.3,
+    pad() { return this; }, getNorth: () => 41.5, getSouth: () => 41.3,
+    getEast: () => 2.3, getWest: () => 2.05, getCenter: () => ({ lat: 41.39, lng: 2.17 }) };
+global.map = { getZoom: () => 14, getBounds: () => bounds, on() {},
+    latLngToContainerPoint: p => ({ x: p.lng * 1e4, y: p.lat * 1e4 }),
+    containerPointToLatLng: p => ({ lat: p.y / 1e4, lng: p.x / 1e4 }) };
+window.map = global.map;
+global.Capas = { on: id => id === 'bus', lineaOn: () => true };
+global.RELAY = 'https://rele.test';
+global.TMB_AUTH = 'x=1';
+global.busColor = () => '#DA291C';
+global.t = (s, v) => v ? s.replace(/\{(\w+)\}/g, (m, k) => v[k] != null ? v[k] : m) : s;
+
+// Línea 67 sintética: 6 paradas en recta, geometría con curva real
+const stops = [];
+for (let i = 0; i < 6; i++) stops.push([String(100 + i), 'Parada ' + i,
+    41.38 + i * 0.01, 2.15 + i * 0.01, '', ['67']]);
+const lines = { r: [['67', 'Cornellà', stops.map(s => s[0]), [2, 2, 2, 2, 2]]] };
+global.ensureTmbLines = async () => lines;
+global.ensureTmbStops = async () => stops;
+global.ensureAmbLines = async () => null;
+global.ensureAmbStops = async () => [];
+global.getMetroStations = async () => [];
+global.ambLiveStop = async () => [];
+
+let urls = [];
+global.fetch = async url => {
+    urls.push(String(url));
+    const llegada = Date.now() + 4 * 60000; // a 4 min de la sonda: entre paradas 1 y 2... (2 min/tramo)
+    return { ok: true, json: async () => ({ parades: [{ linies_trajectes: [{
+        nom_linia: '67', desti_trajecte: 'Cornellà', id_sentit: 1,
+        propers_busos: [{ temps_arribada: llegada, id_bus: 2661 }]
+    }] }] }) };
+};
+
+eval(fs.readFileSync(path.join(ROOT, 'linea.js'), 'utf8'));
+// Geometría pintada con curva: los marcadores deben caer sobre ella
+const curva = stops.map(s => [s[2], s[3]]);
+curva.splice(2, 0, [41.405, 2.165]);
+// SIN registrar geometría pintada: es el estado real al arrancar en navegador
+global.Red = { cargaBus: () => new Promise(() => {}), cargaMetro: async () => 0, desvioPx: () => 0 };
+
+eval(fs.readFileSync(path.join(ROOT, 'estimados.js'), 'utf8'));
+
+setTimeout(() => {
+    assert(markers.length >= 1, 'sin marcadores: la cadena capa+llegadas+geometría no pinta');
+    assert(urls.length && urls.every(u => u.startsWith('https://rele.test/tmb/v1/itransit/')),
+        'las llegadas deben ir por el relé primero: ' + urls[0]);
+    const [la, lo] = markers[0].pos;
+    assert(la >= 41.38 && la <= 41.44 && lo >= 2.15 && lo <= 2.21,
+        'marcador sobre el recorrido compilado: ' + la + ',' + lo);
+    assert(/vehículos en directo/.test(txtEl.textContent),
+        'indicador con contador real, no: ' + txtEl.textContent);
+    console.log('✓ regresión v166 sin geometría registrada: ' + markers.length + ' marcador(es) sobre la línea, llegadas por relé, indicador «'
+        + txtEl.textContent + '»');
+    process.exit(0);
+}, 6000);
