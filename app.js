@@ -98,6 +98,16 @@
             'Espera el {l} · pulsa OK al subir': 'Wait for the {l} · tap OK when boarding'
         });
 
+        // v184 (ficha de vehículo: salida con hora y cuenta atrás viva)
+        Object.assign(I18N.ca, {
+            'Salió de': 'Va sortir de',
+            'llega a las {t}': 'arriba a les {t}'
+        });
+        Object.assign(I18N.en, {
+            'Salió de': 'Left',
+            'llega a las {t}': 'arrives at {t}'
+        });
+
         function renderLangUI() {
             const btn = document.getElementById('langBtn');
             if (!btn) return;
@@ -4004,6 +4014,7 @@
             journeyItins = [directo];
             journeyManana = false;
             marcaDestino(n.lat, n.lon, n.name);
+            cierraPanelDerecho();            // fuera la ficha: la guía manda, sin taparla
             startTrip(0);                    // guiado ya, en espera de tu OK al subir
         }
 
@@ -7676,11 +7687,17 @@ window.PENA_CLIMA = function(it) {
         // Cerrar lo que estuviera abierto: sin parada elegida, del panel solo
         // queda el buscador y el mapa se ve entero.
         function cierraFicha() {
-            if (!currentStop && document.getElementById('stopCard').style.display === 'none') return;
+            const seccion = document.getElementById('stopSection');
+            if (!currentStop && document.getElementById('stopCard').style.display === 'none'
+                && !(seccion && seccion.classList.contains('on'))) return;
             stopCountdown();
             currentStop = null;
             window._departures = [];
             muestraParada(false);
+            // Las llegadas/recorrido de esa parada no quedan flotando en el
+            // panel derecho tapando la guía o el mapa (foto v180 de Josep).
+            const resultados = document.getElementById('results');
+            if (resultados) resultados.innerHTML = '';
             setLoading(null);
             if (typeof routeLayer !== 'undefined' && routeLayer) routeLayer.clearLayers();
             if (window.Red && window.Red.destaca) window.Red.destaca([]);
@@ -7818,6 +7835,18 @@ window.PENA_CLIMA = function(it) {
             return best;
         }
 
+        // Al arrancar el guiado, el panel de la derecha se cierra entero:
+        // ficha de parada, recorrido de línea, buscador y rutas. La guía
+        // (con su OK al subir y su Finalizar) queda completa a la vista y
+        // el mapa libre; nada de menús tapándola como en la foto v180.
+        function cierraPanelDerecho() {
+            cierraFicha();
+            closeLineSheet();
+            if (typeof cierraBuscador === 'function') cierraBuscador();
+            document.getElementById('journeySection').style.display = 'none';
+            if (window.Sheet) window.Sheet.repasa();
+        }
+
         async function startTrip(i) {
             const it = journeyItins[i];
             if (!it || !journeyDest) return;
@@ -7887,7 +7916,8 @@ window.PENA_CLIMA = function(it) {
             preparaParadasTrayecto(it, rt);
             ensureCorresp().then(() => pintaInterior()).catch(() => {});
             pantallaDespierta(true);
-            document.getElementById('journeySection').style.display = 'none';
+            cierraPanelDerecho();
+            document.body.classList.add('en-viaje');
             document.getElementById('tripPanel').style.display = 'block';
             midoCabecera();
             window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -8509,6 +8539,7 @@ window.PENA_CLIMA = function(it) {
                 map.off('dragstart', tripOnDrag);
             }
             activeTrip = null;
+            document.body.classList.remove('en-viaje');
             interiorOculta = false;
             pintaInterior();
             pantallaDespierta(false);

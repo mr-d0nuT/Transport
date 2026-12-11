@@ -37,6 +37,21 @@
         const d = new Date(ms);
         return isNaN(d) ? '' : d.toTimeString().slice(0, 5);
     };
+    // Con segundos: la hora a la que salió de la parada se lee entera.
+    const horaSegTexto = ms => {
+        const d = new Date(ms);
+        return isNaN(d) ? '' : d.toTimeString().slice(0, 8);
+    };
+
+    // «4 min 32 s» / «38 s» / «1 h 05 min»: cuánto queda, en palabras.
+    function cuentaLargaTexto(hasta, ahora) {
+        const s = Math.round((hasta - (ahora || Date.now())) / 1000);
+        if (s <= 0) return T('Llegando');
+        if (s < 60) return s + ' s';
+        const m = Math.floor(s / 60), r = s % 60;
+        if (m < 60) return m + ' min ' + String(r).padStart(2, '0') + ' s';
+        return Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') + ' min';
+    }
 
     // Pastilla de estado: qué es este dato y de cuándo. tipo: 'gps' |
     // 'estimado' | 'horario' | 'vivo'. Si el dato pasó su umbral, manda
@@ -64,6 +79,89 @@
             + `${esc(cuentaTexto(hasta))}</span>`;
     }
 
+    // Cuenta atrás larga viva: minutos y segundos, rehaciéndose cada segundo.
+    function cuentaLargaHTML(hasta, clase) {
+        if (!Number.isFinite(hasta)) return '';
+        return `<span class="${clase || 'vp-cuenta'}" data-ficha-cuenta-larga="${hasta}"`
+            + ` aria-label="${esc(T('llega a las {t}', { t: horaTexto(hasta) }))}">`
+            + `${esc(cuentaLargaTexto(hasta))}</span>`;
+    }
+
+    /* Ficha de vehículo rediseñada (v184, foto R16 de Josep): cabecera con
+       la línea y el destino en grande, y el tramo en curso como una línea
+       de tiempo —de qué parada salió y a qué hora (con segundos), barra de
+       progreso del tramo y siguiente parada con cuenta atrás viva en
+       minutos y segundos y hora de llegada—. Debajo, próximas paradas y
+       chips (retraso, vía, ocupación…). La salida estimada se marca
+       «aprox.»; la observada al arrancar, no. */
+    function vehiculoHTML(d) {
+        const limpia = n => String(n || '').replace(/^(Barcelona|BCN)\s*[-–]\s*/i, '').trim();
+        let h = `<div class="vp-cab"><span class="vp-l">${esc(d.linea || '')}</span>`
+            + '<div class="vp-cab-txt">'
+            + (d.destino ? `<div class="vp-rotulo">${esc(T('Destino'))}</div>`
+                + `<div class="vp-destino vp-n">${esc(limpia(d.destino))}</div>` : '')
+            + (d.origen ? `<div class="vp-origen">${esc(T('Origen'))}: ${esc(limpia(d.origen))}</div>` : '')
+            + '</div>'
+            + (d.estadoTipo ? estadoPill(d.estadoTipo, d.estadoDesde, d.estadoUmbral) : '')
+            + '</div>';
+
+        const filas = [];
+        if (d.paradoEn) {
+            filas.push('<div class="vp-tramo-fila vp-estado">'
+                + '<i class="vp-punto vp-punto-aqui" aria-hidden="true">🛑</i>'
+                + `<div class="vp-tramo-txt"><div class="vp-rotulo">${esc(T('Parado en'))}</div>`
+                + `<div class="vp-parada vp-n">${esc(limpia(d.paradoEn))}</div></div>`
+                + (Number.isFinite(d.paradoDesde)
+                    ? `<div class="vp-hora-grande">${esc(horaSegTexto(d.paradoDesde))}</div>` : '')
+                + '</div>');
+        } else if (d.salioDe) {
+            filas.push('<div class="vp-tramo-fila vp-estado">'
+                + '<i class="vp-punto vp-punto-salida" aria-hidden="true"></i>'
+                + `<div class="vp-tramo-txt"><div class="vp-rotulo">${esc(T('Salió de'))}</div>`
+                + `<div class="vp-parada vp-n">${esc(limpia(d.salioDe))}</div></div>`
+                + (Number.isFinite(d.salioEn)
+                    ? `<div class="vp-hora-grande">${d.salioAprox ? 'aprox. ' : ''}${esc(horaSegTexto(d.salioEn))}</div>` : '')
+                + '</div>');
+        }
+        if (Number.isFinite(d.salioEn) && Number.isFinite(d.llegaEn) && d.llegaEn > d.salioEn && !d.paradoEn) {
+            const frac = Math.max(0, Math.min(1, (Date.now() - d.salioEn) / (d.llegaEn - d.salioEn)));
+            filas.push('<div class="vp-progreso" aria-hidden="true">'
+                + `<i data-ficha-progreso="${d.salioEn},${d.llegaEn}" style="width:${(frac * 100).toFixed(1)}%"></i></div>`);
+        }
+        if (d.siguiente) {
+            filas.push('<div class="vp-tramo-fila vp-siguiente">'
+                + '<i class="vp-punto vp-punto-siguiente" aria-hidden="true"></i>'
+                + `<div class="vp-tramo-txt"><div class="vp-rotulo">${esc(T('Siguiente parada'))}</div>`
+                + `<div class="vp-parada vp-n">${esc(limpia(d.siguiente))}</div></div>`
+                + (Number.isFinite(d.llegaEn)
+                    ? '<div class="vp-cuenta-caja">' + cuentaLargaHTML(d.llegaEn)
+                        + `<div class="vp-llega-hora">${esc(T('llega a las {t}', { t: horaTexto(d.llegaEn) }))}</div></div>`
+                    : '')
+                + '</div>');
+        }
+        if (filas.length) h += `<div class="vp-tramo">${filas.join('')}</div>`;
+
+        const prox = (d.proximas || []).filter(p => p && p.nombre);
+        if (prox.length) {
+            h += `<div class="vp-tit">${esc(T('Próximas paradas'))}</div>`;
+            h += '<ol class="vp-prox-lista">' + prox.map((p, i) =>
+                `<li><span class="vp-prox-num">${i + 1}</span>`
+                + `<span class="vp-n">${esc(limpia(p.nombre))}</span>`
+                + (Number.isFinite(p.en)
+                    ? cuentaLargaHTML(p.en, 'vp-prox-cuenta')
+                        + `<b class="vp-t">${esc(horaTexto(p.en))}</b>`
+                    : (p.texto ? `<b class="vp-t">${esc(p.texto)}</b>` : ''))
+                + '</li>').join('') + '</ol>';
+        }
+        const chips = (d.chips || []).filter(Boolean);
+        if (chips.length) {
+            h += '<div class="vp-chips">' + chips.map(c =>
+                `<span class="vp-chip${c.clase ? ' ' + c.clase : ''}">${c.html || esc(c.texto || '')}</span>`
+            ).join('') + '</div>';
+        }
+        return `<div class="veh-pop" style="--c:${d.color || '#333'};--ct:${d.tinta || '#fff'};--cg:${d.sobre || d.color || '#333'}">${h}</div>`;
+    }
+
     // Tira de recorrido: de dónde viene → siguiente parada → destino.
     function recorridoHTML(puntos) {
         const ps = (puntos || []).filter(p => p && p.nombre);
@@ -83,6 +181,15 @@
             if (el.textContent !== txt) el.textContent = txt;
             el.classList.toggle('llegando', txt === T('Llegando'));
         });
+        document.querySelectorAll('[data-ficha-cuenta-larga]').forEach(el => {
+            const txt = cuentaLargaTexto(Number(el.dataset.fichaCuentaLarga), ahora);
+            if (el.textContent !== txt) el.textContent = txt;
+            el.classList.toggle('llegando', txt === T('Llegando'));
+        });
+        document.querySelectorAll('[data-ficha-progreso]').forEach(el => {
+            const [a, b] = String(el.dataset.fichaProgreso).split(',').map(Number);
+            if (b > a) el.style.width = (Math.max(0, Math.min(1, (ahora - a) / (b - a))) * 100).toFixed(1) + '%';
+        });
         document.querySelectorAll('[data-ficha-edad]').forEach(el => {
             const txt = edadTexto(Number(el.dataset.fichaEdad), ahora);
             if (el.textContent !== txt) el.textContent = txt;
@@ -93,7 +200,8 @@
         setInterval(tick, 1000);
     }
 
-    const api = { edadTexto, cuentaTexto, horaTexto, estadoPill, cuentaHTML, recorridoHTML, tick, esc };
+    const api = { edadTexto, cuentaTexto, cuentaLargaTexto, horaTexto, horaSegTexto,
+        estadoPill, cuentaHTML, cuentaLargaHTML, vehiculoHTML, recorridoHTML, tick, esc };
     if (typeof window !== 'undefined') window.Fichas = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

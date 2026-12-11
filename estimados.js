@@ -546,38 +546,38 @@
         return l > 0.62 ? '#12161c' : '#fff';
     }
 
+    // La ficha (v184): mismo diseño que trenes GPS (fichas.js). La salida
+    // de la parada anterior y la llegada a la siguiente salen del modelo
+    // de tiempos entre paradas: cuenta atrás viva en minutos y segundos.
     function ficha(v) {
-        const reloj = min => min < 1 ? Math.max(0, Math.round(min * 60)) + ' s' : Math.round(min) + ' min';
-        const limpia = n => String(n || '').replace(/^(Barcelona|BCN)\s*[-–]\s*/i, '').trim();
         const c = colorDe(v);
-        const linea = `<div class="vp-h"><span class="vp-l">${esc(v.linea)}</span>`
-            + `<span class="vp-aprox"><em>${esc(T('posición calculada'))}</em></span></div>`;
-
-        const pares = [];
-        if (v.origen) pares.push([T('Origen'), esc(limpia(v.origen)), '']);
-        if (v.destino) pares.push([T('Destino'), esc(limpia(v.destino)), '']);
-        let h = linea + `<dl class="vp-dl">${pares.map(
-            ([k, val]) => `<dt>${esc(k)}</dt><dd>${val}</dd>`).join('')}</dl>`;
-
+        const ahora = Date.now();
         const prox = (v.proximas || []).slice();
-        // v180: aturat primero, próximas paradas después (como en GPS).
-        if (v.parado && prox.length) {
-            h += `<div class="vp-estado"><span aria-hidden="true">🛑</span>`
-                + `<span>${esc(T('Parado en'))} <b class="vp-n">${esc(limpia(prox[0].nom))}</b></span></div>`;
-            prox.shift();
-        } else if (v.parado) {
-            h += `<div class="vp-estado"><span aria-hidden="true">🛑</span>`
-                + `<span>${esc(T('parado en la parada'))}</span></div>`;
-        }
-        if (prox.length) {
-            h += `<div class="vp-tit">${esc(T('Próximas paradas'))}</div>`;
-            h += '<dl class="vp-dl vp-prox">' + prox.map((p, i) =>
-                `<dt>${i + 1}</dt>`
-                + `<dd><span class="vp-n">${esc(limpia(p.nom))}</span>`
-                + `<b class="vp-t">${reloj(p.min)}</b></dd>`
-            ).join('') + '</dl>';
-        }
-        return `<div class="veh-pop" style="--c:${c};--ct:${tinta(c)};--cg:${window.VehiculoSobreBlanco ? window.VehiculoSobreBlanco(c) : c}">${h}</div>`;
+        const siguiente = v.parado && prox.length ? (prox[1] ? prox[1].nom : '') : (v.siguiente || (prox[0] && prox[0].nom) || '');
+        const llegaEn = Number.isFinite(v.llegaEn) ? v.llegaEn
+            : (Number.isFinite(v.faltanSig) ? ahora + v.faltanSig * 60000 : null);
+        const resto = prox.slice(v.parado ? 2 : 1).map(p => ({
+            nombre: p.nom,
+            en: Number.isFinite(p.en) ? p.en : ahora + p.min * 60000
+        }));
+        const datos = {
+            linea: v.linea, destino: v.destino, origen: v.origen,
+            color: c, tinta: tinta(c),
+            sobre: window.VehiculoSobreBlanco ? window.VehiculoSobreBlanco(c) : c,
+            estadoTipo: 'estimado',
+            paradoEn: v.parado ? (v.enParada || (prox[0] && prox[0].nom) || '') : '',
+            paradoDesde: null,
+            salioDe: !v.parado ? (v.anterior || '') : '',
+            salioEn: !v.parado && Number.isFinite(v.salioEn) ? v.salioEn : null,
+            salioAprox: true,
+            siguiente,
+            llegaEn: v.parado && prox[1] ? (Number.isFinite(prox[1].en) ? prox[1].en : ahora + prox[1].min * 60000) : llegaEn,
+            proximas: resto,
+            chips: [{ texto: T('posición calculada') }]
+        };
+        if (window.Fichas && window.Fichas.vehiculoHTML) return window.Fichas.vehiculoHTML(datos);
+        return `<div class="veh-pop" style="--c:${c};--ct:${tinta(c)};--cg:${datos.sobre}">`
+            + `<div class="vp-h"><span class="vp-l">${esc(v.linea)}</span></div></div>`;
     }
 
     // --- pintar y deslizar por la vía a velocidad uniforme ------------------
@@ -588,7 +588,7 @@
         const ya = vivos.get(v.clave);
         if (!ya) {
             const mk = L.marker(v.pos, { icon: icono(v), zIndexOffset: 400, riseOnHover: true })
-                .bindPopup(ficha(v), { className: 'veh-popup', closeButton: false, autoPan: false, maxWidth: 250, offset: [0, -4] });
+                .bindPopup(ficha(v), { className: 'veh-popup', closeButton: false, autoPan: false, maxWidth: 320, offset: [0, -4] });
             enganchaTapa(mk);
             mk.addTo(capa);
             vivos.set(v.clave, {
@@ -956,11 +956,19 @@
                 v.siguiente = (tabla.par.get(r.stops[j + 1]) || ['?'])[0];
                 v.faltanSig = resto * Math.max(0.4, r.times[j] || 1);
                 v.origen = (tabla.par.get(r.stops[0]) || [''])[0];
+                // Tramo en curso para la ficha: salió de la parada anterior
+                // hace (u-j) del tiempo del tramo; llega a la siguiente en
+                // faltanSig. Instantes absolutos: la cuenta atrás viva de
+                // fichas.js los descuenta segundo a segundo.
+                const ahoraMs = Date.now();
+                v.anterior = (tabla.par.get(r.stops[j]) || [''])[0];
+                v.salioEn = ahoraMs - Math.max(0, u - j) * Math.max(0.4, r.times[j] || 1) * 60000;
+                v.llegaEn = ahoraMs + v.faltanSig * 60000;
                 const proximas = [];
                 let acum = v.faltanSig;
-                for (let k = j + 1; k < r.stops.length && proximas.length < 3; k++) {
+                for (let k = j + 1; k < r.stops.length && proximas.length < 4; k++) {
                     const par = tabla.par.get(r.stops[k]);
-                    if (par) proximas.push({ nom: par[0], min: acum });
+                    if (par) proximas.push({ nom: par[0], min: acum, en: ahoraMs + acum * 60000 });
                     acum += Math.max(0.4, r.times[k] || 1);
                 }
                 v.proximas = proximas;
