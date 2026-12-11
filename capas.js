@@ -40,7 +40,11 @@
         { id: 'bus',    marca: 'tmb',   icono: '🚌', nombre: 'Bus TMB',      paradas: ['bus'] },
         { id: 'amb',    marca: 'amb',   icono: '🚌', nombre: 'Bus AMB',      paradas: [] },
         { id: 'altres', marca: 'cbus',  icono: '🚌', nombre: 'Altres busos', paradas: ['hbus', 'cbus'] },
-        { id: 'tram',   marca: 'tram',  icono: '🚋', nombre: 'Tram',         paradas: ['tram'] }
+        { id: 'tram',   marca: 'tram',  icono: '🚋', nombre: 'Tram',         paradas: ['tram'] },
+        // España entera desde el NAP, por celdas del viewport (nap.js).
+        // Arranca encendida: fuera de Catalunya es la única red que hay, y
+        // dentro manda la fuente propia (paradas.js descarta la duplicada).
+        { id: 'nap',    marca: 'cbus',  icono: '🚌', nombre: 'España · NAP', paradas: ['nap'] }
     ];
     // v2: antes 'tren' era un único botón para Renfe y FGC.
     const LLAVE = 'somhi_capas_v2';
@@ -174,6 +178,20 @@
     function abre(modo, boton) {
         cierra();
         abierto = modo;
+        if (modo === 'nap' && window.Nap && window.Nap.pintaPanel) {
+            const p = document.createElement('div');
+            p.className = 'capas-lineas';
+            L.DomEvent.disableClickPropagation(p);
+            L.DomEvent.disableScrollPropagation(p);
+            const ctl = boton.closest('.capas-ctl');
+            ctl.parentNode.appendChild(p);
+            const r = boton.getBoundingClientRect(), rc = ctl.parentNode.getBoundingClientRect();
+            p.style.top = Math.max(0, r.top - rc.top) + 'px';
+            p.style.left = (r.right - rc.left + 8) + 'px';
+            refrescaBotones();
+            window.Nap.pintaPanel(p, () => abre(modo, boton));
+            return;
+        }
         const lista = lineasDe(modo);
         const p = document.createElement('div');
         p.className = 'capas-lineas';

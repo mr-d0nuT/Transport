@@ -126,6 +126,15 @@ sandbox.map = {
 };
 sandbox.Capas = { on: () => true, lineaOn: () => true };
 vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(path.join(ROOT, 'linea.js'), 'utf8'), sandbox, { filename: 'linea.js' });
+// Geometría pintada sintética: sin vía registrada, ningún vehículo se pinta
+// fuera de su línea. S1 cubre la rejilla del fixture FGC; R1/R4, sus trenes.
+for (let i = 0; i < 50; i++) {
+    const lat = 41.30 + i * 0.001;
+    sandbox.Linea.registra('fgc', 'S1', [[lat, 2.09], [lat, 2.15]], 0);
+}
+sandbox.Linea.registra('renfe', 'R1', [[41.39, 2.19], [41.41, 2.21]], 1);
+sandbox.Linea.registra('renfe', 'R4', [[41.41, 2.21], [41.43, 2.23]], 0);
 vm.runInContext(fs.readFileSync(path.join(ROOT, 'vehicles.js'), 'utf8'), sandbox, { filename: 'vehicles.js' });
 
 const espera = () => new Promise(r => setImmediate(r));

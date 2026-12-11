@@ -1,0 +1,351 @@
+#!/usr/bin/env python3
+"""Tests sintéticos del build NAP España entera: sin red y sin clave.
+
+Dos GTFS mínimos solapados (urbano local prioritario + nacional que repite
+una ruta y una parada, aporta otra ruta y trae una agencia ya cubierta)
+deben compilar a nap/ por celdas deduplicados. También se comprueba que el
+modo histórico de gtfs_shards sigue produciendo stops.json/lines.json.
+
+Uso: python3 tests/test_nap.py
+"""
+import csv
+import datetime
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+import zipfile
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
+import build_nap
+import gtfs_shards
+import validate_nap
+
+
+def gtfs(path, agencias, rutas, paradas, viajes, horarios,
+         calendario=("20200101", "20351231"), fechas=None):
+    """Escribe un GTFS mínimo. viajes: (route, trip, headsign);
+    horarios: (trip, hora, stop, secuencia)."""
+    def escribe(zf, nombre, cabecera, filas):
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(cabecera)
+        w.writerows(filas)
+        zf.writestr(nombre, buf.getvalue())
+
+    with zipfile.ZipFile(path, "w") as zf:
+        escribe(zf, "agency.txt",
+                ["agency_id", "agency_name", "agency_url", "agency_timezone"],
+                [[aid, nombre, "https://example.invalid", "Europe/Madrid"]
+                 for aid, nombre in agencias])
+        escribe(zf, "routes.txt",
+                ["route_id", "agency_id", "route_short_name",
+                 "route_long_name", "route_type", "route_color",
+                 "route_text_color"],
+                rutas)
+        escribe(zf, "stops.txt",
+                ["stop_id", "stop_name", "stop_lat", "stop_lon", "location_type"],
+                paradas)
+        escribe(zf, "calendar.txt",
+                ["service_id", "monday", "tuesday", "wednesday", "thursday",
+                 "friday", "saturday", "sunday", "start_date", "end_date"],
+                [["S1", 1, 1, 1, 1, 1, 1, 1, calendario[0], calendario[1]]])
+        if fechas:
+            escribe(zf, "calendar_dates.txt",
+                    ["service_id", "date", "exception_type"], fechas)
+        escribe(zf, "trips.txt",
+                ["route_id", "service_id", "trip_id", "trip_headsign"],
+                [[r, "S1", t, h] for r, t, h in viajes])
+        escribe(zf, "stop_times.txt",
+                ["trip_id", "arrival_time", "departure_time", "stop_id",
+                 "stop_sequence"],
+                [[t, hora, hora, s, seq] for t, hora, s, seq in horarios])
+
+
+def conjunto(cid, nombre, org, comunidades=("Castilla-La Mancha",)):
+    return {"id": cid, "nombre": nombre, "organizacion": org,
+            "regiones": [{"id": 1, "nombre": c, "tipo": "ComunidadAutonoma"}
+                         for c in comunidades],
+            "operadores": [], "ficheros": [], "obsoleto": False}
+
+
+class TestNap(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        d = self.tmp.name
+        # Urbano local de Cuenca: manda en la deduplicación.
+        self.urbano = os.path.join(d, "urbano.zip")
+        gtfs(self.urbano,
+             [("LOC", "LocalBus")],
+             [["L1", "LOC", "1", "Plaza Mayor - Estación", "3", "AA0000", "FFFFFF"]],
+             [["S1", "Plaza Mayor", 40.0700, -2.1300, 0],
+              ["S2", "Estación", 40.0650, -2.1400, 0]],
+             [("L1", "T1", "Estación"), ("L1", "T2", "Estación")],
+             [("T1", "08:00:00", "S1", 1), ("T1", "08:10:00", "S2", 2),
+              ("T2", "09:00:00", "S1", 1), ("T2", "09:10:00", "S2", 2)])
+        # Nacional: repite ruta 1 y Plaza Mayor (a ~8 m, mismo nombre),
+        # aporta la ruta 2 y una ruta TMB que debe quedar fuera.
+        self.nacional = os.path.join(d, "nacional.zip")
+        gtfs(self.nacional,
+             [("LOC", "LocalBus"), ("TMB", "TMB")],
+             [["R1", "LOC", "1", "Plaza Mayor - Estación", "3", "", ""],
+              ["R2", "LOC", "2", "Plaza Mayor - Hospital", "3", "", ""],
+              ["M1", "TMB", "L3", "Metro cubierto", "1", "", ""]],
+             [["X1", "Plaza Mayor", 40.07007, -2.1300, 0],
+              ["X2", "Estación", 40.0650, -2.1400, 0],
+              ["X3", "Hospital", 40.0800, -2.1200, 0],
+              ["X4", "Parada TMB", 41.3800, 2.1700, 0]],
+             [("R1", "U1", "Estación"), ("R2", "U2", "Hospital"),
+              ("M1", "U3", "Metro")],
+             [("U1", "08:00:00", "X1", 1), ("U1", "08:10:00", "X2", 2),
+              ("U2", "08:05:00", "X1", 1), ("U2", "08:20:00", "X3", 2),
+              ("U3", "08:00:00", "X4", 1), ("U3", "08:05:00", "X3", 2)])
+        self.feeds = [
+            (conjunto(1, "Autobús urbano de Cuenca", "Ayuntamiento de Cuenca"),
+             self.urbano),
+            (conjunto(2, "Autobuses Nacionales", "LocalBus",
+                      comunidades=("Castilla-La Mancha", "Madrid", "Aragón")),
+             self.nacional),
+        ]
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_seleccionar_excluye(self):
+        manifiesto = {"conjuntos": [
+            {**conjunto(1535, "Cataluña simplificada", "Generalitat"),
+             "ficheros": [{"id": 2059, "tipo": "GTFS-ZIP", "paradas": 1}]},
+            {**conjunto(1127, "TMB", "TMB"),
+             "ficheros": [{"id": 1328, "tipo": "GTFS-ZIP", "paradas": 1}]},
+            {**conjunto(99, "Obsoleto", "X"), "obsoleto": True,
+             "ficheros": [{"id": 1, "tipo": "GTFS-ZIP", "paradas": 1}]},
+            {**conjunto(929, "Cercanías Renfe", "RENFE"),
+             "ficheros": [{"id": 1130, "tipo": "GTFS-ZIP", "paradas": 1}]},
+            {**conjunto(932, "ALSA", "ALSA"),
+             "ficheros": [{"id": 1133, "tipo": "GTFS-ZIP", "paradas": 1},
+                          {"id": 9, "tipo": "GTFS RT", "paradas": 0}]},
+        ]}
+        elegidos = build_nap.seleccionar(manifiesto)
+        # Cercanías entra: la fuente propia solo cubre Rodalies de Catalunya.
+        self.assertEqual(sorted(c["id"] for c, _ in elegidos), [929, 932])
+        self.assertFalse(build_nap.agencia_cubierta("Renfe Cercanias"))
+        self.assertTrue(build_nap.agencia_cubierta("TMB"))
+
+    def test_dedupe_y_celdas(self):
+        out = os.path.join(self.tmp.name, "nap")
+        resultado = build_nap.construir(
+            self.feeds, out, days_ahead=3,
+            merged_path=os.path.join(self.tmp.name, "merged.zip"))
+        self.assertEqual(resultado["rutas_duplicadas"], 1)
+        self.assertEqual(resultado["rutas_cubiertas"], 1)
+        self.assertGreaterEqual(resultado["paradas_duplicadas"], 2)
+
+        with open(os.path.join(out, "celdas.json"), encoding="utf-8") as f:
+            celdas = json.load(f)
+        self.assertEqual(celdas["celda_grados"], 0.2)
+        self.assertFalse(os.path.exists(os.path.join(out, "stops.json")))
+        # Cuenca: floor(40.07*5)=200, floor(-2.13*5)=-11
+        self.assertIn("200_-11", celdas["celdas"])
+        info = celdas["celdas"]["200_-11"]
+        self.assertIn("Castilla-La Mancha", info["comunidades"])
+
+        with open(os.path.join(out, "200_-11.json"), encoding="utf-8") as f:
+            paradas = json.load(f)["s"]
+        nombres = [p[1] for p in paradas]
+        self.assertEqual(nombres.count("Plaza Mayor"), 1)
+        self.assertEqual(nombres.count("Estación"), 1)
+        self.assertIn("Hospital", nombres)
+        self.assertNotIn("Parada TMB", nombres)
+        plaza = next(p for p in paradas if p[1] == "Plaza Mayor")
+        self.assertEqual(plaza[0], "1:S1")          # canónica: la del urbano
+        self.assertIn("LocalBus", plaza[6])         # operadores
+        self.assertIn("3", plaza[7])                # modos
+        self.assertEqual(sorted(plaza[5]), ["1", "2"])
+
+        trozo = plaza[4]
+        with open(os.path.join(out, "h", f"{trozo}.json"), encoding="utf-8") as f:
+            horarios = json.load(f)
+        lineas = {l[0]: l for l in horarios["lines"]}
+        self.assertIn("1", lineas)
+        self.assertIn("2", lineas)
+        self.assertNotIn("L3", lineas)
+        self.assertEqual(lineas["1"][4], "LocalBus")
+        self.assertEqual(lineas["1"][6], "1:L1")    # route_id prefijado
+        salidas = [m for li, _hi, _svc, mins in horarios["stops"]["1:S1"]
+                   if horarios["lines"][li][0] == "1" for m in mins]
+        # 08:00 y 09:00 del urbano; la copia nacional no duplica salidas.
+        self.assertEqual(sorted(salidas), [480, 540])
+        self.assertTrue(horarios["dates"])
+        self.assertNotIn("r", horarios)             # sin recorridos repetidos
+
+    def test_modo_historico_intacto(self):
+        out = os.path.join(self.tmp.name, "cat-bus")
+        with zipfile.ZipFile(self.urbano) as zf:
+            gtfs_shards.build(None, out, zf=zf, cell=5, days_ahead=3)
+        for nombre in ("stops.json", "lines.json", "routes.json"):
+            self.assertTrue(os.path.exists(os.path.join(out, nombre)), nombre)
+        with open(os.path.join(out, "stops.json"), encoding="utf-8") as f:
+            paradas = json.load(f)["s"]
+        self.assertEqual(len(paradas), 2)
+        self.assertEqual(len(paradas[0]), 6)        # formato histórico
+
+    def _compila(self, feeds, nombre="nap"):
+        out = os.path.join(self.tmp.name, nombre)
+        resultado = build_nap.construir(
+            feeds, out, days_ahead=3,
+            merged_path=os.path.join(self.tmp.name, nombre + "-merged.zip"))
+        with open(os.path.join(out, "celdas.json"), encoding="utf-8") as f:
+            celdas = json.load(f)
+        paradas = []
+        for clave in celdas["celdas"]:
+            with open(os.path.join(out, f"{clave}.json"), encoding="utf-8") as f:
+                paradas += json.load(f)["s"]
+        return out, resultado, celdas, paradas
+
+    def test_mismo_numero_distinta_ciudad_no_colapsa(self):
+        # El bug de Zaragoza/Renfe: mismo operador y mismo nombre corto
+        # («1», «AVE») sin nombre largo en ciudades/relaciones distintas.
+        d = self.tmp.name
+        cuenca = os.path.join(d, "cuenca.zip")
+        gtfs(cuenca, [("A", "Avanza")],
+             [["1", "A", "1", "", "3", "", ""]],
+             [["S1", "Plaza Mayor", 40.0700, -2.1300, 0],
+              ["S2", "Estación", 40.0650, -2.1400, 0]],
+             [("1", "T1", "Estación")],
+             [("T1", "08:00:00", "S1", 1), ("T1", "08:10:00", "S2", 2)])
+        zaragoza = os.path.join(d, "zaragoza.zip")
+        gtfs(zaragoza, [("A", "Avanza")],
+             [["1", "A", "1", "", "3", "", ""],
+              ["AVE1", "A", "AVE", "", "2", "", ""],
+              ["AVE2", "A", "AVE", "", "2", "", ""]],
+             [["S1", "Delicias", 41.6490, -0.8890, 0],
+              ["S2", "Actur", 41.6600, -0.9000, 0],
+              ["S3", "Madrid Atocha", 40.4060, -3.6900, 0],
+              ["S4", "Barcelona Sants", 41.3790, 2.1400, 0],
+              ["S5", "Sevilla Santa Justa", 37.3920, -5.9750, 0]],
+             [("1", "T1", "Actur"), ("AVE1", "T2", "Barcelona Sants"),
+              ("AVE2", "T3", "Sevilla Santa Justa")],
+             [("T1", "08:00:00", "S1", 1), ("T1", "08:10:00", "S2", 2),
+              ("T2", "09:00:00", "S3", 1), ("T2", "11:30:00", "S4", 2),
+              ("T3", "09:00:00", "S3", 1), ("T3", "11:30:00", "S5", 2)])
+        feeds = [(conjunto(10, "Urbano de Cuenca", "Avanza"), cuenca),
+                 (conjunto(11, "Urbano de Zaragoza", "Avanza",
+                           comunidades=("Aragón",)), zaragoza)]
+        _out, resultado, _celdas, paradas = self._compila(feeds)
+        self.assertEqual(resultado.get("rutas_duplicadas", 0), 0)
+        nombres = {p[1] for p in paradas}
+        self.assertTrue({"Plaza Mayor", "Delicias", "Barcelona Sants",
+                         "Sevilla Santa Justa"} <= nombres)
+        informe = resultado["informe"]
+        self.assertEqual(informe["10"]["lineas_vivas"], 1)
+        self.assertEqual(informe["11"]["lineas_vivas"], 3)
+
+    def test_duplicada_con_extremos_invertidos_si_deduplica(self):
+        d = self.tmp.name
+        copia = os.path.join(d, "copia.zip")
+        gtfs(copia, [("LOC", "LocalBus")],
+             [["R1", "LOC", "1", "Plaza Mayor - Estación", "3", "", ""]],
+             [["X1", "Estación", 40.0650, -2.1400, 0],
+              ["X2", "Plaza Mayor", 40.0700, -2.1300, 0]],
+             [("R1", "U1", "Plaza Mayor")],
+             [("U1", "08:00:00", "X1", 1), ("U1", "08:10:00", "X2", 2)])
+        feeds = [self.feeds[0],
+                 (conjunto(2, "Nacional", "LocalBus"), copia)]
+        _out, resultado, _celdas, _paradas = self._compila(feeds, "nap2")
+        self.assertEqual(resultado["rutas_duplicadas"], 1)
+
+    def test_calendario_futuro_y_caducado_con_fechas_reales(self):
+        hoy = datetime.date.today()
+        fmt = lambda d: d.strftime("%Y%m%d")
+        d = self.tmp.name
+        futuro = os.path.join(d, "futuro.zip")
+        gtfs(futuro, [("F", "Futura")],
+             [["1", "F", "1", "A - B", "3", "", ""]],
+             [["S1", "A", 40.0700, -2.1300, 0], ["S2", "B", 40.0800, -2.1200, 0]],
+             [("1", "T1", "B")],
+             [("T1", "08:00:00", "S1", 1), ("T1", "08:10:00", "S2", 2)],
+             calendario=(fmt(hoy + datetime.timedelta(30)),
+                         fmt(hoy + datetime.timedelta(400))))
+        caducado = os.path.join(d, "caducado.zip")
+        gtfs(caducado, [("C", "Caducada")],
+             [["1", "C", "1", "C - D", "3", "", ""]],
+             [["S1", "C", 41.6490, -0.8890, 0], ["S2", "D", 41.6600, -0.9000, 0]],
+             [("1", "T1", "D")],
+             [("T1", "08:00:00", "S1", 1), ("T1", "08:10:00", "S2", 2)],
+             calendario=(fmt(hoy - datetime.timedelta(400)),
+                         fmt(hoy - datetime.timedelta(100))))
+        muerto = os.path.join(d, "muerto.zip")
+        gtfs(muerto, [("M", "Muerta")],
+             [["1", "M", "1", "E - F", "3", "", ""]],
+             [["S1", "E", 37.3890, -5.9840, 0], ["S2", "F", 37.4000, -5.9700, 0]],
+             [("1", "T1", "F")],
+             [("T1", "08:00:00", "S1", 1), ("T1", "08:10:00", "S2", 2)],
+             calendario=(fmt(hoy - datetime.timedelta(900)),
+                         fmt(hoy - datetime.timedelta(500))))
+        feeds = [(conjunto(20, "Futura", "Futura"), futuro),
+                 (conjunto(21, "Caducada", "Caducada",
+                           comunidades=("Aragón",)), caducado),
+                 (conjunto(22, "Muerta", "Muerta",
+                           comunidades=("Andalucía",)), muerto)]
+        out, _resultado, _celdas, paradas = self._compila(feeds, "nap3")
+        nombres = {p[1] for p in paradas}
+        self.assertIn("A", nombres)          # empieza en 30 días: entra
+        self.assertIn("C", nombres)          # caducó hace 100 días: entra
+        self.assertNotIn("E", nombres)       # caducó hace 500: papel viejo
+        # Y con sus fechas reales, no con fechas inventadas de hoy.
+        fechas = set()
+        for raiz, _dirs, ficheros in os.walk(os.path.join(out, "h")):
+            for fichero in ficheros:
+                with open(os.path.join(raiz, fichero), encoding="utf-8") as f:
+                    fechas.update(json.load(f)["dates"])
+        self.assertIn(fmt(hoy + datetime.timedelta(30)), fechas)
+        self.assertIn(fmt(hoy - datetime.timedelta(100)), fechas)
+        self.assertNotIn(fmt(hoy), fechas)
+
+    def test_fecha_con_guiones_no_mata_el_feed(self):
+        d = self.tmp.name
+        ruta = os.path.join(d, "guiones.zip")
+        gtfs(ruta, [("G", "Guiones")],
+             [["1", "G", "1", "A - B", "3", "", ""]],
+             [["S1", "A", 40.0700, -2.1300, 0], ["S2", "B", 40.0800, -2.1200, 0]],
+             [("1", "T1", "B")],
+             [("T1", "08:00:00", "S1", 1), ("T1", "08:10:00", "S2", 2)],
+             calendario=("2020-01-01", "2035-12-31"))
+        _out, _r, _c, paradas = self._compila(
+            [(conjunto(30, "Guiones", "Guiones"), ruta)], "nap4")
+        self.assertEqual({p[1] for p in paradas}, {"A", "B"})
+
+    def test_validacion_detecta_agujero(self):
+        # Un nap/ de mentira con totales sanos pero una capital sin paradas
+        # y un conjunto vigente a cero: tiene que fallar, no pasar verde.
+        d = os.path.join(self.tmp.name, "napfalso")
+        os.makedirs(os.path.join(d, "h"))
+        celdas = {"v": "2026-12-11", "celda_grados": 0.2, "paradas": 90000,
+                  "lineas": 1000,
+                  "celdas": {f"{la}_{lo}": {"n": 300, "comunidades": ["Madrid"]}
+                             for la in range(180, 220) for lo in range(-30, -18)}}
+        with open(os.path.join(d, "celdas.json"), "w", encoding="utf-8") as f:
+            json.dump(celdas, f)
+        informe = {"conjuntos": {"975": {
+            "nombre": "Transporte urbano de Zaragoza",
+            "comunidades": ["Aragón"], "rutas_feed": 53,
+            "rutas_duplicadas": 0, "rutas_cubiertas": 0, "lineas_vivas": 1,
+            "paradas_canonicas": 39, "paradas_servidas": 39}}}
+        with open(os.path.join(d, "informe.json"), "w", encoding="utf-8") as f:
+            json.dump(informe, f)
+        catalogo = {"conjuntos": [{
+            **conjunto(975, "Transporte urbano de Zaragoza", "Avanza",
+                       comunidades=("Aragón",)),
+            "ficheros": [{"id": 1, "tipo": "GTFS-ZIP", "paradas": 984,
+                          "rutas": 53, "desde": "2025-09-16T00:00:00",
+                          "hasta": "2027-12-27T00:00:00"}]}]}
+        fallos = validate_nap.valida(d, catalogo,
+                                     hoy=datetime.date(2026, 12, 11))
+        self.assertTrue(any("975" in f for f in fallos), fallos)
+        self.assertTrue(any("Aragón" in f for f in fallos), fallos)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

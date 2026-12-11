@@ -1,0 +1,469 @@
+/* ============================================================================
+   ESPAÑA ENTERA DESDE EL NAP, POR CELDAS
+   ----------------------------------------------------------------------------
+   El build de CI (scripts/build_nap.py) compila los 160 GTFS del Punto de
+   Acceso Nacional en nap/: celdas.json (manifiesto ligero), <celda>.json
+   con las paradas de cada celda de 0,2° y h/<celda>.json con sus horarios.
+   Aquí solo se baja lo que se mira: las celdas que intersectan el viewport
+   (con margen y tope), cacheadas en IndexedDB con la versión del manifiesto
+   y poda por tamaño. Volver a una zona no re-descarga; una compilación
+   nueva invalida por versión.
+
+   Donde ya hay fuente propia y en vivo (TMB, AMB, metro, FGC, Rodalies,
+   TRAM, cat-bus) manda la propia: paradas.js pinta las NAP las últimas y
+   descarta la que cae encima de una señal propia.
+
+   La búsqueda es honesta: busca en las celdas cargadas y en la región
+   precargada si la hay, y lo dice. No promete buscar en toda España sin
+   bajarla. El selector de región (en el botón de capas «España») precarga
+   una comunidad para uso offline enseñando antes cuántas paradas y cuánto
+   pesa aproximadamente.
+
+   Los horarios pueden venir de un servicio que empieza la semana que
+   viene o de un feed caducado hace meses (el build los compila con sus
+   fechas reales en vez de borrar la ciudad): la ficha lo dice tal cual,
+   nunca una cuenta atrás inventada.
+   ========================================================================== */
+(function () {
+    'use strict';
+
+    const BASE = './nap/';
+    const TOPE_CELDAS_VISTA = 24;      // por movimiento de mapa, las cercanas
+    const TOPE_BYTES_CACHE = 30e6;     // poda LRU de celdas en IndexedDB
+    // Medido en el compilado real: ~133 B/parada en la celda y ~1.282 B en
+    // su trozo de horarios. Para enseñar el tamaño antes de precargar.
+    const BYTES_POR_PARADA = 1450;
+    const LLAVE_REGION = 'somhi_nap_region';
+
+    // Caja aproximada de cada comunidad para precargar su zona: las celdas
+    // cuyo centro cae dentro. En los bordes puede entrar alguna celda de la
+    // vecina; para precargar es inofensivo y se dice «zona de», no frontera.
+    const REGIONES = {
+        'Andalucía': [35.9, 38.8, -7.6, -1.6], 'Aragón': [39.8, 42.9, -2.2, 0.8],
+        'Asturias': [42.9, 43.7, -7.2, -4.5], 'Islas Baleares': [38.6, 40.1, 1.2, 4.4],
+        'Islas Canarias': [27.6, 29.5, -18.2, -13.3], 'Cantabria': [42.7, 43.5, -4.9, -3.1],
+        'Castilla-La Mancha': [38.0, 41.3, -5.4, -1.0],
+        'Castilla y León': [40.0, 43.3, -7.1, -1.7], 'Cataluña': [40.5, 42.9, 0.1, 3.4],
+        'Comunidad Valenciana': [37.8, 40.8, -1.6, 0.7], 'Extremadura': [37.9, 40.5, -7.6, -4.6],
+        'Galicia': [41.8, 43.8, -9.4, -6.7], 'Madrid': [39.9, 41.2, -4.6, -3.0],
+        'Murcia': [37.3, 38.8, -2.4, -0.6], 'Navarra': [41.9, 43.3, -2.6, -0.7],
+        'País Vasco': [42.4, 43.5, -3.5, -1.7], 'La Rioja': [41.9, 42.7, -3.2, -1.7],
+        'Ceuta': [35.8, 36.0, -5.5, -5.3], 'Melilla': [35.2, 35.4, -3.1, -2.8]
+    };
+    // Agujeros de la fuente (diagnóstico 2026-12-11): en el NAP no hay
+    // conjunto urbano de estas ciudades. Se dice, no se disimula.
+    const SIN_FUENTE = {
+        'Castilla-La Mancha': 'En el NAP no hay bus urbano de Cuenca ni de Albacete: solo tren y líneas de paso.',
+        'Castilla y León': 'En el NAP no hay bus urbano de Zamora.',
+        'Ceuta': 'En el NAP no hay datos de Ceuta.',
+        'Melilla': 'En el NAP no hay datos de Melilla.'
+    };
+
+    let manifiesto = null, manifiestoReq = null;
+    const cargadas = new Map();        // clave celda -> [paradas crudas]
+    const horarios = new Map();        // trozo -> datos h/
+    const pidiendo = new Map();        // clave -> Promise
+    let versionCargadas = 0;
+    let region = null;
+    try { region = localStorage.getItem(LLAVE_REGION) || null; } catch { /* privado */ }
+    if (region && !REGIONES[region]) region = null;
+
+    const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
+        ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const T = s => (typeof window.t === 'function' ? window.t(s) : s);
+    const norm = x => String(x || '').toLowerCase().normalize('NFD')
+        .replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+
+    // --- manifiesto y caché -------------------------------------------------
+    function cargaManifiesto() {
+        if (manifiesto) return Promise.resolve(manifiesto);
+        if (!manifiestoReq) {
+            manifiestoReq = (async () => {
+                try {
+                    const r = await fetch(BASE + 'celdas.json');
+                    if (!r.ok) throw new Error('sin manifiesto');
+                    manifiesto = await r.json();
+                    if (window.DB) window.DB.setJSON('nap_celdas', manifiesto);
+                } catch {
+                    // Sin red: el manifiesto guardado vale para saber qué
+                    // celdas hay en caché.
+                    manifiesto = window.DB ? await window.DB.getJSON('nap_celdas').catch(() => null) : null;
+                    manifiestoReq = null;   // reintentar en el próximo movimiento
+                }
+                return manifiesto;
+            })();
+        }
+        return manifiestoReq;
+    }
+
+    async function desdeCacheOFetch(claveIdb, url) {
+        if (window.DB) {
+            const guardado = await window.DB.getJSON(claveIdb).catch(() => null);
+            if (guardado) return guardado;
+        }
+        const r = await fetch(url);
+        if (!r.ok) return null;
+        const datos = await r.json();
+        if (window.DB) {
+            window.DB.setJSON(claveIdb, datos);
+            apuntaEnIndice(claveIdb, JSON.stringify(datos).length);
+        }
+        return datos;
+    }
+
+    // Índice LRU en IndexedDB: qué celdas hay guardadas y cuánto pesan,
+    // para podar las viejas cuando la caché pasa del tope. La región
+    // precargada no se poda: para eso se precargó.
+    let indiceReq = null;
+    function indice() {
+        if (!indiceReq) {
+            indiceReq = (window.DB ? window.DB.getJSON('nap_indice').catch(() => null)
+                                   : Promise.resolve(null))
+                .then(d => d || {});
+        }
+        return indiceReq;
+    }
+    async function apuntaEnIndice(clave, bytes) {
+        if (!window.DB) return;
+        const idx = await indice();
+        idx[clave] = { t: Date.now(), b: bytes };
+        let total = Object.values(idx).reduce((a, e) => a + (e.b || 0), 0);
+        if (total > TOPE_BYTES_CACHE) {
+            const protegidas = new Set(region ? clavesDeRegion(region) : []);
+            const viejas = Object.entries(idx)
+                .filter(([k]) => !protegidas.has(k))
+                .sort((a, b) => a[1].t - b[1].t);
+            for (const [k, e] of viejas) {
+                if (total <= TOPE_BYTES_CACHE) break;
+                delete idx[k];
+                total -= e.b || 0;
+                window.DB.setJSON(k, null);
+            }
+        }
+        window.DB.setJSON('nap_indice', idx);
+    }
+
+    const claveIdbCelda = clave => `nap_celda_${manifiesto.v}_${clave}`;
+    const claveIdbHorario = trozo => `nap_h_${manifiesto.v}_${trozo}`;
+
+    function cargaCelda(clave) {
+        if (cargadas.has(clave)) return Promise.resolve(cargadas.get(clave));
+        if (!pidiendo.has(clave)) {
+            pidiendo.set(clave, desdeCacheOFetch(claveIdbCelda(clave), BASE + clave + '.json')
+                .then(d => {
+                    const paradas = (d && d.s) || [];
+                    cargadas.set(clave, paradas);
+                    versionCargadas++;
+                    return paradas;
+                })
+                .catch(() => { cargadas.set(clave, []); return []; })
+                .finally(() => pidiendo.delete(clave)));
+        }
+        return pidiendo.get(clave);
+    }
+
+    function cargaHorario(trozo) {
+        if (horarios.has(trozo)) return Promise.resolve(horarios.get(trozo));
+        return desdeCacheOFetch(claveIdbHorario(trozo), BASE + 'h/' + trozo + '.json')
+            .then(d => { horarios.set(trozo, d); return d; })
+            .catch(() => null);
+    }
+
+    // --- qué celdas tocan ---------------------------------------------------
+    // El manifiesto puede partir una celda densa en <celda>-1, <celda>-2…
+    function clavesEnCaja(latMin, latMax, lonMin, lonMax) {
+        if (!manifiesto) return [];
+        const grado = manifiesto.celda_grados || 0.2;
+        const out = [];
+        for (const [clave, v] of Object.entries(manifiesto.celdas)) {
+            const base = v.celda || clave;
+            const [la, lo] = base.split('_').map(Number);
+            const cLat = (la + 0.5) * grado, cLon = (lo + 0.5) * grado;
+            if (cLat >= latMin - grado && cLat <= latMax + grado &&
+                cLon >= lonMin - grado && cLon <= lonMax + grado) out.push(clave);
+        }
+        return out;
+    }
+
+    async function aseguraViewport(bounds, zoom) {
+        if (!bounds || zoom < 11) return;
+        await cargaManifiesto();
+        if (!manifiesto) return;
+        const grado = manifiesto.celda_grados || 0.2;
+        let claves = clavesEnCaja(bounds.getSouth(), bounds.getNorth(),
+                                  bounds.getWest(), bounds.getEast());
+        const centro = bounds.getCenter();
+        const dist = clave => {
+            const base = (manifiesto.celdas[clave] || {}).celda || clave;
+            const [la, lo] = base.split('_').map(Number);
+            return Math.abs((la + 0.5) * grado - centro.lat) +
+                   Math.abs((lo + 0.5) * grado - centro.lng);
+        };
+        claves = claves.filter(c => !cargadas.has(c))
+            .sort((a, b) => dist(a) - dist(b))
+            .slice(0, TOPE_CELDAS_VISTA);
+        if (!claves.length) return;
+        // En tandas, no 24 peticiones de golpe contra el hosting estático.
+        for (let i = 0; i < claves.length; i += 6) {
+            await Promise.all(claves.slice(i, i + 6).map(cargaCelda));
+        }
+        window.dispatchEvent(new CustomEvent('napcargado'));
+        if (window.Paradas && window.Paradas.refresca) window.Paradas.refresca();
+    }
+
+    async function aseguraZona(lat, lon) {
+        await cargaManifiesto();
+        if (!manifiesto) return;
+        const claves = clavesEnCaja(lat - 0.02, lat + 0.02, lon - 0.03, lon + 0.03)
+            .filter(c => !cargadas.has(c)).slice(0, 9);
+        await Promise.all(claves.map(cargaCelda));
+    }
+
+    // --- paradas cargadas, en el objeto que entiende la app -----------------
+    const ES_RAIL = { '0': 1, '1': 1, '2': 1, '5': 1, '6': 1, '7': 1, '12': 1 };
+    function aParada(x) {
+        const modos = x[7] || [];
+        const rail = modos.some(m => ES_RAIL[String(m)]);
+        return {
+            type: 'nap', code: x[0], name: x[1], lat: x[2], lon: x[3],
+            shard: x[4], lines: (x[5] || []).join(' '),
+            operadores: x[6] || [], modos,
+            // El tren se ve desde lejos; el bus interurbano, al acercar.
+            desde: rail ? 11 : 14
+        };
+    }
+    function paradasCargadas() {
+        const out = [];
+        const vistas = new Set();
+        for (const paradas of cargadas.values()) {
+            for (const x of paradas) {
+                if (vistas.has(x[0])) continue;
+                vistas.add(x[0]);
+                out.push(aParada(x));
+            }
+        }
+        return out;
+    }
+
+    // --- ficha: salidas desde el trozo de horarios --------------------------
+    const fmtFecha = yyyymmdd => {
+        const d = new Date(+yyyymmdd.slice(0, 4), +yyyymmdd.slice(4, 6) - 1,
+                           +yyyymmdd.slice(6, 8));
+        return d.toLocaleDateString(undefined,
+            { weekday: 'short', day: 'numeric', month: 'short' });
+    };
+
+    async function salidas(stop, horizonteMin = 480) {
+        await cargaManifiesto();
+        if (!manifiesto || !stop.shard) {
+            // Favorita/reciente sin trozo guardado: se busca en las celdas
+            // cargadas; si no está, no se inventa nada.
+            const hit = paradasCargadas().find(p => p.code === stop.code);
+            if (!hit) return conAviso([], T('Parada del NAP fuera de la zona cargada: acerca el mapa a su zona para ver sus horarios.'));
+            stop = { ...stop, ...hit };
+        }
+        const datos = await cargaHorario(stop.shard);
+        const grupos = datos && datos.stops && datos.stops[stop.code];
+        if (!grupos) return conAviso([], T('Sin horarios compilados para esta parada.'));
+
+        const ahora = new Date();
+        const ahoraMin = ahora.getHours() * 60 + ahora.getMinutes();
+        const claveDia = d => d.getFullYear() +
+            String(d.getMonth() + 1).padStart(2, '0') +
+            String(d.getDate()).padStart(2, '0');
+        const hoy = new Date(ahora); hoy.setHours(0, 0, 0, 0);
+        const ayer = new Date(hoy.getTime() - 864e5);
+        const dias = [
+            { inicio: hoy, off: 0, activos: new Set((datos.dates || {})[claveDia(hoy)] || []) },
+            { inicio: ayer, off: 1440, activos: new Set((datos.dates || {})[claveDia(ayer)] || []) }
+        ];
+        const encontradas = [];
+        for (const [li, hi, svc, mins] of grupos) {
+            for (const dia of dias) {
+                if (!dia.activos.has(svc)) continue;
+                const proximas = mins
+                    .filter(m => m - dia.off >= ahoraMin && m - dia.off <= ahoraMin + horizonteMin)
+                    .slice(0, 2);
+                if (!proximas.length) continue;
+                const linea = datos.lines[li] || [];
+                encontradas.push({
+                    line: linea[0] || '?',
+                    color: '#' + (linea[2] || '5B6B7B'),
+                    textColor: '#' + (linea[3] || 'FFFFFF'),
+                    op: linea[4] || (stop.operadores || [])[0] || '',
+                    dest: (datos.heads || [])[hi] || '',
+                    mins: Math.max(0, proximas[0] - dia.off - ahoraMin),
+                    arriveAt: dia.inicio.getTime() + proximas[0] * 60000,
+                    sched: true,
+                    next: proximas[1] != null
+                        ? T('Siguiente: {t}', { t: fmtMin(proximas[1]) }) : null,
+                    occ: null,
+                    itinKey: `nap:${linea[6] || linea[0]}:${hi}:${proximas[0]}`,
+                    itin: { mode: 'nap', line: linea[0] || '', head: (datos.heads || [])[hi] || '' }
+                });
+            }
+        }
+        // Una entrada por línea y destino: la que sale antes. Así una línea
+        // repetida en dos conjuntos no duplica la ficha.
+        const mejores = new Map();
+        encontradas.sort((a, b) => a.arriveAt - b.arriveAt).forEach(d => {
+            const k = d.line + '|' + d.dest;
+            if (!mejores.has(k)) mejores.set(k, d);
+        });
+        const lista = [...mejores.values()];
+        if (lista.length) return lista;
+
+        // Sin salidas hoy: decir cuándo es el próximo servicio real, o que
+        // el horario caducó. Las fechas del trozo son las de verdad.
+        const servicios = new Set(grupos.map(g => g[2]));
+        const fechas = Object.entries(datos.dates || {})
+            .filter(([, svcs]) => svcs.some(s => servicios.has(s)))
+            .map(([f]) => f).sort();
+        const hoyTxt = claveDia(hoy);
+        const futura = fechas.find(f => f > hoyTxt);
+        if (futura) {
+            return conAviso([], T('Sin salidas hoy. Próximo servicio: {f}.',
+                                  { f: fmtFecha(futura) }));
+        }
+        const ultima = fechas[fechas.length - 1];
+        if (ultima && ultima < hoyTxt) {
+            return conAviso([], T('Horario caducado el {f}: el operador no ha publicado uno nuevo en el NAP.',
+                                  { f: fmtFecha(ultima) }));
+        }
+        return conAviso([], T('Sin salidas previstas hoy en esta parada.'));
+    }
+    const fmtMin = m => String(Math.floor(m / 60) % 24).padStart(2, '0') +
+        ':' + String(m % 60).padStart(2, '0');
+    function conAviso(lista, aviso) { lista.aviso = aviso; return lista; }
+
+    // --- búsqueda acotada y honesta -----------------------------------------
+    function busca(q) {
+        const n = norm(q);
+        if (n.length < 3 || !cargadas.size) return [];
+        const ambito = region
+            ? T('NAP · zona de {r} y celdas cargadas', { r: region })
+            : T('NAP · solo la zona cargada del mapa');
+        return paradasCargadas()
+            .filter(p => norm(p.name).includes(n))
+            .sort((a, b) => (norm(a.name).startsWith(n) ? 0 : 1) -
+                            (norm(b.name).startsWith(n) ? 0 : 1))
+            .slice(0, 6)
+            .map(p => ({
+                stop: p, name: p.name, icono: '🚌',
+                detail: ambito + (p.lines ? ' · ' + p.lines.split(' ').slice(0, 4).join(' ') : '')
+            }));
+    }
+
+    // --- región opcional: precarga con tamaño previo -------------------------
+    function clavesDeRegion(nombre) {
+        const caja = REGIONES[nombre];
+        if (!caja || !manifiesto) return [];
+        // La caja de Castilla-La Mancha rodea Madrid: las celdas que el
+        // manifiesto atribuye a otra comunidad no entran, aunque caigan
+        // dentro de la caja. Las sin atribuir (feeds nacionales) sí.
+        return clavesEnCaja(caja[0], caja[1], caja[2], caja[3])
+            .filter(clave => {
+                const coms = manifiesto.celdas[clave].comunidades || [];
+                return !coms.length || coms.includes(nombre);
+            });
+    }
+    function resumenRegion(nombre) {
+        const claves = clavesDeRegion(nombre);
+        const paradas = claves.reduce((a, c) => a + (manifiesto.celdas[c].n || 0), 0);
+        return { claves, paradas, bytes: paradas * BYTES_POR_PARADA };
+    }
+    const fmtBytes = b => b >= 1e6 ? '≈' + (b / 1e6).toFixed(1).replace('.', ',') + ' MB'
+                                    : '≈' + Math.round(b / 1e3) + ' KB';
+
+    async function precargaRegion(nombre, alProgreso) {
+        await cargaManifiesto();
+        if (!manifiesto) return false;
+        const { claves } = resumenRegion(nombre);
+        let hechas = 0;
+        for (let i = 0; i < claves.length; i += 6) {
+            const tanda = claves.slice(i, i + 6);
+            await Promise.all(tanda.map(async clave => {
+                const paradas = await cargaCelda(clave);
+                // Y sus horarios: precargar solo las paradas dejaría la
+                // ficha muda sin cobertura, que es justo para lo que es.
+                const trozos = [...new Set(paradas.map(p => p[4]))];
+                await Promise.all(trozos.map(cargaHorario));
+                hechas++;
+                if (alProgreso) alProgreso(hechas, claves.length);
+            }));
+        }
+        region = nombre;
+        try { localStorage.setItem(LLAVE_REGION, nombre); } catch { /* privado */ }
+        window.dispatchEvent(new CustomEvent('napcargado'));
+        if (window.Paradas && window.Paradas.refresca) window.Paradas.refresca();
+        return true;
+    }
+    function olvidaRegion() {
+        region = null;
+        try { localStorage.removeItem(LLAVE_REGION); } catch { /* privado */ }
+    }
+
+    // Panel del botón de capas «España»: interruptor, región y cobertura.
+    async function pintaPanel(panel, refresca) {
+        await cargaManifiesto();
+        const encendida = !window.Capas || window.Capas.on('nap');
+        const total = manifiesto ? manifiesto.paradas : 0;
+        const opciones = ['<option value="">' + esc(T('Automática (la zona que miras)')) + '</option>']
+            .concat(Object.keys(REGIONES).sort().map(nombre => {
+                const r = manifiesto ? resumenRegion(nombre) : { paradas: 0, bytes: 0 };
+                return `<option value="${esc(nombre)}"${nombre === region ? ' selected' : ''}>` +
+                    `${esc(nombre)} · ${r.paradas.toLocaleString()} ${esc(T('paradas'))} · ${fmtBytes(r.bytes)}</option>`;
+            })).join('');
+        panel.innerHTML =
+            `<div class="cl-cab"><button type="button" class="cl-todas" data-nap-toggle>` +
+            `${esc(T(encendida ? 'Apagar España (NAP)' : 'Encender España (NAP)'))}</button></div>` +
+            `<div class="nap-panel">` +
+            `<p>${esc(T('{n} paradas de toda España (NAP), por zonas: solo se baja lo que miras.', { n: total.toLocaleString() }))}</p>` +
+            `<label>${esc(T('Región precargada (offline y búsqueda)'))}` +
+            `<select data-nap-region>${opciones}</select></label>` +
+            `<button type="button" class="cl-todas" data-nap-precarga></button>` +
+            `<p class="nap-nota" data-nap-nota></p></div>`;
+        const select = panel.querySelector('[data-nap-region]');
+        const boton = panel.querySelector('[data-nap-precarga]');
+        const nota = panel.querySelector('[data-nap-nota]');
+        const pintaBoton = () => {
+            const nombre = select.value;
+            if (!nombre) {
+                boton.textContent = T('Sin región fija');
+                boton.disabled = true;
+                nota.textContent = T('La búsqueda cubre solo las zonas ya cargadas del mapa.');
+            } else {
+                const r = resumenRegion(nombre);
+                boton.disabled = false;
+                boton.textContent = (nombre === region ? T('Precargada') + ' · ' : T('Precargar') + ' ') +
+                    `${nombre}: ${r.paradas.toLocaleString()} ${T('paradas')}, ${fmtBytes(r.bytes)}`;
+                nota.textContent = SIN_FUENTE[nombre] || '';
+            }
+        };
+        pintaBoton();
+        panel.querySelector('[data-nap-toggle]').addEventListener('click', () => {
+            if (window.Capas) window.Capas.set('nap', !encendida);
+            refresca();
+        });
+        select.addEventListener('change', pintaBoton);
+        boton.addEventListener('click', async () => {
+            const nombre = select.value;
+            if (!nombre) return;
+            boton.disabled = true;
+            const ok = await precargaRegion(nombre, (hechas, todas) => {
+                boton.textContent = T('Precargando {r}… {a}/{b}', { r: nombre, a: hechas, b: todas });
+            });
+            if (!ok) nota.textContent = T('No se ha podido descargar el manifiesto del NAP.');
+            pintaBoton();
+        });
+        if (region && !select.value) select.value = region;
+    }
+
+    window.Nap = {
+        aseguraViewport, aseguraZona, paradasCargadas, salidas, busca, pintaPanel,
+        precargaRegion, olvidaRegion, resumenRegion, cargaManifiesto,
+        get region() { return region; },
+        get versionCargadas() { return versionCargadas; },
+        get cuantasCargadas() { return cargadas.size; }
+    };
+})();

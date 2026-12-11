@@ -182,7 +182,7 @@
     function mideTrozo(pts) {
         const acum = [0];
         for (let i = 1; i < pts.length; i++) acum.push(acum[i - 1] + mts(pts[i - 1], pts[i]));
-        return { pts, acum, largo: acum[acum.length - 1] };
+        return { pts, acum, largo: acum[acum.length - 1], carril: pts.carril || 0 };
     }
 
     // Cose segmentos adyacentes aunque en el GeoJSON vengan invertidos
@@ -217,29 +217,24 @@
     }
 
     function trazosDe(linea, modo) {
-        const red = window.Red && window.Red.capa;
-        if (!red || !red.getLayers) return null;
-        const n = red.getLayers().length;
-        const sello = n + ':' + generacionRed;
+        // La geometría que manda es la pintada, registrada por network.js en
+        // Linea con su carril. Antes se pescaba de las capas del mapa y, si
+        // la red aún no había cargado, el estimado caía a la recta entre
+        // paradas: volando fuera de su línea.
+        if (!window.Linea) return null;
+        const gen = window.Linea.registro.generacion;
+        const sello = gen + ':' + generacionRed;
         if (sello !== trazoSello) { TRAZO.clear(); CAMINO_PAR.clear(); trazoSello = sello; }
         const nom = String(linea || '').toUpperCase();
         const llave = (modo || '') + ':' + nom;
         if (TRAZO.has(llave)) return TRAZO.get(llave);
-        const crudos = [];
-        red.eachLayer(l => {
-            if (l._nombre !== nom || !l.getLatLngs) return;
-            if (modo && l._modo && l._modo !== modo) return;
-            const pts = l.getLatLngs();
-            if (!Array.isArray(pts) || pts.length < 2 || typeof pts[0].lat !== 'number') return;
-            const medio = pts[Math.floor(pts.length / 2)], ultimo = pts[pts.length - 1];
-            if (crudos.some(t => t.length === pts.length
-                && t[0].lat === pts[0].lat && t[0].lng === pts[0].lng
-                && t[t.length - 1].lat === ultimo.lat && t[t.length - 1].lng === ultimo.lng
-                && t[Math.floor(t.length / 2)].lat === medio.lat
-                && t[Math.floor(t.length / 2)].lng === medio.lng)) return;
-            crudos.push(pts);
-        });
-        const trozos = crudos.length ? coseTrozos(crudos) : null;
+        const crudos = window.Linea.trozosDe(modo, nom);
+        const trozos = crudos && crudos.length
+            ? crudos.map(tr => ({
+                pts: tr.pts.map(q => ({ lat: q[0], lng: q[1] })),
+                acum: tr.acum, largo: tr.largo, carril: tr.carril || 0
+            }))
+            : null;
         TRAZO.set(llave, trozos);
         return trozos;
     }
@@ -282,6 +277,7 @@
         }
         pts.push({ lat: pFin[0], lng: pFin[1] });
         if (rev) pts.reverse();
+        pts.carril = tr.carril || 0;
         return pts;
     }
 
@@ -407,52 +403,39 @@
     function porLaVia(linea, modo, a, b, f) {
         const cam = tramoVia(linea, modo, a, b);
         if (!cam || !(cam.largo > 0)) return null;
-        return enMetro(cam, cam.largo * Math.max(0, Math.min(1, f)));
+        const p = window.Linea
+            ? window.Linea.enArco({ pts: cam.pts.map(q => [q.lat, q.lng]), acum: cam.acum, largo: cam.largo },
+                                  cam.largo * Math.max(0, Math.min(1, f)))
+            : null;
+        if (!p) return enMetro(cam, cam.largo * Math.max(0, Math.min(1, f)));
+        const px = window.Red && window.Red.desvioPx ? window.Red.desvioPx(cam.carril || 0) : 0;
+        const q = window.Linea.aplicaCarril(elMapa(),
+            { lat: p.lat, lon: p.lon, dir: p.dir, carril: cam.carril || 0 }, px);
+        return [q.lat, q.lon];
     }
 
     function puntoDe(PARADA, r, u, linea, modo) {
         const j = Math.max(0, Math.min(r.stops.length - 2, Math.floor(u)));
         const f = Math.max(0, Math.min(1, u - j));
         const a = PARADA.get(r.stops[j]), b = PARADA.get(r.stops[j + 1]);
-        if (!a) return null;
-        if (!b) return [a[1], a[2]];
+        if (!a || !b) return null;
         const via = porLaVia(linea, modo, a, b, f);
         if (via) return via;
+        // Sin camino por la vía entre las dos paradas: se proyecta el punto
+        // interpolado sobre el trazado pintado si está cerca; si no hay
+        // trazado o queda lejos, no se pinta. La recta entre paradas
+        // cruzando manzanas ya no es una opción.
         const recto = [a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
-        const trozos = trazosDe(linea, modo);
-        if (trozos) {
-            let mejor = null;
-            for (const tr of trozos) {
-                const pr = proyecta(tr, recto[0], recto[1]);
-                if (!mejor || pr.d < mejor.d) mejor = { tr, s: pr.s, d: pr.d };
-            }
-            if (mejor && mejor.d <= 450) return enMetro(mejor.tr, mejor.s);
-            // Si el punto recto cae en mitad de un parque lejos de la línea,
-            // preferimos la parada anterior/siguiente antes que cruzar el campo.
-            const cerca = f < 0.5 ? a : b;
-            return pegaAlTrazado([cerca[1], cerca[2]], linea, modo);
-        }
-        return recto;
+        return pegaAlTrazado(recto, linea, modo);
     }
 
     function pegaAlTrazado(p, linea, modo) {
-        const red = window.Red && window.Red.capa;
-        if (!red) return p;
-        const nom = String(linea || '').toUpperCase();
-        let mejor = null, mejorD = Infinity;
-        const cos = Math.cos(p[0] * Math.PI / 180);
-        red.eachLayer(l => {
-            if (l._nombre !== nom || !l.getLatLngs) return;
-            if (modo && l._modo && l._modo !== modo) return;
-            const pts = l.getLatLngs();
-            for (let i = 1; i < pts.length; i++) {
-                const q = cercaDelSegmento(p, pts[i - 1], pts[i], cos);
-                if (q.d2 < mejorD) { mejorD = q.d2; mejor = q.p; }
-            }
-        });
-        if (!mejor) return p;
-        const metros = Math.sqrt(mejorD) * 111320;
-        return metros <= SALTO ? mejor : p;
+        if (!window.Linea || !p) return null;
+        const proy = window.Linea.proyecta(modo, linea, p[0], p[1], window.Linea.MAX_DESVIO_EST);
+        if (!proy) return null;
+        const px = window.Red && window.Red.desvioPx ? window.Red.desvioPx(proy.carril) : 0;
+        const q = window.Linea.aplicaCarril(elMapa(), proy, px);
+        return [q.lat, q.lon];
     }
 
     function cercaDelSegmento(p, a, b, cos) {
@@ -667,13 +650,10 @@
                 const p = puntoDe(tabla.par, x.r, uAct, x.datos.linea, x.datos.modo);
                 if (p) pos = p;
             }
-            if (!pos) {
-                pos = [
-                    x.de[0] + (x.a[0] - x.de[0]) * k,
-                    x.de[1] + (x.a[1] - x.de[1]) * k
-                ];
-            }
-            x.marker.setLatLng(pos);
+            // Sin punto sobre la vía en este frame, el icono se queda donde
+            // estaba —sobre su línea— en vez de atajar en recta.
+            if (pos) x.marker.setLatLng(pos);
+            else if (k >= 1) x.marker.setLatLng(x.a);
             if (k >= 1) { x.llegado = true; x.uActual = x.uA; }
             else moviendo = true;
         });
@@ -1010,7 +990,7 @@
 
                 const pos = puntoDe(tabla.par, r, u, v.linea, v.modo);
                 if (!pos) return;
-                v.pos = pegaAlTrazado(pos, v.linea, v.modo);
+                v.pos = pegaAlTrazado(pos, v.linea, v.modo) || pos;
                 v.faltan = v.seg / 60;
 
                 const j = Math.max(0, Math.min(r.stops.length - 2, Math.floor(u)));
@@ -1030,7 +1010,7 @@
                 if (v.parado) {
                     const par = tabla.par.get(r.stops[Math.min(r.stops.length - 1, j + 1)]);
                     v.enParada = (par || [v.siguiente])[0];
-                    if (par) v.pos = pegaAlTrazado([par[1], par[2]], v.linea, v.modo);
+                    if (par) v.pos = pegaAlTrazado([par[1], par[2]], v.linea, v.modo) || v.pos;
                 }
                 vistos.add(v.clave);
                 coloca(v, r);

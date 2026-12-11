@@ -23,19 +23,19 @@
 
     // A qué zoom aparece cada modo. El bus tarda más porque hay un orden de
     // magnitud más paradas que de todo lo demás junto.
-    const DESDE = { train: 11, fgc: 12, metro: 12, tram: 13, bus: 15, hbus: 15, cbus: 15 };
+    const DESDE = { train: 11, fgc: 12, metro: 12, tram: 13, bus: 15, hbus: 15, cbus: 15, nap: 14 };
     const TOPE = 500;            // nunca más puntos que esto a la vez
     const COLOR = {
         train: '#e8500f', fgc: '#f07d00', metro: '#CE1126',
-        tram: '#008e78', bus: '#DA291C', amb: '#F5B300', hbus: '#7b3fa0', cbus: '#5B6B7B'
+        tram: '#008e78', bus: '#DA291C', amb: '#F5B300', hbus: '#7b3fa0', cbus: '#5B6B7B', nap: '#5B6B7B'
     };
     const MODO = { train: 'renfe', fgc: 'fgc', metro: 'metro', tram: 'tram',
-                   bus: 'bus', hbus: 'altres', cbus: 'altres' };
+                   bus: 'bus', hbus: 'altres', cbus: 'altres', nap: 'nap' };
     // TMB y AMB comparten el tipo 'bus' (la misma señal, la misma ficha), así
     // que el operador no se sabe por el tipo: va marcado en la parada (s.amb).
     const capaDe = s => (s.amb ? 'amb' : (MODO[s.type] || 'renfe'));
     // …pero para pintar, los tres son un bus: pastilla, señal y poste.
-    const ES_BUS = { bus: 1, hbus: 1, cbus: 1 };
+    const ES_BUS = { bus: 1, hbus: 1, cbus: 1, nap: 1 };
 
     let capa = null, puestas = new Map(), pendiente = null;
     // El índice de toda Catalunya no se pide hasta que el zoom lo justifica
@@ -137,7 +137,7 @@
             const ls = LIN_TRAM[s.name] || [];
             return { ls, cols: pinta(ls, COL_TRAM, '#008e78') };
         }
-        if (s.type === 'bus' || s.type === 'hbus' || s.type === 'cbus') {
+        if (s.type === 'bus' || s.type === 'hbus' || s.type === 'cbus' || s.type === 'nap') {
             const raw = Array.isArray(s.lines) ? s.lines.join(' ') : String(s.lines || '');
             const ls = raw.split(/[,;\s]+/).filter(Boolean);
             const cols = s.mixta ? [COLOR.bus, COLOR.amb] : [s.amb ? COLOR.amb : COLOR[s.type]];
@@ -149,17 +149,17 @@
     // El dibujo: la forma dice el modo (el metro cuadrado, el tren con esquina,
     // FGC, Renfe, tram y bus en pastilla) y la barra de abajo lleva el
     // color de cada línea que para ahí.
-    const GLIFO = { metro: 'M', train: '', fgc: '', tram: '', bus: '', hbus: '', cbus: '' };
+    const GLIFO = { metro: 'M', train: '', fgc: '', tram: '', bus: '', hbus: '', cbus: '', nap: '' };
     const FORMA = { metro: 'romb', train: 'past', fgc: 'past', tram: 'past',
-                    bus: 'past', hbus: 'past', cbus: 'past' };
+                    bus: 'past', hbus: 'past', cbus: 'past', nap: 'past' };
     // Quién va en un panel de señal (marco del color de la línea + panel con
     // la marca del operador). El bus lleva panel blanco con el bus en negro;
     // FGC, Renfe y el TRAM llevan su anagrama en blanco sobre el color de la
     // casa. El tranvía dibujado de frente que había antes era un dibujo mío:
     // ahora enseña el anagrama de verdad, el mismo que lleva en el costado.
-    const PANEL = { bus: '#fff', hbus: '#fff', cbus: '#fff',
+    const PANEL = { bus: '#fff', hbus: '#fff', cbus: '#fff', nap: '#fff',
                     fgc: '#93d500', train: '#5b064b', tram: '#008e78' };
-    const TINTA = { bus: '#15181c', hbus: '#15181c', cbus: '#15181c',
+    const TINTA = { bus: '#15181c', hbus: '#15181c', cbus: '#15181c', nap: '#15181c',
                     fgc: '#fff', train: '#fff', tram: '#fff' };
 
     // --- EL ROMBO DE UNA ESTACIÓN CON VARIAS LÍNEAS -------------------------
@@ -254,7 +254,7 @@
         const glifo = g ? `<span class="pd-g">${g}</span>`
             : (PANEL[s.type] && window.Logos
                 ? `<i class="pd-panel${s.type === 'bus' || s.type === 'hbus' || s.type === 'cbus' ? '' : ' pd-marca'}" style="--p:${PANEL[s.type]}">`
-                  + window.Logos.marca(s.type, TINTA[s.type], 'pd-svg pd-mk pd-mk-' + s.type)
+                  + window.Logos.marca(s.type === 'nap' ? 'cbus' : s.type, TINTA[s.type], 'pd-svg pd-mk pd-mk-' + s.type)
                   + '</i>'
                 : '<svg viewBox="0 0 16 16" class="pd-svg">'
                   + '<rect x="3" y="2" width="10" height="10" rx="2"/>'
@@ -409,6 +409,9 @@
                 })));
             }
         }
+        // España entera (NAP) va la última: donde ya hay señal propia, la
+        // propia manda y la del NAP ni se pinta (ver ocupadas en pinta()).
+        if (activo('nap') && window.Nap) mete(window.Nap.paradasCargadas());
         out._incompleto = incompleto;
         return out;
     }
@@ -417,7 +420,8 @@
     async function listado() {
         const clave = JSON.stringify(window.Capas ? window.Capas.estado : {}) +
             (typeof catBusData !== 'undefined' && catBusData ? '+cat' : '') +
-            (quiereCat ? '+tot' : '');
+            (quiereCat ? '+tot' : '') +
+            (window.Nap ? '+nap' + window.Nap.versionCargadas : '');
         if (memo && memoClave === clave) return memo;
         // Concurrentes con la misma clave comparten carga; una lista que
         // llegó incompleta (fuente caída o tardía) no se memoriza, para que
@@ -525,6 +529,10 @@
         const b = m.getBounds().pad(0.12);
         cargaTram();
         if (z >= DESDE.fgc) cargaFgc();
+        // Las celdas del NAP que intersectan lo que se mira (nap.js pone
+        // el tope y la caché); sin esto, fuera de Catalunya no hay paradas.
+        if (activo('nap') && window.Nap) await window.Nap.aseguraViewport(b, z);
+        if (miGeneracion !== generacionPinta) return;
         if (z >= ZOOM_BOCA) await cargaBocas();
         if (z >= DESDE.cbus && activo('altres')) quiereCat = true;
 
@@ -536,6 +544,7 @@
         // códigos distintos. Se queda la primera que llega (las de arriba, que
         // son las que tienen tiempo real) y las demás no se pintan encima.
         const ocupadas = new Set();
+        const propias = new Set();   // señales de fuente propia, para el NAP
         const celda = (lat, lon) => Math.round(lat * 4000) + '_' + Math.round(lon * 3000);
         const yaHay = (lat, lon) => {
             const a = Math.round(lat * 4000), b = Math.round(lon * 3000);
@@ -549,7 +558,7 @@
             candidatos.get(pt.type).push(pt);
         };
         for (const s of lista) {
-            if (z < (DESDE[s.type] || 14)) continue;
+            if (z < (s.desde || DESDE[s.type] || 14)) continue;
             if (!activo(capaDe(s))) continue;
             if (s.lat == null) continue;
             // A pie de calle la estación de metro se abre en sus bocas: cada
@@ -567,6 +576,17 @@
                 continue;
             }
             if (!b.contains([s.lat, s.lon])) continue;
+            if (s.type === 'nap') {
+                // Donde solapa con fuente propia manda la propia.
+                const a = Math.round(s.lat * 4000), bb = Math.round(s.lon * 3000);
+                let encima = false;
+                for (let i = -1; i <= 1 && !encima; i++)
+                    for (let j = -1; j <= 1; j++)
+                        if (propias.has((a + i) + '_' + (bb + j))) { encima = true; break; }
+                if (encima) continue;
+            } else {
+                propias.add(celda(s.lat, s.lon));
+            }
             if (ES_BUS[s.type]) {
                 if (yaHay(s.lat, s.lon)) continue;
                 ocupadas.add(celda(s.lat, s.lon));
@@ -577,7 +597,7 @@
         // cercanía al centro: antes el orden fijo de operador dejaba a
         // AMB/altres sin paradas en zonas densas aunque su capa estuviera on.
         const centro = b.getCenter();
-        const ordenTipos = ['train', 'fgc', 'tram', 'metro', 'bus', 'hbus', 'cbus'];
+        const ordenTipos = ['train', 'fgc', 'tram', 'metro', 'bus', 'hbus', 'cbus', 'nap'];
         for (const tipo of ordenTipos) {
             const arr = candidatos.get(tipo);
             if (arr) arr.sort((p, q) =>
@@ -703,7 +723,7 @@
 
     // Separa en pantalla las señales de estaciones/paradas que caen una encima
     // de otra (como Metro La Sagrera y Renfe La Sagrera-Meridiana, o Catalunya)
-    const ORDEN_TIPO = { metro: 0, train: 1, fgc: 2, tram: 3, bus: 4, hbus: 5, cbus: 6 };
+    const ORDEN_TIPO = { metro: 0, train: 1, fgc: 2, tram: 3, bus: 4, hbus: 5, cbus: 6, nap: 7 };
     function separaSolapadas() {
         const m = elMapa();
         if (!m || !m.latLngToContainerPoint || !puestas.size) return;

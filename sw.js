@@ -3,11 +3,11 @@
 // Los datos en tiempo real (iBus, iMetro, iTransit, TRAM, FGC, AMB, relé)
 // NUNCA se cachean: sin red deben fallar al instante para que la app active
 // el respaldo de horarios GTFS compilados.
-const CACHE = 'transport-bcn-v151';
+const CACHE = 'transport-bcn-v155';
 const DATA_CACHE = 'transport-bcn-data-v2';
 const SHELL = [
     './', './index.html', './styles.css', './app.js', './db.js',
-    './fichas.js', './bottom_sheet.js', './capas.js', './network.js', './paradas.js',
+    './fichas.js', './nap-rt.js', './viaje.js', './trayecto.js', './bottom_sheet.js', './capas.js', './linea.js', './network.js', './paradas.js', './nap.js',
     './vehicles.js', './estimados.js', './encuadre.js', './logos.js', './timeline.js',
     './assets/leaflet.polylineoffset.js',
     './icon-192.png', './favicon-64.png', './manifest.webmanifest', './assets/mark-donut.png'

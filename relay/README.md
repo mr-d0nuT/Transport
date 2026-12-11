@@ -1,10 +1,11 @@
 # Relé de Som-hi!
 
-Un Cloudflare Worker de 150 líneas que hace dos cosas que la app, al ser una web estática, no puede hacer sola:
+Un Cloudflare Worker que hace las cosas que la app, al ser una web estática, no puede hacer sola:
 
 1. **Tiempo real del bus de AMB.** La API de AMB (`/v1/stops/{parada}/realtimes`) da los próximos buses con destino y segundos hasta la llegada —el mismo dato que su app oficial—, pero tiene mal configurado el CORS: el preflight lo permite y la respuesta no lleva la cabecera, así que un navegador la bloquea. Además necesita una clave, que en una web pública quedaría a la vista de todos. El relé la guarda como **secreto** (`AMB_API_KEY`) y nunca la envía al móvil.
 2. **Pasarela autenticada opcional para TMB (`/tmb/v1/…`).** Permite guardar `TMB_APP_ID` y `TMB_APP_KEY` como secretos del Worker y compartir caché en memoria (15 s en tiempo real, 30 s en el planificador y 1 h en geometría estática).
 3. **Pasarela para lo que no tiene CORS**: los ficheros GTFS-RT de AMB, el open data del TRAM, la flota en vivo y los horarios de Renfe (con límite de cuerpo en `POST` y rechazo temprano `403` ante orígenes externos no autorizados).
+4. **GTFS-RT del NAP decodificado (`/nap/rt/<conjunto>`)**: los 36 conjuntos del Punto de Acceso Nacional que publican tiempo real (Bilbobus, Metro Bilbao, EMT Madrid/Málaga, Lurraldebus…), bajados con el secreto `NAP_API_KEY`, decodificados con un lector protobuf propio sin dependencias y servidos como JSON compacto con caché de 20 s. Solo los conjuntos de la tabla generada `nap-rt.json`; detalle e inventario en [`docs/nap-rt.md`](../docs/nap-rt.md).
 
 Solo acepta peticiones desde `mr-d0nut.github.io` (y `localhost` para desarrollar) y solo reenvía a los hosts que usa la app: no es un proxy abierto. Guarda en caché 15 s cada parada, así que por mucha gente que mire la misma parada AMB recibe una petición cada 15 s.
 
@@ -41,9 +42,11 @@ Para que funcione hay que darle acceso **una sola vez**:
 3. Solo si tu token ve más de una cuenta, añade también
    `CLOUDFLARE_ACCOUNT_ID`.
 
-La clave de AMB ya está en el repo como secreto `AMB_API_KEY` y el workflow se
-la pasa al worker. **Nunca** va en el código ni en la página: el worker la tiene
-como secreto suyo y la app solo habla con el worker.
+Las claves de AMB y del NAP ya están en el repo como secretos `AMB_API_KEY`
+y `NAP_API_KEY` y el workflow se las pasa al worker. **Nunca** van en el
+código ni en la página: el worker las tiene como secretos suyos y la app
+solo habla con el worker. La del NAP, además, solo viaja a
+`nap.transportes.gob.es`: el enlace al feed del operador se pide sin ella.
 
 ### Opción C — desde tu terminal
 
@@ -56,7 +59,9 @@ npx wrangler secret put AMB_API_KEY
 
 ## Comprobar que funciona
 
-Abre en el navegador `https://…workers.dev/` → debe decir `"clave": true`.
+Abre en el navegador `https://…workers.dev/` → debe decir `"clave": true` y
+`"nap": true`. Y `https://…workers.dev/nap/rt/1259` → los buses de Bilbobus
+en JSON (o `errores`/`fuentes` diciendo qué fichero no responde).
 
 `https://…workers.dev/amb/stops/108741/realtimes` → los próximos buses del Hospital Esperit Sant (B2, B5, B14, B24, B81, M30).
 

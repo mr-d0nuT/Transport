@@ -15,12 +15,16 @@
 //   GET  /amb/stops/{código}            → qué hay en esa parada (marquesina, poste…)
 //   GET  /tmb/v1/{ruta}                 → pasarela autenticada y cacheada a api.tmb.cat
 //   GET  /renfe/flota?bbox=S,W,N,E      → dónde está ahora cada tren de Renfe
+//   GET  /nap/rt/{conjunto}             → GTFS-RT del NAP decodificado a JSON
 //   GET  /?url={https://…}              → pasarela GET a un host de la lista
 //   POST /?url={https://…}              → pasarela POST limitada (horarios de Renfe)
 //
 // Despliegue: ver relay/README.md
 
+import NAP_RT from './nap-rt.js';
+
 const AMB_API = 'https://api.ambmobilitat.cat/v1';
+const NAP_API = 'https://nap.transportes.gob.es/api';
 const TMB_API = 'https://api.tmb.cat';
 const MAX_POST_BYTES = 64 * 1024; // 64 KB sobran para consultas de horarios de Renfe
 
@@ -44,7 +48,7 @@ const HOSTS = new Set([
 
 const TTL = {
     realtimes: 15, paso: 20, avisos: 900, parada: 86400, flota: 20,
-    tmbVivo: 15, tmbPlan: 30, tmbRed: 3600
+    tmbVivo: 15, tmbPlan: 30, tmbRed: 3600, napRt: 20
 }; // segundos
 
 const ESPERA_UPSTREAM = 8000;
@@ -294,6 +298,578 @@ function recortaBbox(trenes, bbox) {
     return trenes.filter(t => t.lat >= s && t.lat <= n && t.lon >= o && t.lon <= e);
 }
 
+// ===========================================================================
+// GTFS-RT del NAP (Punto de Acceso Nacional) → JSON compacto
+// ---------------------------------------------------------------------------
+// El manifiesto del NAP (nap-catalog.json) trae 86 ficheros GTFS-RT en 36
+// conjuntos y 67 SIRI en 28, pero no dice qué es cada fichero: no distingue
+// VehiclePositions de TripUpdates ni de Alerts (1, 2 o 3 ficheros por
+// conjunto, todos «GTFS RT»). Por eso aquí se descargan TODOS los ficheros
+// RT del conjunto, se decodifica cada uno y se fusiona por tipo de entidad:
+// el que traiga posiciones aporta vehículos, el de viajes aporta retrasos y
+// el de avisos, alertas. Si un fichero falla y otro responde, se sirve lo
+// que haya y se cuenta el fallo en `errores`; solo si fallan todos se
+// devuelve error (y cacheado() sirve el último dato válido, marcado).
+//
+// La allowlist es la tabla generada relay/nap-rt.json (scripts/
+// nap_rt_table.py): solo se piden los ficheros de esos 36 conjuntos, nunca
+// una URL que mande el cliente. La clave del NAP vive como secreto del
+// worker (NAP_API_KEY, la sube el workflow relay.yml igual que AMB_API_KEY)
+// y solo viaja a nap.transportes.gob.es: el enlace temporal que devuelve
+// downloadLink apunta al operador y se pide SIN la clave, para no regalarla
+// a cada host de la lista.
+//
+// El decodificador protobuf es propio y mínimo a propósito: el worker no
+// tiene dependencias y GTFS-RT usa un puñado de mensajes (FeedMessage,
+// VehiclePosition, TripUpdate, Alert). Lee el formato wire genérico y
+// extrae solo los campos que la app pinta; lo desconocido se salta. También
+// acepta la variante JSON de GTFS-RT, que algunos operadores publican en
+// vez del protobuf.
+// ===========================================================================
+
+const NAP_CONJUNTOS = new Map((NAP_RT.conjuntos || []).map(c => [String(c.id), c]));
+const MAX_FEED_BYTES = 16 * 1024 * 1024;
+const MAX_ENTIDADES = 20000;
+const MAX_VEHICULOS = 6000;
+const MAX_VIAJES = 4000;
+const MAX_PARADAS_VIAJE = 24;
+const MAX_ALERTAS = 60;
+
+// --- lector wire de protobuf ------------------------------------------------
+// Cada campo: { n: número, w: wire type, v: BigInt | Uint8Array | bits }.
+// Todo lo que se salga del buffer es un error, no un dato a medias: un feed
+// corrupto debe fallar entero y dejar que stale-if-error haga su trabajo.
+function camposProto(bytes) {
+    const campos = [];
+    let pos = 0;
+    const varint = () => {
+        let valor = 0n, desplazamiento = 0n;
+        for (let i = 0; i < 10; i++) {
+            if (pos >= bytes.length) throw new Error('protobuf truncado');
+            const b = bytes[pos++];
+            valor |= BigInt(b & 0x7f) << desplazamiento;
+            if (!(b & 0x80)) return valor;
+            desplazamiento += 7n;
+        }
+        throw new Error('varint demasiado largo');
+    };
+    while (pos < bytes.length) {
+        const clave = varint();
+        const n = Number(clave >> 3n), w = Number(clave & 7n);
+        if (!n) throw new Error('campo protobuf 0');
+        if (w === 0) {
+            campos.push({ n, w, v: varint() });
+        } else if (w === 2) {
+            const len = Number(varint());
+            if (len < 0 || pos + len > bytes.length) throw new Error('protobuf truncado');
+            campos.push({ n, w, v: bytes.subarray(pos, pos + len) });
+            pos += len;
+        } else if (w === 5 || w === 1) {
+            const len = w === 5 ? 4 : 8;
+            if (pos + len > bytes.length) throw new Error('protobuf truncado');
+            campos.push({ n, w, v: bytes.subarray(pos, pos + len) });
+            pos += len;
+        } else {
+            // Grupos (3/4, obsoletos) y wire types imposibles: no es GTFS-RT.
+            throw new Error('wire type no soportado: ' + w);
+        }
+        if (campos.length > 400000) throw new Error('demasiados campos protobuf');
+    }
+    return campos;
+}
+const deCampo = (campos, n) => campos.filter(c => c.n === n);
+const primero = (campos, n) => deCampo(campos, n)[0] || null;
+const textoProto = c => (c && c.w === 2 ? new TextDecoder().decode(c.v) : '');
+const enteroProto = c => (c && c.w === 0 ? Number(c.v) : null);
+// delay y compañía son int32: en el wire vienen con extensión de signo a 64 bits.
+const conSignoProto = c => (c && c.w === 0 ? Number(BigInt.asIntN(64, c.v)) : null);
+function flotanteProto(c) {
+    if (!c) return null;
+    const dv = new DataView(c.v.buffer, c.v.byteOffset, c.v.byteLength);
+    if (c.w === 5) return dv.getFloat32(0, true);
+    if (c.w === 1) return dv.getFloat64(0, true);
+    return null;
+}
+const coordOk = (lat, lon) => Number.isFinite(lat) && Number.isFinite(lon)
+    && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180 && !(lat === 0 && lon === 0);
+const redondea = (x, decimales) => {
+    const f = 10 ** decimales;
+    return Math.round(x * f) / f;
+};
+// Los IDs del NAP se prefijan con el conjunto, igual que en el build de
+// celdas (build_nap.py): «1161:53» es la línea 53 de Alavabus y casa con la
+// línea compilada del mismo nombre. Sin prefijo, cada operador numera las
+// suyas desde 1 y se pisan entre sí.
+const prefija = (conjunto, id) => (id ? `${conjunto}:${id}` : '');
+
+function viajeDescriptorProto(bytes) {
+    if (!bytes) return {};
+    const c = camposProto(bytes);
+    return {
+        viaje: textoProto(primero(c, 1)),
+        inicio: textoProto(primero(c, 2)),
+        fecha: textoProto(primero(c, 3)),
+        linea: textoProto(primero(c, 5)),
+        sentido: enteroProto(primero(c, 6))
+    };
+}
+function vehiculoDescriptorProto(bytes) {
+    if (!bytes) return {};
+    const c = camposProto(bytes);
+    return { id: textoProto(primero(c, 1)), etiqueta: textoProto(primero(c, 2)) };
+}
+
+function vehiculoProto(bytes, entidadId, conjunto) {
+    const c = camposProto(bytes);
+    const viaje = viajeDescriptorProto((primero(c, 1) || {}).v);
+    const posC = primero(c, 2);
+    if (!posC) return null;               // sin posición no hay nada que pintar
+    const pos = camposProto(posC.v);
+    const lat = flotanteProto(primero(pos, 1));
+    const lon = flotanteProto(primero(pos, 2));
+    if (!coordOk(lat, lon)) return null;
+    const veh = vehiculoDescriptorProto((primero(c, 8) || {}).v);
+    // Sin identificador estable no se pinta (misma regla que FGC/Renfe en el
+    // cliente): el del vehículo manda, y si no, el de la entidad o el viaje.
+    const id = veh.id || veh.etiqueta || entidadId || viaje.viaje;
+    if (!id) return null;
+    const rumbo = flotanteProto(primero(pos, 3));
+    const velocidadMs = flotanteProto(primero(pos, 5));
+    const parada = textoProto(primero(c, 7));
+    return {
+        id: String(id),
+        linea: viaje.linea || '',
+        lineaId: prefija(conjunto, viaje.linea),
+        viaje: viaje.viaje || '',
+        lat: redondea(lat, 5),
+        lon: redondea(lon, 5),
+        rumbo: Number.isFinite(rumbo) ? redondea(rumbo, 0) : null,
+        // GTFS-RT da m/s; la app y quien lea el JSON piensan en km/h.
+        velocidad: Number.isFinite(velocidadMs) ? redondea(velocidadMs * 3.6, 0) : null,
+        ts: enteroProto(primero(c, 5)),
+        parada,
+        paradaId: prefija(conjunto, parada),
+        secuencia: enteroProto(primero(c, 3)),
+        // 0 llegando, 1 parado en la parada, 2 en tránsito hacia ella.
+        estado: enteroProto(primero(c, 4)),
+        ocupacion: enteroProto(primero(c, 10))
+    };
+}
+
+function eventoParadaProto(bytes) {
+    if (!bytes) return {};
+    const c = camposProto(bytes);
+    return { retraso: conSignoProto(primero(c, 1)), hora: enteroProto(primero(c, 2)) };
+}
+function viajeProto(bytes, conjunto) {
+    const c = camposProto(bytes);
+    const viaje = viajeDescriptorProto((primero(c, 1) || {}).v);
+    const veh = vehiculoDescriptorProto((primero(c, 2) || {}).v);
+    if (!viaje.viaje && !viaje.linea) return null;
+    const paradas = deCampo(c, 3).slice(0, MAX_PARADAS_VIAJE).map(p => {
+        const pc = camposProto(p.v);
+        const llegada = eventoParadaProto((primero(pc, 2) || {}).v);
+        const salida = eventoParadaProto((primero(pc, 3) || {}).v);
+        const parada = textoProto(primero(pc, 4));
+        return {
+            parada,
+            paradaId: prefija(conjunto, parada),
+            secuencia: enteroProto(primero(pc, 1)),
+            llegada: llegada.hora,
+            salida: salida.hora,
+            retraso: llegada.retraso != null ? llegada.retraso : salida.retraso,
+            // 0 programada, 1 omitida, 2 sin dato, 3 no programada.
+            relacion: enteroProto(primero(pc, 5))
+        };
+    });
+    return {
+        id: viaje.viaje || '',
+        linea: viaje.linea || '',
+        lineaId: prefija(conjunto, viaje.linea),
+        sentido: viaje.sentido,
+        vehiculo: veh.id || veh.etiqueta || '',
+        // Segundos de retraso del viaje (negativo = adelanto), si lo dice.
+        retraso: conSignoProto(primero(c, 5)),
+        ts: enteroProto(primero(c, 4)),
+        paradas
+    };
+}
+
+function textoTraducidoProto(bytes) {
+    if (!bytes) return '';
+    const traducciones = deCampo(camposProto(bytes), 1).map(t => {
+        const tc = camposProto(t.v);
+        return { texto: textoProto(primero(tc, 1)), idioma: textoProto(primero(tc, 2)) };
+    }).filter(t => t.texto);
+    const elegida = traducciones.find(t => /^es/i.test(t.idioma))
+        || traducciones.find(t => /^ca/i.test(t.idioma))
+        || traducciones[0];
+    return elegida ? elegida.texto : '';
+}
+function alertaProto(bytes, entidadId, conjunto) {
+    const c = camposProto(bytes);
+    const titulo = textoTraducidoProto((primero(c, 6) || {}).v);
+    const texto = textoTraducidoProto((primero(c, 7) || {}).v);
+    if (!titulo && !texto) return null;
+    const lineas = [], paradas = [];
+    for (const sel of deCampo(c, 2)) {
+        const sc = camposProto(sel.v);
+        const linea = textoProto(primero(sc, 2));
+        const parada = textoProto(primero(sc, 5));
+        if (linea) lineas.push(prefija(conjunto, linea));
+        if (parada) paradas.push(prefija(conjunto, parada));
+    }
+    const periodo = primero(c, 1);
+    let desde = null, hasta = null;
+    if (periodo) {
+        const pc = camposProto(periodo.v);
+        desde = enteroProto(primero(pc, 1));
+        hasta = enteroProto(primero(pc, 2));
+    }
+    return {
+        id: entidadId || '',
+        titulo: titulo.slice(0, 200),
+        texto: texto.slice(0, 600),
+        causa: enteroProto(primero(c, 3)),
+        efecto: enteroProto(primero(c, 4)),
+        lineas: [...new Set(lineas)],
+        paradas: [...new Set(paradas)],
+        desde, hasta
+    };
+}
+
+// FeedMessage → { ts, vehiculos, viajes, alertas, entidades }
+function decodificaGtfsRt(bytes, conjunto) {
+    const campos = camposProto(bytes);
+    const cabecera = primero(campos, 1);
+    let ts = null;
+    if (cabecera) ts = enteroProto(primero(camposProto(cabecera.v), 3));
+    const vehiculos = [], viajes = [], alertas = [];
+    let entidades = 0;
+    for (const entidad of deCampo(campos, 2)) {
+        if (++entidades > MAX_ENTIDADES) break;
+        const ec = camposProto(entidad.v);
+        if (enteroProto(primero(ec, 2))) continue;    // is_deleted
+        const entidadId = textoProto(primero(ec, 1));
+        const tu = primero(ec, 3), vp = primero(ec, 4), al = primero(ec, 5);
+        if (vp) {
+            const v = vehiculoProto(vp.v, entidadId, conjunto);
+            if (v && vehiculos.length < MAX_VEHICULOS) vehiculos.push(v);
+        }
+        if (tu) {
+            const v = viajeProto(tu.v, conjunto);
+            if (v && viajes.length < MAX_VIAJES) viajes.push(v);
+        }
+        if (al) {
+            const a = alertaProto(al.v, entidadId, conjunto);
+            if (a && alertas.length < MAX_ALERTAS) alertas.push(a);
+        }
+    }
+    return { ts, vehiculos, viajes, alertas, entidades };
+}
+
+// Variante JSON de GTFS-RT (mapeo protobuf→JSON, camelCase; algunos
+// operadores dejan snake_case). Se normaliza a la misma forma que el
+// protobuf para que el resto no distinga el origen.
+function decodificaGtfsRtJson(d, conjunto) {
+    const g = (o, camel, snake) => (o ? (o[camel] != null ? o[camel] : o[snake]) : undefined);
+    const vehiculos = [], viajes = [], alertas = [];
+    const entidades = Array.isArray(d && d.entity) ? d.entity.slice(0, MAX_ENTIDADES) : [];
+    for (const e of entidades) {
+        if (!e || e.isDeleted || e.is_deleted) continue;
+        const vp = e.vehicle;
+        if (vp && vp.position && coordOk(+vp.position.latitude, +vp.position.longitude)) {
+            const viaje = vp.trip || {};
+            const veh = vp.vehicle || {};
+            const id = veh.id || veh.label || e.id || g(viaje, 'tripId', 'trip_id');
+            if (id && vehiculos.length < MAX_VEHICULOS) {
+                const parada = g(vp, 'stopId', 'stop_id') || '';
+                vehiculos.push({
+                    id: String(id),
+                    linea: g(viaje, 'routeId', 'route_id') || '',
+                    lineaId: prefija(conjunto, g(viaje, 'routeId', 'route_id')),
+                    viaje: g(viaje, 'tripId', 'trip_id') || '',
+                    lat: redondea(+vp.position.latitude, 5),
+                    lon: redondea(+vp.position.longitude, 5),
+                    rumbo: Number.isFinite(+vp.position.bearing) && vp.position.bearing != null
+                        ? redondea(+vp.position.bearing, 0) : null,
+                    velocidad: vp.position.speed != null && Number.isFinite(+vp.position.speed)
+                        ? redondea(+vp.position.speed * 3.6, 0) : null,
+                    ts: vp.timestamp != null ? Number(vp.timestamp) : null,
+                    parada,
+                    paradaId: prefija(conjunto, parada),
+                    secuencia: g(vp, 'currentStopSequence', 'current_stop_sequence') != null
+                        ? Number(g(vp, 'currentStopSequence', 'current_stop_sequence')) : null,
+                    estado: typeof vp.currentStatus === 'number' ? vp.currentStatus
+                        : ({ INCOMING_AT: 0, STOPPED_AT: 1, IN_TRANSIT_TO: 2 })[vp.currentStatus || vp.current_status] ?? null,
+                    ocupacion: g(vp, 'occupancyPercentage', 'occupancy_percentage') != null
+                        ? Number(g(vp, 'occupancyPercentage', 'occupancy_percentage')) : null
+                });
+            }
+        }
+        const tu = g(e, 'tripUpdate', 'trip_update');
+        if (tu && viajes.length < MAX_VIAJES) {
+            const viaje = tu.trip || {};
+            const veh = tu.vehicle || {};
+            if (g(viaje, 'tripId', 'trip_id') || g(viaje, 'routeId', 'route_id')) {
+                viajes.push({
+                    id: g(viaje, 'tripId', 'trip_id') || '',
+                    linea: g(viaje, 'routeId', 'route_id') || '',
+                    lineaId: prefija(conjunto, g(viaje, 'routeId', 'route_id')),
+                    sentido: g(viaje, 'directionId', 'direction_id') != null
+                        ? Number(g(viaje, 'directionId', 'direction_id')) : null,
+                    vehiculo: veh.id || veh.label || '',
+                    retraso: tu.delay != null ? Number(tu.delay) : null,
+                    ts: tu.timestamp != null ? Number(tu.timestamp) : null,
+                    paradas: (g(tu, 'stopTimeUpdate', 'stop_time_update') || [])
+                        .slice(0, MAX_PARADAS_VIAJE).map(p => {
+                            const parada = g(p, 'stopId', 'stop_id') || '';
+                            const llegada = p.arrival || {}, salida = p.departure || {};
+                            return {
+                                parada,
+                                paradaId: prefija(conjunto, parada),
+                                secuencia: g(p, 'stopSequence', 'stop_sequence') != null
+                                    ? Number(g(p, 'stopSequence', 'stop_sequence')) : null,
+                                llegada: llegada.time != null ? Number(llegada.time) : null,
+                                salida: salida.time != null ? Number(salida.time) : null,
+                                retraso: llegada.delay != null ? Number(llegada.delay)
+                                    : (salida.delay != null ? Number(salida.delay) : null),
+                                relacion: typeof p.scheduleRelationship === 'number'
+                                    ? p.scheduleRelationship : null
+                            };
+                        })
+                });
+            }
+        }
+        if (e.alert && alertas.length < MAX_ALERTAS) {
+            const trad = t => {
+                const lista = (t && t.translation) || [];
+                const elegida = lista.find(x => /^es/i.test(x.language || ''))
+                    || lista.find(x => /^ca/i.test(x.language || '')) || lista[0];
+                return elegida ? String(elegida.text || '') : '';
+            };
+            const titulo = trad(g(e.alert, 'headerText', 'header_text'));
+            const texto = trad(g(e.alert, 'descriptionText', 'description_text'));
+            if (titulo || texto) {
+                const lineas = [], paradas = [];
+                for (const sel of g(e.alert, 'informedEntity', 'informed_entity') || []) {
+                    const linea = g(sel, 'routeId', 'route_id');
+                    const parada = g(sel, 'stopId', 'stop_id');
+                    if (linea) lineas.push(prefija(conjunto, linea));
+                    if (parada) paradas.push(prefija(conjunto, parada));
+                }
+                alertas.push({
+                    id: e.id || '', titulo: titulo.slice(0, 200), texto: texto.slice(0, 600),
+                    causa: typeof e.alert.cause === 'number' ? e.alert.cause : null,
+                    efecto: typeof e.alert.effect === 'number' ? e.alert.effect : null,
+                    lineas: [...new Set(lineas)], paradas: [...new Set(paradas)],
+                    desde: null, hasta: null
+                });
+            }
+        }
+    }
+    const cabecera = d && d.header;
+    return {
+        ts: cabecera && cabecera.timestamp != null ? Number(cabecera.timestamp) : null,
+        vehiculos, viajes, alertas, entidades: entidades.length
+    };
+}
+
+// --- descarga de un fichero RT ----------------------------------------------
+// La URL del feed la da el NAP (downloadLink), no el cliente; aun así se
+// valida cada salto: solo http(s), sin credenciales incrustadas y nada de
+// hosts locales/privados, que el relé no es una palanca para mirar dentro
+// de ninguna red.
+function esUrlPublica(url) {
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return false;
+    if (url.username || url.password) return false;
+    const host = url.hostname.toLowerCase();
+    if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) return false;
+    if (host === '::1' || host.startsWith('fc') && host.includes(':')
+        || host.startsWith('fd') && host.includes(':') || host.startsWith('fe80')) return false;
+    const ip = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (ip) {
+        const [a, b] = [Number(ip[1]), Number(ip[2])];
+        if (a === 10 || a === 127 || a === 0 || (a === 172 && b >= 16 && b <= 31)
+            || (a === 192 && b === 168) || (a === 169 && b === 254)) return false;
+    }
+    return true;
+}
+
+async function leerBytesLimitado(res, maxBytes) {
+    const decl = parseInt(res.headers.get('Content-Length') || '0', 10);
+    if (decl > maxBytes) throw new Error('feed demasiado grande');
+    if (!res.body) return new Uint8Array(0);
+    const reader = res.body.getReader();
+    const trozos = [];
+    let total = 0;
+    while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > maxBytes) {
+            try { await reader.cancel(); } catch {}
+            throw new Error('feed demasiado grande');
+        }
+        trozos.push(value);
+    }
+    const unido = new Uint8Array(total);
+    let off = 0;
+    for (const t of trozos) { unido.set(t, off); off += t.byteLength; }
+    return unido;
+}
+
+function buscaUrlDescarga(obj, profundidad) {
+    if (!obj || (profundidad || 0) > 5) return null;
+    if (typeof obj === 'string') return /^https?:\/\//i.test(obj.trim()) ? obj.trim() : null;
+    if (Array.isArray(obj)) {
+        for (const v of obj) { const u = buscaUrlDescarga(v, (profundidad || 0) + 1); if (u) return u; }
+        return null;
+    }
+    if (typeof obj === 'object') {
+        for (const clave of ['enlaceDescarga', 'downloadLink', 'url', 'link', 'href']) {
+            const u = buscaUrlDescarga(obj[clave], (profundidad || 0) + 1);
+            if (u) return u;
+        }
+        for (const v of Object.values(obj)) {
+            const u = buscaUrlDescarga(v, (profundidad || 0) + 1);
+            if (u) return u;
+        }
+    }
+    return null;
+}
+
+async function bajaFeedUrl(urlTexto, env) {
+    let actual = new URL(urlTexto);
+    for (let salto = 0; salto < 4; salto++) {
+        if (!esUrlPublica(actual)) throw new Error('enlace de descarga no permitido');
+        const cabeceras = {
+            'Accept': 'application/x-protobuf, application/octet-stream, application/json, */*',
+            'User-Agent': 'transport-bcn-relay/1.0'
+        };
+        // La clave solo vuelve a su casa: si el enlace apunta al operador,
+        // va sin ella.
+        if (actual.hostname === 'nap.transportes.gob.es') cabeceras['ApiKey'] = env.NAP_API_KEY;
+        const r = await fetchConTimeout(actual.href, { redirect: 'manual', headers: cabeceras });
+        if (r.status >= 300 && r.status < 400) {
+            const loc = r.headers.get('Location');
+            if (!loc) throw new Error('redirección sin destino');
+            actual = new URL(loc, actual);
+            continue;
+        }
+        if (!r.ok) throw new Error('feed del operador: ' + r.status);
+        return leerBytesLimitado(r, MAX_FEED_BYTES);
+    }
+    throw new Error('demasiadas redirecciones');
+}
+
+// Un fichero RT → bytes del feed. Camino normal: downloadLink con la clave
+// devuelve el enlace (temporal) al feed vivo del operador. Si eso falla, el
+// download directo (obsoleto pero vivo, es el que usa build_catgtfs.py).
+// Y si downloadLink devuelve el feed tal cual en vez de un enlace, también
+// vale: se distingue porque no es JSON ni una URL suelta.
+async function bajaFicheroRt(ficheroId, env) {
+    let primerError = null;
+    try {
+        const r = await fetchConTimeout(`${NAP_API}/Fichero/downloadLink/${ficheroId}`, {
+            headers: { 'ApiKey': env.NAP_API_KEY, 'Accept': 'application/json',
+                       'User-Agent': 'transport-bcn-relay/1.0' }
+        });
+        if (!r.ok) throw new Error('downloadLink del NAP: ' + r.status);
+        const bytes = await leerBytesLimitado(r, MAX_FEED_BYTES);
+        const texto = new TextDecoder().decode(bytes.subarray(0, 4096)).trimStart();
+        if (texto.startsWith('{') || texto.startsWith('"') || /^https?:\/\//i.test(texto)) {
+            let url = null;
+            try { url = buscaUrlDescarga(JSON.parse(new TextDecoder().decode(bytes))); }
+            catch { url = /^https?:\/\//i.test(texto) ? texto.split(/\s/)[0] : null; }
+            if (!url) throw new Error('downloadLink sin enlace');
+            return await bajaFeedUrl(url, env);
+        }
+        return bytes;
+    } catch (e) {
+        primerError = e;
+    }
+    const r = await fetchConTimeout(`${NAP_API}/Fichero/download/${ficheroId}`, {
+        headers: { 'ApiKey': env.NAP_API_KEY, 'Accept': 'application/octet-stream',
+                   'User-Agent': 'transport-bcn-relay/1.0' }
+    });
+    if (!r.ok) {
+        throw new Error(`fichero ${ficheroId}: ${primerError.message}; download directo: ${r.status}`);
+    }
+    return leerBytesLimitado(r, MAX_FEED_BYTES);
+}
+
+function decodificaFeed(bytes, conjunto) {
+    const texto = new TextDecoder().decode(bytes.subarray(0, 64)).trimStart();
+    if (texto.startsWith('{')) {
+        return decodificaGtfsRtJson(JSON.parse(new TextDecoder().decode(bytes)), conjunto);
+    }
+    return decodificaGtfsRt(bytes, conjunto);
+}
+
+// Todos los ficheros RT del conjunto, fusionados. Devuelve una Response
+// JSON; si ningún fichero responde, lanza y cacheado() decide (stale o 502).
+async function napRt(conjunto, env, bbox, soloVehiculos) {
+    const resultados = await Promise.allSettled(conjunto.rt.map(async ficheroId => {
+        const bytes = await bajaFicheroRt(ficheroId, env);
+        return { ficheroId, feed: decodificaFeed(bytes, conjunto.id) };
+    }));
+    const vehiculos = new Map(), viajes = new Map(), alertas = new Map();
+    const fuentes = [];
+    let ts = null, errores = 0;
+    resultados.forEach((r, i) => {
+        const ficheroId = conjunto.rt[i];
+        if (r.status !== 'fulfilled') {
+            errores++;
+            fuentes.push({ fichero: ficheroId, ok: false,
+                           error: String(r.reason && r.reason.message || r.reason).slice(0, 160) });
+            return;
+        }
+        const feed = r.value.feed;
+        fuentes.push({ fichero: ficheroId, ok: true, entidades: feed.entidades,
+                       vehiculos: feed.vehiculos.length, viajes: feed.viajes.length,
+                       alertas: feed.alertas.length });
+        if (feed.ts != null) ts = ts == null ? feed.ts : Math.max(ts, feed.ts);
+        for (const v of feed.vehiculos) {
+            const previo = vehiculos.get(v.id);
+            if (!previo || (v.ts || 0) >= (previo.ts || 0)) vehiculos.set(v.id, v);
+        }
+        for (const v of feed.viajes) viajes.set(v.id + '|' + v.linea, v);
+        for (const a of feed.alertas) alertas.set(a.id || a.titulo, a);
+    });
+    if (errores === conjunto.rt.length) {
+        throw new Error('ningún fichero RT del conjunto ' + conjunto.id + ' responde');
+    }
+    // El retraso del TripUpdate se cose al vehículo de su viaje: la ficha
+    // del bus enseña «+4» sin que el cliente cruce dos listas.
+    const retrasoPorViaje = new Map();
+    for (const v of viajes.values()) {
+        if (v.id && v.retraso != null) retrasoPorViaje.set(v.id, v.retraso);
+    }
+    let listaVehiculos = [...vehiculos.values()].map(v => ({
+        ...v,
+        retraso: v.viaje && retrasoPorViaje.has(v.viaje) ? retrasoPorViaje.get(v.viaje) : null
+    }));
+    if (bbox) {
+        const [s, o, n, e] = bbox;
+        listaVehiculos = listaVehiculos.filter(v => v.lat >= s && v.lat <= n && v.lon >= o && v.lon <= e);
+    }
+    const cuerpo = {
+        v: 1,
+        conjunto: conjunto.id,
+        nombre: conjunto.nombre,
+        ts,
+        vehiculos: listaVehiculos.slice(0, MAX_VEHICULOS),
+        viajes: soloVehiculos ? [] : [...viajes.values()].slice(0, MAX_VIAJES),
+        alertas: [...alertas.values()].slice(0, MAX_ALERTAS),
+        fuentes,
+        errores
+    };
+    return new Response(JSON.stringify(cuerpo), {
+        status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' }
+    });
+}
+
 export default {
     async fetch(request, env, ctx) {
         const origen = request.headers.get('Origin') || '';
@@ -339,6 +915,50 @@ export default {
                     return json({ error: 'ruta TMB no permitida' }, 403, cors);
                 }
                 res = await tmbProxy(mTmb[1], url.searchParams, env);
+            } else if (/^\/nap\/rt\/\d{1,7}$/.test(url.pathname)) {
+                if (request.method !== 'GET') return json({ error: 'método no permitido' }, 405, cors);
+                const conjunto = NAP_CONJUNTOS.get(String(parseInt(url.pathname.split('/').pop(), 10)));
+                // Allowlist estricta: solo los 36 conjuntos de la tabla
+                // generada del manifiesto, y solo si tienen GTFS-RT.
+                if (!conjunto || !conjunto.rt.length) {
+                    return json({ error: 'conjunto no permitido' }, 404, cors);
+                }
+                if (!env.NAP_API_KEY) {
+                    return json({ error: 'falta el secreto NAP_API_KEY' }, 503, cors);
+                }
+                if (!bboxValido(url.searchParams.get('bbox'))) {
+                    return json({ error: 'bbox no válido' }, 400, cors);
+                }
+                const bboxTexto = url.searchParams.get('bbox');
+                const bbox = bboxTexto
+                    ? bboxTexto.split(',').map(n => Math.round(Number(n) * 1000) / 1000)
+                    : null;
+                const soloVehiculos = url.searchParams.get('solo') === 'vehiculos';
+                const claveCache = `nap-rt:${conjunto.id}:${bbox ? bbox.join(',') : ''}`
+                    + (soloVehiculos ? ':vehiculos' : '');
+                res = await cacheado(claveCache, TTL.napRt,
+                    () => napRt(conjunto, env, bbox, soloVehiculos));
+            } else if (url.pathname === '/nap/rt') {
+                // Inventario ligero para comprobar qué sirve el relé sin
+                // bajar la tabla entera: id, nombre y cuántos ficheros.
+                res = json({
+                    v: 1,
+                    conjuntos: [...NAP_CONJUNTOS.values()]
+                        .filter(c => c.rt.length)
+                        .map(c => ({ id: c.id, nombre: c.nombre, ficheros: c.rt.length,
+                                     comunidades: c.comunidades }))
+                }, 200, cors);
+            } else if (/^\/nap\/siri\/\d{1,7}$/.test(url.pathname)) {
+                // SIRI queda preparado pero no implementado (ver
+                // docs/nap-rt.md): los 28 conjuntos con SIRI tienen también
+                // GTFS-RT, así que no se pierde cobertura, y sin una muestra
+                // real no se inventa un parser XML a ciegas.
+                const conjunto = NAP_CONJUNTOS.get(String(parseInt(url.pathname.split('/').pop(), 10)));
+                if (!conjunto || !conjunto.siri.length) {
+                    return json({ error: 'conjunto sin SIRI' }, 404, cors);
+                }
+                return json({ error: 'SIRI aún no implementado; usa /nap/rt/' + conjunto.id,
+                              conjunto: conjunto.id, ficheros: conjunto.siri }, 501, cors);
             } else if (url.pathname === '/renfe/flota') {
                 if (!bboxValido(url.searchParams.get('bbox'))) {
                     return json({ error: 'bbox no válido' }, 400, cors);
@@ -388,7 +1008,9 @@ export default {
                     ok: true,
                     servicio: 'Relé de Som-hi!',
                     clave: !!env.AMB_API_KEY,
-                    tmb: !!(env.TMB_APP_ID && env.TMB_APP_KEY)
+                    tmb: !!(env.TMB_APP_ID && env.TMB_APP_KEY),
+                    nap: !!env.NAP_API_KEY,
+                    napConjuntos: [...NAP_CONJUNTOS.values()].filter(c => c.rt.length).length
                 }, 200, cors);
             } else {
                 return json({ error: 'ruta no encontrada' }, 404, cors);
@@ -411,3 +1033,7 @@ export default {
         return out;
     }
 };
+
+// Para los tests (tests/test_nap_rt.js): el decodificador se prueba con
+// fixtures protobuf sintéticos sin pasar por la red.
+export { decodificaGtfsRt, decodificaGtfsRtJson };

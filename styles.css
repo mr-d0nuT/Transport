@@ -1596,9 +1596,20 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
     max-width: 108px; overflow: hidden; text-overflow: ellipsis;
 }
 .veh.veh-apinado .veh-r2 { display: none; }
-/* Desplazado por antisolape, la punta y el punto apuntarían a un sitio
-   falso: se retiran y la cápsula se lee como apartada, no como posición. */
-.veh.veh-apinado::before, .veh.veh-apinado::after { display: none; }
+/* Desplazada por antisolape, la cápsula se aparta para leerse pero el ancla
+   se queda sobre la línea: el punto se contra-desplaza hasta el sitio real
+   y una guía une cápsula y ancla. Apartada sí; volando sin referencia, no. */
+.veh.veh-apinado::before {
+    transform: translate(calc(-50% - var(--vdx, 0px)), calc(-1 * var(--vdy, 0px)));
+}
+.veh.veh-apinado::after {
+    left: 50%; bottom: -12px; width: var(--vlen, 0px); height: 2px;
+    border: none; border-radius: 2px;
+    background: var(--cg, var(--c)); opacity: .75;
+    transform-origin: 0 50%;
+    transform: rotate(var(--vang, 0deg));
+    filter: none;
+}
 /* Posición calculada, distinguible a cualquier zoom: aro discontinuo y ≈
    en la pestaña. El GPS real lleva aro continuo y sin ≈. */
 .veh-est .veh-chapa { border-style: dashed; }
@@ -2310,3 +2321,12 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
 @media (prefers-reduced-motion: reduce) {
     .ficha-estado i, .stop-hero { animation: none; }
 }
+/* Panel de España (NAP): región precargada y cobertura honesta */
+.nap-panel { display: flex; flex-direction: column; gap: 7px; }
+.nap-panel p { margin: 0; font-size: .72rem; line-height: 1.35; color: var(--text-soft); }
+.nap-panel label { display: flex; flex-direction: column; gap: 4px;
+    font-size: .68rem; font-weight: 700; color: var(--text-faint); }
+.nap-panel select { width: 100%; padding: 6px; border-radius: 8px;
+    border: 1px solid var(--border-strong); background: var(--bg-deep);
+    color: var(--text); font: 600 .72rem/1.2 system-ui, sans-serif; }
+.nap-panel .nap-nota { color: var(--text-faint); }

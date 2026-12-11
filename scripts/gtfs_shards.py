@@ -18,8 +18,12 @@ saber cómo se ha troceado, mira la parada y pide su fichero.
 
 Los minutos van desde medianoche del día de servicio y pueden pasar de 1440
 (la madrugada se escribe como horas 24-31 del día anterior).
+
+Con index_cells=True (España entera desde el NAP, scripts/build_nap.py) no hay
+stops.json nacional: celdas.json es el manifiesto ligero, <celda>.json trae
+las paradas de cada celda de 0,2° y h/<trozo>.json sus horarios.
 """
-import collections, csv, hashlib, io, json, os, shutil, sys, urllib.request, zipfile
+import collections, csv, hashlib, io, json, math, os, shutil, sys, urllib.request, zipfile
 from datetime import date, timedelta
 
 
@@ -58,6 +62,16 @@ def cell_of(lat, lon, cell=CELL):
     return f"{int(round(lat * cell))}_{int(round(lon * cell))}"
 
 
+def cell_floor(lat, lon, cell=5):
+    """Celda geográfica para el índice nacional: suelo, no redondeo.
+
+    Con cell=5 la celda mide 0,2° y el cliente puede calcular qué ficheros
+    intersectan el viewport con floor(lat*5)/floor(lon*5) sin ambigüedad en
+    los bordes. El troceado histórico (cat-bus/amb-bus/tmb) sigue con round.
+    """
+    return f"{math.floor(lat * cell)}_{math.floor(lon * cell)}"
+
+
 def to_min(hms):
     parts = (hms or "").split(":")
     if len(parts) < 2 or not parts[0].strip().isdigit():
@@ -66,20 +80,35 @@ def to_min(hms):
 
 
 def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None,
-          days_ahead=DAYS_AHEAD, stop_key_fn=None, headers=None, zf=None, cell=CELL):
+          days_ahead=DAYS_AHEAD, stop_key_fn=None, headers=None, zf=None, cell=CELL,
+          index_cells=False, stop_extra=None, fuera_de_horizonte=False):
     """stop_key_fn(fila de stops.txt) -> con qué identificador se guarda cada
     parada. Por defecto el stop_id; TMB necesita el stop_code, que es el número
-    que usan su API y la app ("523" y no "1.523")."""
+    que usan su API y la app ("523" y no "1.523").
+
+    index_cells=True es el modo España entera (NAP): no se publica un
+    stops.json nacional —serían decenas de MB en el teléfono—, sino
+    celdas.json (manifiesto ligero) + <celda>.json con las paradas de cada
+    celda de 0,2° + h/<trozo>.json con sus horarios. stop_extra puede aportar
+    por parada {"operadores": [...], "modos": [...], "comunidades": [...]}.
+    Sin index_cells la salida es exactamente la histórica."""
     stop_key_fn = stop_key_fn or (lambda s: s["stop_id"])
+    stop_extra = stop_extra or {}
     zf = zf or fetch_gtfs(gtfs_url, headers)
-    nombres = set(zf.namelist())
+    # Algunos GTFS traen los .txt dentro de una carpeta o con ./ delante.
+    nombres = {}
+    for nombre in zf.namelist():
+        base = nombre.rsplit("/", 1)[-1].lower()
+        if base not in nombres or "/" not in nombre:
+            nombres[base] = nombre
 
     def rows(name):
-        if name not in nombres:
+        real = nombres.get(name.lower())
+        if not real:
             return
-        with zf.open(name) as f:
+        with zf.open(real) as f:
             for r in csv.DictReader(io.TextIOWrapper(f, "utf-8-sig")):
-                yield {(k or "").strip(): (v or "").strip() for k, v in r.items()}
+                yield {(k or "").strip(): (v or "").strip() for k, v in r.items() if k}
 
     agencias = {}
     for a in rows("agency.txt"):
@@ -90,43 +119,128 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
     multi_agencia = len(set(agencias.values())) > 1
     unica_agencia = next(iter(agencias.values()), "") if len(agencias) == 1 else ""
 
-    routes = {}
+    routes, routes_meta = {}, {}
     for r in rows("routes.txt"):
         if keep_route and not keep_route(r):
             continue
-        op = (agencias.get(r.get("agency_id", ""), "") or unica_agencia) if multi_agencia else ""
-        base = (r["route_short_name"] or r.get("route_long_name", ""),
+        rid = r.get("route_id", "")
+        if not rid:
+            continue
+        operador = agencias.get(r.get("agency_id", ""), "") or unica_agencia
+        op = operador if multi_agencia else ""
+        base = (r.get("route_short_name") or r.get("route_long_name", ""),
                 r.get("route_long_name", ""),
                 (r.get("route_color") or color_default[0]).upper(),
                 (r.get("route_text_color") or color_default[1]).upper())
-        routes[r["route_id"]] = base + ((op,) if op else ())
+        routes[rid] = base + ((op,) if op else ())
+        routes_meta[rid] = (operador, r.get("route_type", ""))
     lines, line_idx = [], {}
     for rid, info in sorted(routes.items(), key=lambda kv: kv[1][0]):
         line_idx[rid] = len(lines)
-        lines.append(list(info))
+        if index_cells:
+            operador, modo = routes_meta[rid]
+            lines.append([info[0], info[1], info[2], info[3], operador, modo, rid])
+        else:
+            lines.append(list(info))
 
-    trips = {t["trip_id"]: t for t in rows("trips.txt") if t["route_id"] in routes}
-
-    # calendario: desde ayer, porque la madrugada es del día de servicio anterior
+    # calendario antes que viajes: con 168 feeds no se puede guardar en RAM
+    # cada trip de cada GTFS, solo los que circulan en el horizonte.
+    # Desde ayer, porque la madrugada es del día de servicio anterior.
     today = date.today()
     horizon = {today + timedelta(d) for d in range(-1, days_ahead)}
     svc_dates = collections.defaultdict(set)
     weekdays = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+
+    def fecha(txt):
+        # GTFS manda YYYYMMDD, pero hay feeds que escriben YYYY-MM-DD y
+        # parsearlo a pelo los dejaba sin ningún servicio vivo.
+        digitos = "".join(ch for ch in (txt or "") if ch.isdigit())
+        if len(digitos) != 8:
+            return None
+        try:
+            return date(int(digitos[:4]), int(digitos[4:6]), int(digitos[6:8]))
+        except ValueError:
+            return None
+
+    def circula(c, d):
+        return str(c.get(weekdays[d.weekday()], "")).strip().lower() in ("1", "true")
+
+    # Servicios vigentes pero fuera del horizonte de 10 días (empiezan la
+    # semana que viene, son de temporada, o el feed caducó hace meses y es
+    # la única fuente de su ciudad): sin esto la ciudad entera desaparecía
+    # del mapa en silencio (Segovia, Santander, Terrassa…). Con
+    # fuera_de_horizonte se les guardan sus fechas REALES más cercanas
+    # —las próximas si vienen, la última si caducó hace menos de 400 días—
+    # y el cliente dice la verdad: «empieza el…» / «horario caducado el…»,
+    # nunca una cuenta atrás inventada. Solo lo pide el build nacional;
+    # el modo histórico (cat/amb/tmb) queda como estaba.
+    candidatas = {}   # service_id -> fechas reales fuera de horizonte
     for c in rows("calendar.txt"):
-        d0 = date(int(c["start_date"][:4]), int(c["start_date"][4:6]), int(c["start_date"][6:]))
-        d1 = date(int(c["end_date"][:4]), int(c["end_date"][4:6]), int(c["end_date"][6:]))
+        d0, d1 = fecha(c.get("start_date", "")), fecha(c.get("end_date", ""))
+        if not d0 or not d1 or not c.get("service_id"):
+            continue
         for d in horizon:
-            if d0 <= d <= d1 and c[weekdays[d.weekday()]] == "1":
+            if d0 <= d <= d1 and circula(c, d):
                 svc_dates[c["service_id"]].add(d)
+        if not fuera_de_horizonte or c["service_id"] in svc_dates:
+            continue
+        futuras = []
+        d = max(today, d0)
+        while d <= min(d1, today + timedelta(370)) and len(futuras) < 3:
+            if circula(c, d):
+                futuras.append(d)
+                d += timedelta(7)
+            else:
+                d += timedelta(1)
+        if futuras:
+            candidatas[c["service_id"]] = futuras
+        elif d1 < today and d1 >= today - timedelta(400):
+            d = d1
+            while d >= d0 and not circula(c, d):
+                d -= timedelta(1)
+            if d >= d0:
+                candidatas[c["service_id"]] = [d]
+    pasadas = {}      # service_id -> última fecha caducada (calendar_dates)
     for c in rows("calendar_dates.txt"):
-        d = date(int(c["date"][:4]), int(c["date"][4:6]), int(c["date"][6:]))
+        d = fecha(c.get("date", ""))
+        if not d or not c.get("service_id"):
+            continue
         if d in horizon:
-            if c["exception_type"] == "1":
+            if c.get("exception_type") == "1":
                 svc_dates[c["service_id"]].add(d)
             else:
                 svc_dates[c["service_id"]].discard(d)
+        elif fuera_de_horizonte and c.get("exception_type") == "1":
+            if today < d <= today + timedelta(370):
+                lista = candidatas.setdefault(c["service_id"], [])
+                if d not in lista:
+                    lista.append(d)
+                    lista.sort()
+                    del lista[3:]       # solo las 3 próximas: fechas reales
+            elif today - timedelta(400) <= d < today:
+                if d > pasadas.get(c["service_id"], date.min):
+                    pasadas[c["service_id"]] = d
+        elif fuera_de_horizonte and c.get("exception_type") != "1":
+            # Excepción de anulación sobre una fecha candidata: fuera.
+            if c["service_id"] in candidatas and d in candidatas[c["service_id"]]:
+                candidatas[c["service_id"]].remove(d)
+    if fuera_de_horizonte:
+        for sid, fechas in candidatas.items():
+            if fechas and not svc_dates.get(sid):
+                svc_dates[sid] = set(fechas)
+        for sid, d in pasadas.items():
+            if not svc_dates.get(sid):
+                svc_dates[sid] = {d}
+    svc_dates = {s: ds for s, ds in svc_dates.items() if ds}
 
-    services = sorted({t["service_id"] for t in trips.values()} & set(svc_dates))
+    # trip_id -> (route_id, service_id, headsign); tuplas, no dicts enteros.
+    trips = {}
+    for t in rows("trips.txt"):
+        if t.get("route_id") in routes and t.get("service_id") in svc_dates and t.get("trip_id"):
+            trips[t["trip_id"]] = (t["route_id"], t["service_id"],
+                                   t.get("trip_headsign", ""))
+
+    services = sorted({t[1] for t in trips.values()} & set(svc_dates))
     svc_idx = {s: i for i, s in enumerate(services)}
     dates = collections.defaultdict(list)
     for s in services:
@@ -135,11 +249,11 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
     dates = {k: sorted(v) for k, v in sorted(dates.items())}
 
     heads, head_idx = [], {}
-    def head_of(t, respaldo=""):
+    def head_of(headsign, respaldo=""):
         # Hay operadores que no rellenan trip_headsign (media Catalunya). Sin
         # destino la ficha pone "cap a" y se queda colgada, así que se usa la
         # última parada del viaje, que es exactamente lo que significa.
-        h = (t.get("trip_headsign") or "").strip() or respaldo
+        h = (headsign or "").strip() or respaldo
         if h not in head_idx:
             head_idx[h] = len(heads)
             heads.append(h)
@@ -150,28 +264,42 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
         # location_type 1 y 2 son la estación madre y sus accesos, no paradas
         if s.get("location_type") not in ("", "0", None):
             continue
-        clave = (stop_key_fn(s) or "").strip()
-        if not clave:
+        try:
+            clave = (stop_key_fn(s) or "").strip()
+        except (KeyError, TypeError, AttributeError):
+            continue
+        if not clave or not s.get("stop_id"):
             continue
         try:
-            stops_meta[clave] = (s["stop_name"].strip(), round(float(s["stop_lat"]), 5),
-                                 round(float(s["stop_lon"]), 5))
-            stop_key[s["stop_id"]] = clave
-        except (TypeError, ValueError):
+            lat, lon = float(s["stop_lat"]), float(s["stop_lon"])
+        except (TypeError, ValueError, KeyError):
             continue
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180) or (lat == 0 and lon == 0):
+            continue
+        stops_meta[clave] = ((s.get("stop_name") or "").strip(),
+                             round(lat, 5), round(lon, 5))
+        stop_key[s["stop_id"]] = clave
 
     # viajes por frecuencia: en vez de una hora fija, "cada X minutos de A a B"
     freqs = collections.defaultdict(list)
     for f in rows("frequencies.txt"):
-        ini, fin, cada = to_min(f["start_time"]), to_min(f["end_time"]), int(f["headway_secs"]) // 60
+        if f.get("trip_id") not in trips:
+            continue
+        try:
+            cada = int(float(f.get("headway_secs") or 0)) // 60
+        except ValueError:
+            continue
+        ini, fin = to_min(f.get("start_time", "")), to_min(f.get("end_time", ""))
         if ini is not None and fin is not None and cada > 0:
             freqs[f["trip_id"]].append((ini, fin, cada))
 
     print("Recorriendo stop_times…", file=sys.stderr)
-    by_stop = collections.defaultdict(list)
+    # Agrupado desde el principio: guardar una lista por salida (decenas de
+    # millones en España entera) es lo que reventaría la RAM de CI.
+    grouped = {}
     lines_at = collections.defaultdict(set)
-    trip_seq = collections.defaultdict(list)
-    seg_times = collections.defaultdict(list)
+    patterns = {}
+    seg_times = collections.defaultdict(collections.Counter)
 
     def volcar(trip_id, filas):
         """Cierra un viaje: interpola las paradas sin hora y reparte sus salidas.
@@ -198,83 +326,89 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
             else:
                 filas[i][2] = filas[anclas[-1] if antes else anclas[0]][2]
 
-        li = line_idx[t["route_id"]]
-        hi = head_of(t, stops_meta.get(filas[-1][1], ("",))[0])
-        svc = svc_idx[t["service_id"]]
+        li = line_idx[t[0]]
+        hi = head_of(t[2], stops_meta.get(filas[-1][1], ("",))[0])
+        svc = svc_idx[t[1]]
         repeticiones = None
         if trip_id in freqs:
             base = filas[0][2]
             repeticiones = [(salida - base) for ini, fin, cada in freqs[trip_id]
                             for salida in range(ini, fin + 1, cada)]
         for _, sid, when in filas:
+            destino = grouped.setdefault(sid, {}).setdefault((li, hi, svc), set())
             if repeticiones is None:
-                by_stop[sid].append([li, svc, hi, when])
+                destino.add(when)
             else:
-                for delta in repeticiones:
-                    by_stop[sid].append([li, svc, hi, when + delta])
+                destino.update(when + delta for delta in repeticiones)
             lines_at[sid].add(lines[li][0])
-        trip_seq[trip_id] = [(f[0], f[1], li, hi) for f in filas]
+        # Solo se conserva el recorrido más largo por línea+destino, no la
+        # secuencia de cada viaje (millones de listas en el build nacional).
+        seq = [f[1] for f in filas]
+        if len(seq) > len(patterns.get((li, hi), ())):
+            patterns[(li, hi)] = seq
         # tiempos entre paradas consecutivas: hacen falta para saber dónde está
         # un tren cuando solo sabes en cuántos minutos llega a cada estación
         for a, b in zip(filas, filas[1:]):
-            seg_times[(li, hi, a[1], b[1])].append(max(0, b[2] - a[2]))
+            seg_times[(li, hi, a[1], b[1])][max(0, b[2] - a[2])] += 1
 
     trip_actual, buffer = None, []
     for st in rows("stop_times.txt"):
-        sid = stop_key.get(st["stop_id"])
-        if sid is None:
-            continue
-        t = trips.get(st["trip_id"])
-        if not t or t["service_id"] not in svc_idx:
+        sid = stop_key.get(st.get("stop_id"))
+        if sid is None or st.get("trip_id") not in trips:
             continue
         if st["trip_id"] != trip_actual:
             volcar(trip_actual, buffer)
             trip_actual, buffer = st["trip_id"], []
-        buffer.append([int(st["stop_sequence"]), sid,
+        try:
+            secuencia = int(float(st.get("stop_sequence") or len(buffer) + 1))
+        except ValueError:
+            secuencia = len(buffer) + 1
+        buffer.append([secuencia, sid,
                        to_min(st.get("departure_time") or st.get("arrival_time"))])
     volcar(trip_actual, buffer)
 
-    patterns = {}
-    for seq in trip_seq.values():
-        seq.sort()
-        key = (seq[0][2], seq[0][3])
-        if key not in patterns or len(seq) > len(patterns[key]):
-            patterns[key] = [x[1] for x in seq]
-
-    def mediana(v):
-        v = sorted(v)
-        return v[len(v) // 2] if v else 1
+    def mediana(contador):
+        if not contador:
+            return 1
+        objetivo = sum(contador.values()) // 2
+        acumulado = 0
+        for valor in sorted(contador):
+            acumulado += contador[valor]
+            if acumulado > objetivo:
+                return valor
+        return max(contador)
 
     # minutos de una parada a la siguiente, en cada línea y sentido
     pattern_times = {}
     for (li, hi), pat in patterns.items():
-        pattern_times[(li, hi)] = [mediana(seg_times.get((li, hi, a, b), [])) for a, b in zip(pat, pat[1:])]
+        pattern_times[(li, hi)] = [mediana(seg_times.get((li, hi, a, b)))
+                                   for a, b in zip(pat, pat[1:])]
+    seg_times.clear()
 
     if os.path.isdir(out_dir):
         shutil.rmtree(out_dir)
     os.makedirs(out_dir)
+    if index_cells:
+        os.makedirs(os.path.join(out_dir, "h"))
 
-    # Agrupadas por línea+destino+servicio: repetir los tres índices en cada una
-    # de las cientos de salidas de una parada multiplica el tamaño por tres
-    grouped = {}
-    for sid, deps in by_stop.items():
-        g = collections.defaultdict(set)
-        for li, svc, hi, when in deps:
-            g[(li, hi, svc)].add(when)
-        grouped[sid] = [[li, hi, svc, sorted(mins)] for (li, hi, svc), mins in sorted(g.items())]
+    # De conjuntos a listas ordenadas, parada a parada para no duplicar RAM.
+    for sid in list(grouped):
+        grouped[sid] = [[li, hi, svc, sorted(mins)]
+                        for (li, hi, svc), mins in sorted(grouped[sid].items())]
 
+    nombre_celda = cell_floor if index_cells else cell_of
     raw_cells = collections.defaultdict(list)
     for sid in grouped:
         _, lat, lon = stops_meta[sid]
-        raw_cells[cell_of(lat, lon, cell)].append(sid)
+        raw_cells[nombre_celda(lat, lon, cell)].append(sid)
 
     shard_of, shards = {}, collections.defaultdict(dict)
-    for cell, sids in raw_cells.items():
+    for celda, sids in raw_cells.items():
         sids.sort(key=lambda s: (stops_meta[s][1], stops_meta[s][2]))
         chunk, size, part = [], 0, 1
 
-        def flush(chunk, part, multi):
-            name = f"{cell}-{part}" if multi else cell
+        def flush(chunk, part, multi, celda=celda):
+            name = f"{celda}-{part}" if multi else celda
             for s2 in chunk:
                 shard_of[s2] = name
                 shards[name][s2] = grouped[s2]
@@ -292,24 +426,70 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
     stop_list = []
     for sid in grouped:
         name, lat, lon = stops_meta[sid]
-        stop_list.append([sid, name, lat, lon, shard_of[sid], sorted(lines_at[sid])])
+        fila = [sid, name, lat, lon, shard_of[sid], sorted(lines_at[sid])]
+        if index_cells:
+            extra = stop_extra.get(sid) or {}
+            fila += [sorted(extra.get("operadores") or []),
+                     sorted(extra.get("modos") or [])]
+        stop_list.append(fila)
     stop_list.sort(key=lambda s: s[0])
 
     version = today.isoformat()
-    with open(os.path.join(out_dir, "stops.json"), "w", encoding="utf-8") as f:
-        json.dump({"v": version, "s": stop_list}, f, ensure_ascii=False, separators=(",", ":"))
-    with open(os.path.join(out_dir, "lines.json"), "w", encoding="utf-8") as f:
-        json.dump({"v": version,
-                   "r": [[lines[li][0], heads[hi], pat, pattern_times[(li, hi)]]
-                         for (li, hi), pat in sorted(patterns.items())],
-                   "c": {l[0]: [l[2], l[3]] for l in lines}},
-                  f, ensure_ascii=False, separators=(",", ":"))
-    # El GTFS-RT identifica cada expedición por route_id ("142"), no por el
-    # nombre de la línea ("B24"): sin esta tabla no se puede casar el tiempo
-    # real con el horario. Va aparte porque la app solo la baja si hay RT.
-    with open(os.path.join(out_dir, "routes.json"), "w", encoding="utf-8") as f:
-        json.dump({"v": version, "r": {rid: info[0] for rid, info in sorted(routes.items())}},
-                  f, ensure_ascii=False, separators=(",", ":"))
+    if not index_cells:
+        with open(os.path.join(out_dir, "stops.json"), "w", encoding="utf-8") as f:
+            json.dump({"v": version, "s": stop_list}, f, ensure_ascii=False, separators=(",", ":"))
+        with open(os.path.join(out_dir, "lines.json"), "w", encoding="utf-8") as f:
+            json.dump({"v": version,
+                       "r": [[lines[li][0], heads[hi], pat, pattern_times[(li, hi)]]
+                             for (li, hi), pat in sorted(patterns.items())],
+                       "c": {l[0]: [l[2], l[3]] for l in lines}},
+                      f, ensure_ascii=False, separators=(",", ":"))
+        # El GTFS-RT identifica cada expedición por route_id ("142"), no por el
+        # nombre de la línea ("B24"): sin esta tabla no se puede casar el tiempo
+        # real con el horario. Va aparte porque la app solo la baja si hay RT.
+        with open(os.path.join(out_dir, "routes.json"), "w", encoding="utf-8") as f:
+            json.dump({"v": version, "r": {rid: info[0] for rid, info in sorted(routes.items())}},
+                      f, ensure_ascii=False, separators=(",", ":"))
+    else:
+        # Paradas por celda geográfica; si una celda densa pasa de ~400 KB se
+        # parte en <celda>-1, <celda>-2… y el manifiesto dice qué hay.
+        por_celda = collections.defaultdict(list)
+        for fila in stop_list:
+            por_celda[cell_floor(fila[2], fila[3], cell)].append(fila)
+        manifiesto = {}
+        for celda in sorted(por_celda):
+            filas = sorted(por_celda[celda], key=lambda s: (s[2], s[3], s[0]))
+            trozos, actual, peso = [], [], 0
+            for fila in filas:
+                w = len(json.dumps(fila, ensure_ascii=False)) + 1
+                if actual and peso + w > MAX_CELL_BYTES:
+                    trozos.append(actual)
+                    actual, peso = [], 0
+                actual.append(fila)
+                peso += w
+            if actual:
+                trozos.append(actual)
+            for i, trozo in enumerate(trozos, 1):
+                nombre = celda if len(trozos) == 1 else f"{celda}-{i}"
+                with open(os.path.join(out_dir, f"{nombre}.json"), "w", encoding="utf-8") as f:
+                    json.dump({"v": version, "celda": celda, "s": trozo},
+                              f, ensure_ascii=False, separators=(",", ":"))
+                comunidades = sorted({c for fila in trozo
+                                      for c in (stop_extra.get(fila[0]) or {}).get("comunidades") or []})
+                # Manifiesto ligero de verdad: celda y h solo se escriben
+                # cuando difieren del nombre del fichero (subdivisiones).
+                entrada = {"n": len(trozo), "comunidades": comunidades}
+                if nombre != celda:
+                    entrada["celda"] = celda
+                horarios = sorted({fila[4] for fila in trozo})
+                if horarios != [nombre]:
+                    entrada["h"] = horarios
+                manifiesto[nombre] = entrada
+        with open(os.path.join(out_dir, "celdas.json"), "w", encoding="utf-8") as f:
+            json.dump({"v": version, "celda_grados": 1 / cell,
+                       "paradas": len(stop_list), "lineas": len(lines),
+                       "celdas": manifiesto},
+                      f, ensure_ascii=False, separators=(",", ":"))
 
     # Cada trozo se lleva SOLO las líneas, destinos y servicios que usan sus
     # paradas, renumerados de cero. Antes llevaba las tablas enteras de la red:
@@ -317,7 +497,7 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
     # decenas de miles de servicios la misma tabla repetida en 2.345 trozos eran
     # 1,1 GB de los que el 97 % era la misma lista copiada una y otra vez.
     total = 0
-    for cell, stops in shards.items():
+    for trozo, stops in shards.items():
         usa_l, usa_h, usa_s = set(), set(), set()
         for deps in stops.values():
             for li, hi, svc, _mins in deps:
@@ -334,13 +514,33 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
                       for sid, deps in stops.items()},
         }
         payload["dates"] = {d: v for d, v in payload["dates"].items() if v}
-        path = os.path.join(out_dir, f"{cell}.json")
+        # Sin recorridos ("r") en el modo celdas: repetir el patrón de cada
+        # línea en cada celda que atraviesa multiplicaría el tamaño nacional.
+        # El recorrido por línea se resolverá en la fase del cliente.
+        path = (os.path.join(out_dir, "h", f"{trozo}.json") if index_cells
+                else os.path.join(out_dir, f"{trozo}.json"))
         with open(path, "w", encoding="utf-8") as f:
             json.dump(payload, f, ensure_ascii=False, separators=(",", ":"))
         total += os.path.getsize(path)
 
-    sizes = sorted(os.path.getsize(os.path.join(out_dir, f)) for f in os.listdir(out_dir))
+    sizes = []
+    for raiz, _dirs, ficheros in os.walk(out_dir):
+        sizes += [os.path.getsize(os.path.join(raiz, f)) for f in ficheros]
+    sizes.sort()
     print(f"{out_dir}/: {len(stop_list)} paradas · {len(lines)} líneas · {len(shards)} trozos · "
-          f"{total / 1e6:.1f} MB en total · trozo mediano {sizes[len(sizes) // 2] / 1024:.0f} KB · "
+          f"{total / 1e6:.1f} MB de horarios · fichero mediano {sizes[len(sizes) // 2] / 1024:.0f} KB · "
           f"mayor {sizes[-1] / 1024:.0f} KB", file=sys.stderr)
-    return {"paradas": len(stop_list), "lineas": len(lines), "trozos": len(shards)}
+    resultado = {"paradas": len(stop_list), "lineas": len(lines), "trozos": len(shards)}
+    if index_cells:
+        # Qué líneas han sobrevivido de verdad, por conjunto (el route_id
+        # lleva el conjunto delante): es lo que permite validar que ningún
+        # feed vigente se ha quedado a cero en silencio.
+        vivas = collections.Counter()
+        for li in {li for stops in shards.values() for deps in stops.values()
+                   for li, _hi, _svc, _mins in deps}:
+            rid = lines[li][6] if len(lines[li]) > 6 else ""
+            vivas[rid.split(":")[0]] += 1
+        resultado["lineas_vivas_por_conjunto"] = dict(vivas)
+        resultado["paradas_por_conjunto"] = dict(collections.Counter(
+            sid.split(":")[0] for sid in grouped))
+    return resultado

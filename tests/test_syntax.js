@@ -11,8 +11,8 @@ const ROOT = path.resolve(__dirname, '..');
 
 const BROWSER_SCRIPTS = [
     'app.js', 'sw.js', 'db.js',
-    'bottom_sheet.js', 'capas.js', 'network.js', 'paradas.js',
-    'vehicles.js', 'estimados.js', 'encuadre.js', 'logos.js', 'timeline.js', 'fichas.js'
+    'bottom_sheet.js', 'capas.js', 'network.js', 'nap.js', 'paradas.js',
+    'nap-rt.js', 'vehicles.js', 'estimados.js', 'encuadre.js', 'logos.js', 'timeline.js', 'fichas.js', 'linea.js', 'viaje.js', 'trayecto.js'
 ];
 
 // 1. Validar sintaxis de todos los scripts del cliente y Service Worker
@@ -81,12 +81,17 @@ for (const [nombre, src] of [['vehicles.js', vehSrc], ['estimados.js', estSrc]])
 assert(!vehSrc.includes('Math.random'), 'vehicles.js no debe inventar IDs aleatorios de vehículo');
 assert(vehSrc.includes('offset='), 'vehicles.js debe paginar FGC más allá de 100 trenes');
 assert(vehSrc.includes('coordValida'), 'vehicles.js debe validar coordenadas e IDs de Renfe/FGC');
+assert(vehSrc.includes('/nap/rt/') && vehSrc.includes('conjuntosNap'),
+    'vehicles.js debe pedir el GTFS-RT del NAP solo para el viewport');
+assert(vehSrc.includes('napPausaHasta'), 'sin clave en el relé, el cliente NAP degrada en silencio con pausa');
+assert(html.includes('nap-rt.js'), 'index.html debe cargar la tabla ligera NAP-RT');
 assert(parSrc.includes('separaSolapadas'), 'paradas.js debe separar iconos de estaciones solapadas');
 const sheetSrc = fs.readFileSync(path.join(ROOT, 'bottom_sheet.js'), 'utf8');
 assert(!sheetSrc.includes('offsetParent'), 'bottom_sheet.js no debe depender de offsetParent bajo .vacia');
 assert(html.includes('cierraFicha()'), 'index.html debe incluir botón para cerrar la parada seleccionada');
 assert(html.includes('cambiaCapaMapa()'), 'index.html debe incluir botón para cambiar la capa del mapa');
 const swSrc = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+assert(swSrc.includes('nap-rt.js'), 'el SW debe cachear nap-rt.js en la carcasa');
 const swVer = (swSrc.match(/transport-bcn-(v\d+)/) || [])[1];
 const htmlVer = (html.match(/id="appVer">(v\d+)</) || [])[1];
 assert(swVer && swVer === htmlVer, `La versión visible en index.html (${htmlVer}) debe coincidir con sw.js (${swVer})`);
@@ -116,6 +121,8 @@ assert(appSrc.includes('hero-grupos') || appSrc.includes('Próximos por línea')
     'la parada debe agrupar próximos por línea');
 assert(html.includes('fichas.js'), 'index.html debe cargar fichas.js');
 assert(swSrc.includes('fichas.js'), 'el SW debe cachear fichas.js en la carcasa');
+assert(html.includes('trayecto.js'), 'index.html debe cargar trayecto.js');
+assert(swSrc.includes('trayecto.js'), 'el SW debe cachear trayecto.js en la carcasa');
 console.log('✓ Fichas verificadas: cuenta atrás viva, edad, estado honesto y héroe de parada');
 
 // 4. Pruebas unitarias del Cloudflare Worker (relay/worker.js)
@@ -181,3 +188,20 @@ console.log('✓ Fichas verificadas: cuenta atrás viva, edad, estado honesto y 
     console.error('FALLO EN TESTS:', err);
     process.exit(1);
 });
+
+// Sobre la línea, siempre: la geometría pintada manda y no hay recta de
+// respaldo ni en GPS ni en estimados.
+assert(netSrc.includes('Linea.registra'), 'network.js debe registrar la geometría pintada en Linea');
+assert(vehSrc.includes('proyectaLectura'), 'vehicles.js debe proyectar el GPS sobre su línea');
+assert(!vehSrc.includes('(v.lat - v.de[0])'), 'vehicles.js no debe interpolar en recta lat/lon');
+assert(estSrc.includes('Linea.trozosDe'), 'estimados.js debe usar la geometría pintada registrada');
+assert(html.includes('linea.js'), 'index.html debe cargar linea.js');
+assert(swSrc.includes('linea.js'), 'el SW debe cachear linea.js en la carcasa');
+console.log('✓ Sobre la línea: geometría registrada, GPS proyectado, sin rectas de respaldo');
+
+// Viaje guiado: la máquina de estados manda sobre el progreso del usuario.
+assert(appSrc.includes('Viaje.crea') && appSrc.includes('Viaje.actualiza'),
+    'app.js debe guiar con la máquina de estados de viaje.js');
+assert(html.includes('viaje.js'), 'index.html debe cargar viaje.js');
+assert(swSrc.includes('viaje.js'), 'el SW debe cachear viaje.js en la carcasa');
+console.log('✓ Viaje guiado: máquina de estados cargada y cacheada');
