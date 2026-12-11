@@ -34,6 +34,9 @@
     // su trozo de horarios. Para enseñar el tamaño antes de precargar.
     const BYTES_POR_PARADA = 1450;
     const LLAVE_REGION = 'somhi_nap_region';
+    // v180: la elección del desplegable se recuerda aunque aún no se haya
+    // precargado. '' guardado = «Automàtica» elegido a propósito.
+    const LLAVE_REGION_ELEGIDA = 'somhi_nap_region_elegida';
 
     // Caja aproximada de cada comunidad para precargar su zona: las celdas
     // cuyo centro cae dentro. En los bordes puede entrar alguna celda de la
@@ -67,6 +70,11 @@
     let region = null;
     try { region = localStorage.getItem(LLAVE_REGION) || null; } catch { /* privado */ }
     if (region && !REGIONES[region]) region = null;
+    let regionElegida = region || '';
+    try {
+        const g = localStorage.getItem(LLAVE_REGION_ELEGIDA);
+        if (g !== null) regionElegida = (g === '' || REGIONES[g]) ? g : (region || '');
+    } catch { /* privado */ }
 
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
         ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -225,16 +233,42 @@
     }
 
     // --- paradas cargadas, en el objeto que entiende la app -----------------
-    const ES_RAIL = { '0': 1, '1': 1, '2': 1, '5': 1, '6': 1, '7': 1, '12': 1 };
+    // v180 auditoría Altafulla-Tamarit: la estación NAP (route_type 2,
+    // RENFE OPERADORA) se pintaba como parada de BUS porque todo el NAP
+    // llevaba icono de bus, y duplicaba la estación propia a 96 m (la
+    // rejilla de dedupe solo cubría ~55 m). En todo el compilado hay
+    // 2.402 paradas rail/metro/tram y 146 mixtas: el icono sale del
+    // route_type (incluidos extendidos 100-109 tren y 900-906 tram),
+    // no de ser NAP. Bus real junto a una estación (operador de bus,
+    // route_type 3/200/700) sigue siendo bus: no se borra.
+    const ES_RAIL = { '0': 1, '1': 1, '2': 1, '5': 1, '6': 1, '7': 1, '12': 1,
+                      '100': 1, '101': 1, '102': 1, '103': 1, '104': 1, '105': 1,
+                      '106': 1, '107': 1, '108': 1, '109': 1,
+                      '900': 1, '901': 1, '902': 1, '903': 1, '904': 1, '905': 1, '906': 1 };
+    function modoIconoDe(x) {
+        const modos = (x[7] || []).map(String);
+        const ops = (x[6] || []).join(' ').toLowerCase();
+        const lineas = x[5] || [];
+        if (modos.includes('1')) return 'metro';
+        if (modos.some(m => m === '0' || m.startsWith('90'))) return 'tram';
+        if (modos.some(m => ES_RAIL[m])) return 'train';
+        // Servicio ferroviario sustituido por bus: route_type 3 pero
+        // operador Renfe/Rodalies y línea R/C. Es la estación, no una
+        // parada de bus urbana (22+14 casos en el compilado).
+        if (/renfe|rodalies/.test(ops) &&
+            lineas.some(l => /^[RC]\d/i.test(String(l)) || /regional/i.test(String(l)))) return 'train';
+        return 'nap';
+    }
     function aParada(x) {
         const modos = x[7] || [];
-        const rail = modos.some(m => ES_RAIL[String(m)]);
+        const modoIcono = modoIconoDe(x);
         return {
             type: 'nap', code: x[0], name: x[1], lat: x[2], lon: x[3],
             shard: x[4], lines: (x[5] || []).join(' '),
-            operadores: x[6] || [], modos,
+            operadores: x[6] || [], modos, modoIcono,
             // El tren se ve desde lejos; el bus interurbano, al acercar.
-            desde: rail ? 11 : 14
+            desde: modoIcono === 'train' ? 11 : modoIcono === 'metro' ? 12
+                : modoIcono === 'tram' ? 13 : 14
         };
     }
     function paradasCargadas() {
@@ -261,6 +295,47 @@
         return d.toLocaleDateString(locale(), opts);
     };
 
+
+    // v180 contraste: el GTFS de Renfe larga distancia trae fondo casi
+    // blanco (F2F5F5) con texto blanco: Intercity/AVE/AVLO ilegibles en
+    // Cuenca Fernando Zóbel. Regla general: servicio conocido manda con
+    // su color de casa; color claro/gris/desaturado o contraste < 4.5
+    // se sustituye por paleta saturada determinista por línea, y el
+    // texto blanco o casi negro según luminancia. Nada gris sobre gris.
+    const COLOR_SERVICIO = { AVE: '6C1D7A', AVLO: '8E24AA', AVANT: '00838F',
+        INTERCITY: '0D47A1', 'MEDIA DISTANCIA': 'E65100', REGIONAL: 'EF6C00',
+        'REGIONAL EXPRES': 'D84315', CERCANIAS: 'C62828', RODALIES: 'C62828',
+        OUIGO: 'D81B60', TGV: 'D81B60', IRYO: 'B71C1C', ALVIA: '4527A0',
+        EUROMED: '4527A0', TALGO: '37474F', TRENHOTEL: '283593' };
+    const PALETA_LEGIBLE = ['0D47A1','6A1B9A','AD1457','00695C','E65100',
+        '283593','006064','558B2F','4E342E','37474F','C62828','1565C0'];
+    function luminancia(hex) {
+        const c = [0,2,4].map(i => parseInt(hex.slice(i,i+2),16)/255)
+            .map(v => v <= .03928 ? v/12.92 : Math.pow((v+.055)/1.055,2.4));
+        return .2126*c[0] + .7152*c[1] + .0722*c[2];
+    }
+    function pastillaLegible(linea) {
+        const nombre = String(linea[0] || '?').trim();
+        const clave = nombre.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+        let fondo = COLOR_SERVICIO[clave] ||
+            (/ouigo/i.test(linea[4]||'') ? COLOR_SERVICIO.OUIGO :
+             /iryo/i.test(linea[4]||'') ? COLOR_SERVICIO.IRYO : null);
+        if (!fondo) {
+            fondo = String(linea[2] || '').replace('#','').toUpperCase();
+            if (!/^[0-9A-F]{6}$/.test(fondo)) fondo = '';
+            else {
+                const r=parseInt(fondo.slice(0,2),16),g=parseInt(fondo.slice(2,4),16),b=parseInt(fondo.slice(4,6),16);
+                const gris = Math.max(r,g,b)-Math.min(r,g,b) < 28;
+                if (gris || luminancia(fondo) > .45) fondo = '';
+            }
+            if (!fondo) {
+                let h = 0; for (const ch of clave) h = (h*31 + ch.charCodeAt(0)) >>> 0;
+                fondo = PALETA_LEGIBLE[h % PALETA_LEGIBLE.length];
+            }
+        }
+        const texto = luminancia(fondo) > .35 ? '11151A' : 'FFFFFF';
+        return { color: '#' + fondo, textColor: '#' + texto };
+    }
     async function salidas(stop, horizonteMin = 480) {
         await cargaManifiesto();
         if (!manifiesto || !stop.shard) {
@@ -296,8 +371,7 @@
                 const linea = datos.lines[li] || [];
                 encontradas.push({
                     line: linea[0] || '?',
-                    color: '#' + (linea[2] || '5B6B7B'),
-                    textColor: '#' + (linea[3] || 'FFFFFF'),
+                    ...pastillaLegible(linea),
                     op: linea[4] || (stop.operadores || [])[0] || '',
                     dest: (datos.heads || [])[hi] || '',
                     mins: Math.max(0, proximas[0] - dia.off - ahoraMin),
@@ -345,8 +419,7 @@
                 const linea = datos.lines[li] || [];
                 deRef.push({
                     line: linea[0] || '?',
-                    color: '#' + (linea[2] || '5B6B7B'),
-                    textColor: '#' + (linea[3] || 'FFFFFF'),
+                    ...pastillaLegible(linea),
                     op: linea[4] || (stop.operadores || [])[0] || '',
                     dest: (datos.heads || [])[hi] || '',
                     mins: Math.round((inicioRef + mins[0] * 60000 - ahora.getTime()) / 60000),
@@ -434,14 +507,22 @@
             }));
         }
         region = nombre;
-        try { localStorage.setItem(LLAVE_REGION, nombre); } catch { /* privado */ }
+        regionElegida = nombre;
+        try {
+            localStorage.setItem(LLAVE_REGION, nombre);
+            localStorage.setItem(LLAVE_REGION_ELEGIDA, nombre);
+        } catch { /* privado */ }
         window.dispatchEvent(new CustomEvent('napcargado'));
         if (window.Paradas && window.Paradas.refresca) window.Paradas.refresca();
         return true;
     }
     function olvidaRegion() {
         region = null;
-        try { localStorage.removeItem(LLAVE_REGION); } catch { /* privado */ }
+        regionElegida = '';
+        try {
+            localStorage.removeItem(LLAVE_REGION);
+            localStorage.setItem(LLAVE_REGION_ELEGIDA, '');
+        } catch { /* privado */ }
     }
 
     // Panel del botón de capas «España» (v176): compacto y legible.
@@ -456,9 +537,9 @@
         if (!document.body.contains(panel)) return;
         const encendida = !window.Capas || window.Capas.on('nap');
         const total = manifiesto ? manifiesto.paradas : 0;
-        const opciones = ['<option value="">' + esc(T('Automática')) + '</option>']
+        const opciones = [`<option value=""${regionElegida === '' ? ' selected' : ''}>` + esc(T('Automática')) + '</option>']
             .concat(Object.keys(REGIONES).sort().map(nombre =>
-                `<option value="${esc(nombre)}"${nombre === region ? ' selected' : ''}>${esc(nombre)}</option>`
+                `<option value="${esc(nombre)}"${nombre === regionElegida ? ' selected' : ''}>${esc(nombre)}</option>`
             )).join('');
         panel.innerHTML =
             `<div class="nap-panel">` +
@@ -476,7 +557,7 @@
         const select = panel.querySelector('[data-nap-region]');
         const boton = panel.querySelector('[data-nap-precarga]');
         const detalle = panel.querySelector('[data-nap-detalle]');
-        if (region && !select.value) select.value = region;
+        select.value = regionElegida || '';
         const pintaBoton = () => {
             const nombre = select.value;
             if (!nombre) {
@@ -501,7 +582,14 @@
             if (window.Capas) window.Capas.set('nap', !encendida);
             refresca();
         });
-        select.addEventListener('change', pintaBoton);
+        select.addEventListener('change', () => {
+            // v180: elegir persiste al cerrar/reabrir y al recargar, aunque
+            // todavía no se pulse «Precarrega». Nada repinta el panel aquí:
+            // recrear el DOM con el desplegable abierto lo cerraba.
+            regionElegida = select.value || '';
+            try { localStorage.setItem(LLAVE_REGION_ELEGIDA, regionElegida); } catch { /* privado */ }
+            pintaBoton();
+        });
         boton.addEventListener('click', async () => {
             const nombre = select.value;
             if (!nombre || nombre === region) return;
@@ -518,6 +606,7 @@
         aseguraViewport, aseguraZona, paradasCargadas, salidas, busca, pintaPanel,
         precargaRegion, olvidaRegion, resumenRegion, cargaManifiesto,
         get region() { return region; },
+        get regionElegida() { return regionElegida; },
         get versionCargadas() { return versionCargadas; },
         get cuantasCargadas() { return cargadas.size; }
     };

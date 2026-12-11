@@ -35,7 +35,15 @@
     // que el operador no se sabe por el tipo: va marcado en la parada (s.amb).
     const capaDe = s => (s.amb ? 'amb' : (MODO[s.type] || 'renfe'));
     // …pero para pintar, los tres son un bus: pastilla, señal y poste.
+    // v180: una parada NAP de tren/metro/tram (modoIcono, nap.js) NO es
+    // bus aunque su type sea 'nap': Altafulla-Tamarit salía como bus.
     const ES_BUS = { bus: 1, hbus: 1, cbus: 1, nap: 1 };
+    const tipoIcono = s => (s.type === 'nap' && s.modoIcono) ? s.modoIcono : s.type;
+    const esBus = s => !!ES_BUS[tipoIcono(s)];
+    const normNombre = n => String(n || '').toLowerCase().normalize('NFD')
+        .replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+    const distM = (la1, lo1, la2, lo2) =>
+        Math.hypot(la2 - la1, (lo2 - lo1) * Math.cos(la1 * Math.PI / 180)) * 111320;
 
     let capa = null, puestas = new Map(), pendiente = null;
     // El índice de toda Catalunya no se pide hasta que el zoom lo justifica
@@ -206,7 +214,12 @@
         if (s.type === 'bus' || s.type === 'hbus' || s.type === 'cbus' || s.type === 'nap') {
             const raw = Array.isArray(s.lines) ? s.lines.join(' ') : String(s.lines || '');
             const ls = raw.split(/[,;\s]+/).filter(Boolean);
-            const cols = s.mixta ? [COLOR.bus, COLOR.amb] : [s.amb ? COLOR.amb : COLOR[s.type]];
+            if (s.type === 'nap' && s.modoIcono === 'train') {
+                const tabla = typeof RENFE_COLORS !== 'undefined' ? RENFE_COLORS : {};
+                return { ls, cols: ls.slice(0, 4).map(l => '#' + (tabla[l] || 'EC0000')) };
+            }
+            const cols = s.mixta ? [COLOR.bus, COLOR.amb]
+                : [s.amb ? COLOR.amb : (COLOR[tipoIcono(s)] || COLOR[s.type])];
             return { ls, cols };
         }
         return { ls: [], cols: [COLOR[s.type] || '#888'] };
@@ -326,17 +339,18 @@
             : '';
         // El metro y las paradas de bus compartidas (TMB + AMB) van alternando
         // suavemente entre los colores de todas sus líneas/operadores.
-        const ciclo = (s.type === 'metro' || s.mixta) ? cicloDe(cols) : null;
-        const rombo = s.type === 'metro' && window.Logos
+        const ti = tipoIcono(s);   // v180: NAP tren/metro/tram, no bus
+        const ciclo = (ti === 'metro' || s.mixta) ? cicloDe(cols) : null;
+        const rombo = ti === 'metro' && window.Logos
             ? window.Logos.metro(ciclo ? 'currentColor' : principal, 'pd-mt') : '';
-        const g = GLIFO[s.type];
+        const g = GLIFO[ti];
         // La señal de toda la vida: un panel con la marca del operador y el
         // palito de abajo haciendo de poste. El bus enseña el autobús de
         // perfil; FGC y Renfe, su propio anagrama (logos.js).
         const glifo = g ? `<span class="pd-g">${g}</span>`
-            : (PANEL[s.type] && window.Logos
-                ? `<i class="pd-panel${s.type === 'bus' || s.type === 'hbus' || s.type === 'cbus' ? '' : ' pd-marca'}" style="--p:${PANEL[s.type]}">`
-                  + window.Logos.marca(s.type === 'nap' ? 'cbus' : s.type, TINTA[s.type], 'pd-svg pd-mk pd-mk-' + s.type)
+            : (PANEL[ti] && window.Logos
+                ? `<i class="pd-panel${ti === 'bus' || ti === 'hbus' || ti === 'cbus' || ti === 'nap' ? '' : ' pd-marca'}" style="--p:${PANEL[ti]}">`
+                  + window.Logos.marca(ti === 'nap' ? 'cbus' : ti, TINTA[ti], 'pd-svg pd-mk pd-mk-' + ti)
                   + '</i>'
                 : '<svg viewBox="0 0 16 16" class="pd-svg">'
                   + '<rect x="3" y="2" width="10" height="10" rx="2"/>'
@@ -344,7 +358,7 @@
                   + '<circle cx="5.5" cy="13" r="1.4"/><circle cx="10.5" cy="13" r="1.4"/></svg>');
         return L.divIcon({
             className: 'pd-wrap',
-            html: `<div class="pd pd-${FORMA[s.type]}${grande >= 1 ? ' pd-xl' : ''}${grande >= 2 ? ' pd-xxl' : ''}${ciclo ? ' pd-ciclo' : ''}" style="--c:${principal}${estiloCiclo(ciclo, principal)}">${rombo}${glifo}${barra}${dentro || ''}</div>`,
+            html: `<div class="pd pd-${FORMA[ti]}${grande >= 1 ? ' pd-xl' : ''}${grande >= 2 ? ' pd-xxl' : ''}${ciclo ? ' pd-ciclo' : ''}" style="--c:${principal}${estiloCiclo(ciclo, principal)}">${rombo}${glifo}${barra}${dentro || ''}</div>`,
             iconSize: [0, 0], iconAnchor: [0, 0]
         });
     }
@@ -537,10 +551,11 @@
     function punto(s, grande) {
         const mk = L.marker([s.lat, s.lon], {
             icon: icono(s, grande),
-            zIndexOffset: ES_BUS[s.type] ? 0 : 150,
+            zIndexOffset: esBus(s) ? 0 : 150,
             riseOnHover: true
         });
         mk._tipo = s.type;
+        mk._tipoIcono = tipoIcono(s);
         // Qué líneas paran aquí: con la sublista de capas se puede apagar una
         // línea suelta, y una parada a la que ya no llega nada sobra.
         mk._modoCapa = capaDe(s);
@@ -585,8 +600,8 @@
     function nombresFijos(z) {
         const fijo = z >= ZOOM_NOMBRE;
         puestas.forEach(mk => {
-            const esBus = !!ES_BUS[mk._tipo];
-            const quiero = mk._boca ? (z >= ZOOM_BOCA + 1) : (fijo && (!esBus || z >= ZOOM_NOMBRE + 1));
+            const esBusMk = !!ES_BUS[mk._tipoIcono || mk._tipo];
+            const quiero = mk._boca ? (z >= ZOOM_BOCA + 1) : (fijo && (!esBusMk || z >= ZOOM_NOMBRE + 1));
             const tt = mk.getTooltip();
             if (!tt || !mk._nombre) return;
             if (!!tt.options.permanent === quiero) return;
@@ -639,6 +654,39 @@
                 if (ocupadas.has((a + i) + '_' + (b + j))) return true;
             return false;
         };
+        // v180 regla general (Altafulla): estación NAP rail/metro/tram que
+        // duplica una propia (mismo nombre normalizado a <=300 m o mismo
+        // código de estación) no se pinta; queda la propia como tren.
+        // Entre NAP tampoco dos iconos rail del mismo modo y nombre a
+        // <=300 m. Bus real (modoIcono nap) junto a estación NO se toca,
+        // ni bus+metro del mismo nombre: son intercambiadores reales.
+        const propiasRail = new Map(), codigosRail = new Set(), napRailPuestas = [];
+        for (const s of lista) {
+            if (s.type === 'nap' || s.lat == null) continue;
+            if (!['train','fgc','metro','tram'].includes(s.type)) continue;
+            if (!activo(capaDe(s))) continue;
+            const n = normNombre(s.name);
+            if (!propiasRail.has(n)) propiasRail.set(n, []);
+            propiasRail.get(n).push(s);
+            if (s.code) codigosRail.add(String(s.code).replace(/^0+(?=\d)/, ''));
+        }
+        const codigoEstacion = s => {
+            const m = String(s.code || '').split(':').pop()
+                .replace(/^(reg|rod|rbu|renfe|fgc)[_-]?/i, '').match(/^(\d+)$/);
+            return m ? m[1].replace(/^0+(?=\d)/, '') : null;
+        };
+        const duplicadaRail = s => {
+            if (s.type !== 'nap' || !s.modoIcono || s.modoIcono === 'nap') return false;
+            const cod = codigoEstacion(s);
+            if (cod && codigosRail.has(cod)) return true;
+            const gemelas = propiasRail.get(normNombre(s.name)) || [];
+            if (gemelas.some(p => distM(s.lat, s.lon, p.lat, p.lon) <= 300)) return true;
+            if (napRailPuestas.some(p => p.modoIcono === s.modoIcono &&
+                normNombre(p.name) === normNombre(s.name) &&
+                distM(s.lat, s.lon, p.lat, p.lon) <= 300)) return true;
+            napRailPuestas.push(s);
+            return false;
+        };
         const candidatos = new Map();   // tipo -> paradas, para repartir el tope
         const apunta = (pt) => {
             if (!candidatos.has(pt.type)) candidatos.set(pt.type, []);
@@ -664,6 +712,7 @@
                 continue;
             }
             if (!b.contains([s.lat, s.lon])) continue;
+            if (duplicadaRail(s)) continue;
             if (s.type === 'nap') {
                 // Donde solapa con fuente propia manda la propia.
                 const a = Math.round(s.lat * 4000), bb = Math.round(s.lon * 3000);
@@ -675,7 +724,7 @@
             } else {
                 propias.add(celda(s.lat, s.lon));
             }
-            if (ES_BUS[s.type]) {
+            if (esBus(s)) {
                 if (yaHay(s.lat, s.lon)) continue;
                 ocupadas.add(celda(s.lat, s.lon));
             }
@@ -734,7 +783,7 @@
         // así que app.js no puede reconocerla por la clave.
         celdasPuestas = new Set();
         puestas.forEach(mk => {
-            if (!ES_BUS[mk._tipo]) return;
+            if (!ES_BUS[mk._tipoIcono || mk._tipo]) return;
             const ll = mk.getLatLng();
             celdasPuestas.add(celda(ll.lat, ll.lng));
         });

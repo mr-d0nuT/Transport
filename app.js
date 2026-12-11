@@ -371,12 +371,15 @@
             if (gl && mapaBase !== 'satelite') {
                 try {
                     gl.setStyle(mapStyleURL());
+                    // v180: cambiar tema/capa jamás tapa los trazados.
+                    if (window.Red && window.Red.reafirma) setTimeout(() => window.Red.reafirma(), 0);
                     return;
                 } catch (e) { /* recrea debajo */ }
             }
             if (tileLayer) { try { map.removeLayer(tileLayer); } catch {} }
             tileLayer = createBaseLayer().addTo(map);
             window.tileLayer = tileLayer;
+            if (window.Red && window.Red.reafirma) setTimeout(() => window.Red.reafirma(), 0);
             if (mapaBase !== 'satelite' && window.Red && typeof window.Red.enganchaFondo === 'function') {
                 setTimeout(() => window.Red.enganchaFondo(), 60);
             }

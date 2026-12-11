@@ -9,8 +9,8 @@
 (function () {
     'use strict';
 
-    var DURACION_MS = 1750;
-    var CLAVE_SESION = 'somhi_intro_v179';
+    var DURACION_MS = 3200; // v180 ventana larga para tocar y oír la firma
+    var CLAVE_SESION = 'somhi_intro_v180';
     var CLAVE_SONIDO = 'somhi_intro_sonido';
 
     var TEXTOS = {
@@ -27,7 +27,10 @@
     }
 
     function sonidoActivado() {
-        try { return localStorage.getItem(CLAVE_SONIDO) === '1'; } catch (e) { return false; }
+        // v180: activado por defecto; solo un mute explícito guardado
+        // ('0') lo apaga. Sin gesto el navegador prohíbe el audio: la
+        // firma suena al primer toque en cualquier sitio de la intro.
+        try { return localStorage.getItem(CLAVE_SONIDO) !== '0'; } catch (e) { return true; }
     }
 
     // Firma sonora: campana de salida (mi-sol-si-mi) sobre un grave suave.
@@ -121,7 +124,14 @@
 
         splash.addEventListener('pointerdown', function (e) {
             if (e.target.closest('.intro-sonido')) return;
-            suenaSiToca();
+            if (!sonado && sonidoActivado()) {
+                // Primer toque en cualquier sitio: firma sonora y la
+                // intro se queda lo justo para oírla; segundo toque cierra.
+                suenaSiToca();
+                clearTimeout(temporizador);
+                temporizador = setTimeout(cierra, 1400);
+                return;
+            }
             cierra();
         });
         document.addEventListener('keydown', alTeclar, true);
@@ -145,5 +155,5 @@
     }
 
     // Para los tests de invariantes y por si la app quiere repetirla a mano.
-    window.IntroVamos = { DURACION_MS: DURACION_MS, CLAVE_SESION: CLAVE_SESION, firmaSonora: firmaSonora };
+    window.IntroVamos = { DURACION_MS: DURACION_MS, CLAVE_SESION: CLAVE_SESION, firmaSonora: firmaSonora, sonidoActivado: sonidoActivado };
 })();

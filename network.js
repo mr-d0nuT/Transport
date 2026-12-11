@@ -22,12 +22,13 @@
 (function () {
     'use strict';
 
-    const ZOOM_MIN = 9;        // más lejos, la red es una maraña
-    const GROSOR = { base: 4.2, lejos: 3 };
+    const ZOOM_MIN = 7;        // v180: a zoom de Catalunya también se ven
+    const GROSOR = { base: 4.6, lejos: 3.4 };
     const CARRIL = 2.6;         // píxeles de separación entre carriles
 
     let capa = null, metroHecho = false;
     const fuentesHechas = new Set();   // compiladas, metro, amb, tram
+    const erroresFuente = {};           // v180: diagnóstico en Red.estado()
     let pintando = null, escuchando = false;
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
         ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -194,31 +195,61 @@
     // DOM y tapaba todos los trazados — geometría cargada, contador de
     // vehículos bien, y ni una línea de color en pantalla. Con pane propio
     // a z 450 (sobre overlay, bajo markers 600) eso no puede pasar.
-    let renderRed = null;
+    let renderRed = null, paneOkHasta = 0;
     function aseguraPane() {
         const m = elMapa();
         if (!m || !m.getPane) return null;
-        if (!m.getPane('redPane')) {
-            const p = m.createPane('redPane');
-            p.style.zIndex = 450;
-            p.style.pointerEvents = 'none';
+        // dibuja() llama aquí por cada traza: con todo en su sitio, basta
+        // comprobarlo una vez por segundo. El vigilante de pinta() fuerza
+        // la comprobación completa poniendo paneOkHasta a 0.
+        if (renderRed && Date.now() < paneOkHasta && m.hasLayer && m.hasLayer(renderRed)) return renderRed;
+        let p = m.getPane('redPane');
+        if (!p) p = m.createPane('redPane');
+        // v180: estilos explícitos, sin depender solo del CSS de Leaflet ni
+        // de que nadie haya tocado el pane al recrear la capa base/tema.
+        p.style.position = 'absolute';
+        p.style.left = '0'; p.style.top = '0';
+        p.style.zIndex = '450';
+        p.style.pointerEvents = 'none';
+        p.style.display = 'block';
+        p.style.visibility = 'visible';
+        p.style.opacity = '1';
+        if (!renderRed && window.L && L.svg) renderRed = L.svg({ pane: 'redPane', padding: .1 });
+        // Renderer EXPLÍCITAMENTE en el mapa: no se deja a que Leaflet lo
+        // añada al pintar la primera traza. Vehículos sí y líneas no en
+        // v177: el fallo estaba en esta capa común, no en las fuentes.
+        if (renderRed && m.hasLayer && !m.hasLayer(renderRed)) renderRed.addTo(m);
+        const cont = renderRed && renderRed.getContainer ? renderRed.getContainer() : null;
+        if (cont) {
+            cont.style.display = 'block';
+            cont.style.visibility = 'visible';
+            cont.style.opacity = '1';
+            cont.setAttribute('aria-hidden', 'true');
         }
-        if (!renderRed && window.L && L.svg) renderRed = L.svg({ pane: 'redPane', padding: .5 });
+        paneOkHasta = Date.now() + 1000;
         return renderRed;
     }
-    function aseguraCapa() { aseguraPane(); if (!capa) capa = L.layerGroup(); return capa; }
+    function aseguraCapa() {
+        aseguraPane();
+        if (!capa) capa = L.layerGroup();
+        const m = elMapa();
+        if (m && m.getZoom && m.getZoom() >= ZOOM_MIN && m.hasLayer && !m.hasLayer(capa)) capa.addTo(m);
+        return capa;
+    }
+    function cuentaTrazas() { let n = 0; if (capa) capa.eachLayer(() => n++); return n; }
     function dibuja(puntos, color, carril, nombre, red) {
         aseguraCapa();
         registraGeometria(nombre, puntos);
         // El bus, más fino y más suave: son muchísimas líneas y por debajo de
         // ellas tiene que seguir leyéndose el tren.
         const flojo = red === 'bus' || red === 'amb';
-        const grosor = (elMapa().getZoom() >= 13 ? GROSOR.base : GROSOR.lejos) * (flojo ? .78 : 1);
+        const grosor = (elMapa().getZoom() >= 13 ? GROSOR.base : GROSOR.lejos) * (flojo ? .82 : 1);
         // Un filo oscuro debajo para que el color se despegue del fondo.
         const filo = L.polyline(puntos, {
             pane: 'redPane', renderer: aseguraPane() || undefined,
             color: '#000', weight: grosor + 2, opacity: flojo ? .22 : .38, smoothFactor: 0,
-            offset: desvio(carril), lineCap: 'round', lineJoin: 'round', interactive: false
+            offset: desvio(carril), lineCap: 'round', lineJoin: 'round', interactive: false,
+            className: 'red-filo'
         });
         const via = L.polyline(puntos, {
             pane: 'redPane', renderer: aseguraPane() || undefined,
@@ -373,7 +404,8 @@
             if (!l._modo || !l.setStyle) return;
             const ver = window.Capas.on(l._modo)
                 && (!window.Capas.lineaOn || window.Capas.lineaOn(l._modo, l._nombre));
-            l.setStyle({ opacity: ver ? (l._op != null ? l._op : .95) : 0 });
+            const op = ver ? (l._op != null ? l._op : .95) : 0;
+            if (l.options.opacity !== op) l.setStyle({ opacity: op });
             if (l.setInteractive) { try { l.setInteractive(ver); } catch {} }
         });
         if (window.Capas.on('bus')) pintaBus();
@@ -385,7 +417,12 @@
     // ni el metro ni Renfe ni FGC ni Tram aunque ya estuvieran dibujados,
     // y el bus ni se pedía hasta el final. Ahora la capa entra ya, cada
     // fuente pinta en cuanto llega y el bus se pide desde el arranque.
-    let reintentos = 0;
+    let reintentos = 0, vigilante = null, rescates = 0;
+    function reafirma() {
+        paneOkHasta = 0;
+        aseguraCapa();
+        aplicaZoom();
+    }
     async function pinta() {
         const m = elMapa();
         if (!m) return;
@@ -395,8 +432,23 @@
             m.on('zoomend', aplicaZoom);
             // Si la capa base se recrea encima o algo quita la red del mapa,
             // al mover se reafirma: las líneas no pueden desaparecer en silencio.
-            m.on('moveend', () => { aseguraPane(); if (capa && m.getZoom() >= ZOOM_MIN && !m.hasLayer(capa)) capa.addTo(m); });
+            m.on('moveend', reafirma);
             window.addEventListener('capaschange', aplicaCapas);
+            // v180 vigilante: vehículos sí y líneas no (v177) no puede
+            // quedarse así en silencio. Cada 5 s se reafirman pane,
+            // renderer y capa; si hay CERO trazas se reintentan las
+            // fuentes desde cero (también las marcadas hechas sin pintar).
+            vigilante = setInterval(() => {
+                try {
+                    reafirma();
+                    if (!pintando && cuentaTrazas() === 0 && rescates < 12) {
+                        rescates++;
+                        fuentesHechas.clear();
+                        metroHecho = false; busHecho = false;
+                        pinta();
+                    }
+                } catch (e) { erroresFuente.vigilante = e && e.message; }
+            }, 5000);
         }
         aplicaZoom();   // la capa, al mapa desde el primer momento
         if (pintando) return pintando;
@@ -412,11 +464,16 @@
             try {
                 const n = await fn();
                 if (nombre === 'bus' && !n) throw new Error('sin trazas de bus');
+                if (!n) throw new Error('sin trazas');
+                delete erroresFuente[nombre];
                 fuentesHechas.add(nombre);
                 aplicaCapas();
                 aplicaZoom();
                 window.dispatchEvent(new CustomEvent('redlista', { detail: nombre }));
-            } catch (e) { console.warn('[red] ' + nombre + ':', e.message); }
+            } catch (e) {
+                erroresFuente[nombre] = e && e.message;
+                console.warn('[red] ' + nombre + ':', e.message);
+            }
         })).then(() => {
             pintando = null;
             aplicaCapas();
@@ -435,6 +492,7 @@
     function aplicaZoom() {
         const m = elMapa();
         if (!m || !capa) return;
+        aseguraPane();
         const z = m.getZoom();
         if (z < ZOOM_MIN) { if (m.hasLayer(capa)) m.removeLayer(capa); return; }
         if (!m.hasLayer(capa)) capa.addTo(m);
@@ -442,13 +500,14 @@
         capa.eachLayer(l => {
             if (!l.setStyle) return;
             const esFilo = l.options.color === '#000';
-            let g = grosor * (l._modo === 'bus' || l._modo === 'amb' ? .78 : 1);
+            let g = grosor * (l._modo === 'bus' || l._modo === 'amb' ? .82 : 1);
             if (destacadas.size && destacadas.has(l._nombre)) g += 2.6;
-            l.setStyle({ weight: esFilo ? g + 2 : g, offset: desvio(l._carril || 0) });
+            const peso = esFilo ? g + 2 : g, off = desvio(l._carril || 0);
+            if (l.options.weight !== peso || l.options.offset !== off) {
+                l.setStyle({ weight: peso, offset: off });
+            }
         });
         aplicaCapas();   // cambiar el grosor no debe reencender una capa apagada
-        // Que la red no tape los marcadores de parada ni los trenes.
-        if (capa.getPane) { /* el pane por defecto ya va debajo de los markers */ }
     }
 
     // Al abrir una parada, sus líneas se engordan sobre el plano en vez de
@@ -461,18 +520,32 @@
 
     // cargaBus se expone para el desplegable de líneas: hasta que TMB no
     // contesta, su catálogo está vacío y el 47 no sale por ningún lado.
-    window.Red = { pinta, aplicaCapas, destaca, cargaBus: pintaBus, cargaMetro: pintaMetro, enganchaFondo,
-                   estado: () => { let n = 0; if (capa) capa.eachLayer(() => n++); return { trazas: n, fuentes: [...fuentesHechas] }; },
+    window.Red = { pinta, aplicaCapas, destaca, reafirma, cargaBus: pintaBus, cargaMetro: pintaMetro, enganchaFondo,
+                   estado: () => {
+                       const m = elMapa();
+                       let visibles = 0;
+                       if (capa) capa.eachLayer(l => { if (l.options && l.options.opacity > 0) visibles++; });
+                       const pane = m && m.getPane ? m.getPane('redPane') : null;
+                       return {
+                           trazas: cuentaTrazas(), visibles,
+                           fuentes: [...fuentesHechas], errores: { ...erroresFuente },
+                           enMapa: !!(m && capa && m.hasLayer && m.hasLayer(capa)),
+                           rendererEnMapa: !!(m && renderRed && m.hasLayer && m.hasLayer(renderRed)),
+                           paneZ: pane ? pane.style.zIndex : null,
+                           zoom: m && m.getZoom ? m.getZoom() : null, zoomMin: ZOOM_MIN
+                       };
+                   },
                    desvioPx: carril => desvio(carril || 0),
                    geometria, trazadoEntre,
                    get capa() { return capa; } };
 
-    let intentosEspera = 0;
+    // Sin caducidad: si window.onload tarda (red lenta, SW), rendirse a
+    // los 30 s dejaba vehículos sí y líneas no para toda la sesión.
     const espera = setInterval(() => {
         if (elMapa() && window.L) {
             clearInterval(espera);
-            enganchaFondo();
+            try { enganchaFondo(); } catch { /* callar el fondo no puede impedir pintar la red */ }
             pinta();
-        } else if (++intentosEspera > 75) clearInterval(espera);
+        }
     }, 400);
 })();

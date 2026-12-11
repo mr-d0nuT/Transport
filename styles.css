@@ -1805,7 +1805,15 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
     color: var(--text-faint); font-size: .68rem; font-weight: 800;
     text-transform: uppercase; letter-spacing: .04em; white-space: nowrap;
 }
-.veh-pop .vp-dl dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.veh-pop .vp-dl dd { margin: 0; font-weight: 700; overflow-wrap: normal; word-break: normal; hyphens: none; }
+/* v180: estado aturat primero, a ancho completo; el nombre de la parada
+   no se parte (Torredembarra en una línea, se envuelve por espacios). */
+.veh-pop .vp-estado {
+    display: flex; align-items: baseline; gap: 7px;
+    font-size: .88rem; font-weight: 800; line-height: 1.25;
+    color: var(--text);
+}
+.veh-pop .vp-n { overflow-wrap: normal; word-break: normal; hyphens: none; }
 /* Las paradas que vienen, numeradas, con su tiempo a la derecha */
 .veh-pop .vp-de {
     margin: 2px 0 0; font-size: 10.5px; font-weight: 700; opacity: .72;
@@ -2348,7 +2356,7 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
 
 /* Ficha de vehículo: cabecera con destino y frase de dónde está */
 .veh-pop { min-width: 205px; max-width: 285px; gap: 6px; }
-.veh-pop .vp-dest { font-weight: 900; font-size: .95rem; line-height: 1.15; overflow-wrap: anywhere; }
+.veh-pop .vp-dest { font-weight: 900; font-size: .95rem; line-height: 1.15; overflow-wrap: normal; word-break: normal; hyphens: none; }
 .veh-pop .vp-ahora { font-size: .86rem; line-height: 1.3; }
 .veh-pop .vp-ahora .ficha-cuenta { color: color-mix(in srgb, var(--cg, var(--primary)) 85%, var(--text)); font-size: .95rem; }
 .veh-pop .vp-hora { color: var(--text-faint); font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -2801,3 +2809,43 @@ body.ar-abierta { overflow: hidden; }
 }
 .map-fab.capas-mapa .fab-ico { stroke: var(--fab-acento); filter: drop-shadow(0 1px 2px rgba(10,18,40,.25)); }
 .map-fab.capas-mapa .capa-ico path[fill] { fill-opacity: .45; }
+
+/* ===== v180: trazados visibles sí o sí + botones TMB/AMB/metro =====
+   Pane propio con CSS explícito (no solo el de Leaflet): sobre el canvas
+   MapLibre (tilePane 200 / overlay 400), bajo markers (600). */
+.leaflet-pane.leaflet-red-pane {
+    position: absolute; left: 0; top: 0; z-index: 450 !important;
+    pointer-events: none; display: block; visibility: visible; opacity: 1;
+}
+.leaflet-pane.leaflet-red-pane > svg {
+    display: block; visibility: visible; opacity: 1; overflow: visible;
+}
+.leaflet-pane.leaflet-red-pane path.red-linea,
+.leaflet-pane.leaflet-red-pane path.red-filo { visibility: visible; }
+
+/* Josep: fondo blanco y borde exterior gris oscuro en TMB, AMB y metro,
+   en todos los estados (encendido, apagado, hover y panel abierto). El
+   3D luminoso se queda en el resplandor y en la marca, no en el fondo. */
+.capa-btn[data-modo="bus"], .capa-btn[data-modo="amb"], .capa-btn[data-modo="metro"],
+.capa-btn[data-modo="bus"].on, .capa-btn[data-modo="amb"].on, .capa-btn[data-modo="metro"].on,
+.capa-btn[data-modo="bus"]:hover, .capa-btn[data-modo="amb"]:hover, .capa-btn[data-modo="metro"]:hover,
+.capa-btn[data-modo="bus"].abierto, .capa-btn[data-modo="amb"].abierto, .capa-btn[data-modo="metro"].abierto {
+    background: radial-gradient(120% 90% at 50% -10%, rgba(255,255,255,.95), rgba(255,255,255,0) 55%),
+        linear-gradient(165deg, #ffffff, #f2f4f7);
+    border: 2px solid #3d4451;
+    box-shadow: 0 0 0 1px #3d4451, 0 3px 9px rgba(10,18,40,.28),
+        inset 0 1px 0 #ffffff, inset 0 -3px 6px rgba(10,18,40,.10);
+}
+.capa-btn[data-modo="bus"].on, .capa-btn[data-modo="amb"].on, .capa-btn[data-modo="metro"].on {
+    box-shadow: 0 0 0 1px #343b47, 0 4px 14px color-mix(in srgb, var(--modo) 45%, transparent),
+        inset 0 1px 0 #ffffff, inset 0 -3px 6px rgba(10,18,40,.10);
+}
+
+/* v180: ninguna pastilla gris sobre gris — borde oscuro, sombra de texto
+   y peso máximo en todas las fichas (el color legible lo pone nap.js). */
+.hero-linea,.bus-line,.dep-badge,.sheet-badge,.jleg-badge,.commute-badge,
+.pi-badge,.live-chip,.cl-chip.on,.ar-dep .l,.trip-next-badge,.pi-line{
+  border:1.5px solid rgba(10,14,20,.55);
+  box-shadow:0 2px 8px -2px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.35);
+  text-shadow:0 1px 2px rgba(0,0,0,.45); font-weight:900;
+}

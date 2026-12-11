@@ -236,6 +236,10 @@
     // podía tocar ni un chip. Solo se rellena una vez si estaba vacío.
     window.addEventListener('redlista', e => {
         if (!abierto || !botonAbierto || !document.body.contains(botonAbierto)) return;
+        // v180: el panel NAP no es una lista de líneas. Recrearlo cuando
+        // llega geometría cerraba al instante el <select> nativo de región:
+        // se abría y desaparecía sin dejar elegir. Quieto mientras se usa.
+        if (abierto === 'nap') return;
         if (e && e.detail === 'bus-error') return;
         const p = document.querySelector('.capas-lineas');
         if (p && p.querySelector('.cl-chip')) return;   // ya hay líneas: quieto
@@ -250,6 +254,10 @@
             p.className = 'capas-lineas';
             L.DomEvent.disableClickPropagation(p);
             L.DomEvent.disableScrollPropagation(p);
+            // v180: tocar el select/botones del panel no puede llegar al
+            // mapa (su click/movestart cierra el panel y el desplegable).
+            ['pointerdown','touchstart','mousedown','click','dblclick','wheel'].forEach(ev =>
+                p.addEventListener(ev, e => e.stopPropagation(), { passive: true }));
             const ctl = boton.closest('.capas-ctl');
             ctl.parentNode.appendChild(p);
             const r = boton.getBoundingClientRect(), rc = ctl.parentNode.getBoundingClientRect();
