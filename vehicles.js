@@ -418,6 +418,24 @@
         const aqui = enEstacion(t.lat, t.lon);
         const dice = (t.act && nombreRenfe(t.act)) || '';
         if (aqui) return { parado: mismoNombre(aqui, dice) ? dice : aqui, saliendoDe: '' };
+        // Coherencia ficha/posición (foto R14 de Josep): codEstAct a veces
+        // nombra la estación a la que el tren AÚN no ha llegado. Si es la
+        // siguiente, o el tren está de camino hacia ella (más lejos de la
+        // siguiente que ella misma de la siguiente), no ha salido de ahí:
+        // decir «va sortir d'Altafulla-Tamarit» con el icono antes de llegar
+        // es mentira. Sin salida conocida, la ficha solo dice la siguiente.
+        const sig = (t.sig && nombreRenfe(t.sig)) || '';
+        if (dice && sig && mismoNombre(dice, sig)) return { parado: '', saliendoDe: '' };
+        if (dice && sig && typeof RENFE_STATIONS !== 'undefined') {
+            const eDe = RENFE_STATIONS.find(e => mismoNombre(e[1], dice));
+            const eSig = RENFE_STATIONS.find(e => mismoNombre(e[1], sig));
+            if (eDe && eSig) {
+                const dTrenDe = distM(t.lat, t.lon, eDe[2], eDe[3]);
+                const dTrenSig = distM(t.lat, t.lon, eSig[2], eSig[3]);
+                const dDeSig = distM(eDe[2], eDe[3], eSig[2], eSig[3]);
+                if (dTrenSig > dDeSig + 300 && dTrenDe < dDeSig) return { parado: '', saliendoDe: '' };
+            }
+        }
         return { parado: '', saliendoDe: dice };
     }
 
