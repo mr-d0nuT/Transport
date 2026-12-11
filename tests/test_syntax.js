@@ -124,7 +124,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v187'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v188'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -148,9 +148,9 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v187<') &&
-    swSrc.includes('transport-bcn-v187') && swSrc.includes("const VER = 'v=187'"),
-    'document, versió i caché en v187 amb lang=ca');
+assert(html.includes('<html lang="ca">') && html.includes('>v188<') &&
+    swSrc.includes('transport-bcn-v188') && swSrc.includes("const VER = 'v=188'"),
+    'document, versió i caché en v188 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
 
@@ -738,16 +738,26 @@ assert(app186.includes('pieDestino: 2000') && app186.includes('sinTransporte || 
     'v186: estación destino Renfe a 2 km y fuentes Renfe en viajes largos');
 console.log('✓ v186: ruta a casa con tren y ficha coherente');
 
-// v187: móvil curioso y cuidado (foto v185): ficha dentro de pantalla,
+// v188: móvil curioso y cuidado (foto v185): ficha dentro de pantalla,
 // sin solapes y bloques de iconos más pequeños con la misma calidad.
 assert(veh185.includes('autoPan: true') && veh185.includes('keepInView: true') &&
     est185.includes('autoPan: true') && est185.includes('autoPanPaddingTopLeft: [58, 76]'),
-    'v187: ficha de vehículo con autoPan y hueco para raíles');
+    'v188: ficha de vehículo con autoPan y hueco para raíles');
 assert(cssSrc.includes('width: min(300px, calc(100vw - 116px))') &&
     cssSrc.includes('.veh-pop .ficha-estado { order: 3;') &&
     cssSrc.includes('max-height: calc(100dvh - 150px)'),
-    'v187: ficha contenida, cabecera en dos filas y alto acotado');
+    'v188: ficha contenida, cabecera en dos filas y alto acotado');
 assert(cssSrc.includes('.capa-btn { width: 36px; height: 32px;') &&
     cssSrc.includes('.map-fab, #tripRecenter { width: 42px; height: 42px;'),
-    'v187: bloques de iconos más pequeños');
-console.log('✓ v187: ficha contenida y bloques de iconos compactos');
+    'v188: bloques de iconos más pequeños');
+console.log('✓ v188: ficha contenida y bloques de iconos compactos');
+
+// v188: aturat solo cuando realmente parado (foto v185) e intro con el
+// título encima del logo, sin líneas cruzándolo.
+const veh188 = fs.readFileSync(path.join(ROOT, 'vehicles.js'), 'utf8');
+assert(veh188.includes('function estaParado') && veh188.includes('DESLIZA_PARADO'),
+    'v188: parada con evidencia GPS/velocidad, icono que llega ya');
+assert(html.indexOf('class="splash-name"') < html.indexOf('class="img-donut"') &&
+    cssSrc.includes('top: calc(50% + 42px)'),
+    'v188: título de intro encima del logo, líneas convergiendo en el dónut');
+console.log('✓ v188: aturat coherente e intro sin título tapado');

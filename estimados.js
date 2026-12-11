@@ -998,7 +998,9 @@
                     acum += Math.max(0.4, r.times[k] || 1);
                 }
                 v.proximas = proximas;
-                v.parado = v.faltanSig * 60 <= 20;
+                // v188: aturat solo al llegar (progreso cumplido), no
+                // 20 s antes con la posición pegada a la parada a la fuerza.
+                v.parado = v.faltanSig * 60 <= 3;
                 if (v.parado) {
                     const par = tabla.par.get(r.stops[Math.min(r.stops.length - 1, j + 1)]);
                     v.enParada = (par || [v.siguiente])[0];
@@ -1104,7 +1106,7 @@
         refresca, apaga, aplicaCapas, destaca, marcadoresVisibles,
         get cuantos() { return vivos.size; },
         // para tests de invariantes (distancia a la línea, velocidad)
-        _test: { avance, conElReloj, fraccionArco, minutosEntre, uEnInstante, puntoDe, indexa, reparte, esDuplicado, claveEstable, limitaCorreccion }
+        _test: { avance, conElReloj, fraccionArco, minutosEntre, uEnInstante, puntoDe, indexa, reparte, esDuplicado, claveEstable, limitaCorreccion, esParadoEstimado: faltanSeg => faltanSeg <= 3 }
     };
 
     const espera = setInterval(() => {
