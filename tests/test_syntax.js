@@ -124,7 +124,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v188'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v189'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -148,9 +148,9 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v188<') &&
-    swSrc.includes('transport-bcn-v188') && swSrc.includes("const VER = 'v=188'"),
-    'document, versió i caché en v188 amb lang=ca');
+assert(html.includes('<html lang="ca">') && html.includes('>v189<') &&
+    swSrc.includes('transport-bcn-v189') && swSrc.includes("const VER = 'v=189'"),
+    'document, versió i caché en v189 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
 
@@ -761,3 +761,8 @@ assert(html.indexOf('class="splash-name"') < html.indexOf('class="img-donut"') &
     cssSrc.includes('top: calc(50% + 42px)'),
     'v188: título de intro encima del logo, líneas convergiendo en el dónut');
 console.log('✓ v188: aturat coherente e intro sin título tapado');
+
+// v189: «Mostra la ruta a casa» cierra el panel de casa y se ve la ruta.
+assert(appSrc.includes('function ocultaHomeCard') && appSrc.includes('homeCardSeq'),
+    'v189: cerrar casa oculta la tarjeta e invalida cálculos en vuelo');
+console.log('✓ v189: mostrar ruta cierra casa');
