@@ -140,16 +140,24 @@
         // de AMB —nunca en esta web pública—. Si se cae, la app tira de horarios y
         // de los proxies públicos. localStorage 'busbcn_relay' lo sobrescribe (pruebas).
         const RELAY = (() => {
-            try { const x = localStorage.getItem('busbcn_relay'); if (x) return x.replace(/\/+$/, ''); } catch {}
+            try {
+                const x = localStorage.getItem('busbcn_relay');
+                if (x) {
+                    const u = new URL(x);
+                    // Override solo https (o localhost para pruebas): un
+                    // valor manipulado no debe desviar las consultas.
+                    if (u.protocol === 'https:' || u.hostname === 'localhost' || u.hostname === '127.0.0.1') {
+                        return x.replace(/\/+$/, '');
+                    }
+                }
+            } catch {}
             return 'https://transport-bcn-relay.mr-d0nut.workers.dev';
         })();
+        // Solo el relé propio. Los proxies públicos de terceros recibían las
+        // consultas (con paradas y posibles destinos) de cada usuario; si el
+        // relé cae, la app tira de horarios compilados, que para eso están.
         const PROXIES = [
-            ...(RELAY ? [{ post: true, relay: true, wrap: u => RELAY + '/?url=' + encodeURIComponent(u) }] : []),
-            { post: true,  wrap: u => 'https://proxy.cors.sh/' + u },
-            { post: false, wrap: u => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u) },
-            { post: false, wrap: u => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u) },
-            { post: true,  wrap: u => 'https://api.cors.lol/?url=' + encodeURIComponent(u) },
-            { post: true,  wrap: u => 'https://corsproxy.io/?url=' + encodeURIComponent(u) }
+            { post: true, relay: true, wrap: u => RELAY + '/?url=' + encodeURIComponent(u) }
         ];
 
         // Paradas del TRAM (red estable, incrustada para no depender del proxy al buscarlas)

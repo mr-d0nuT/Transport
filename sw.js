@@ -3,8 +3,8 @@
 // Los datos en tiempo real (iBus, iMetro, iTransit, TRAM, FGC, AMB, relé)
 // NUNCA se cachean: sin red deben fallar al instante para que la app active
 // el respaldo de horarios GTFS compilados.
-const CACHE = 'transport-bcn-v148';
-const DATA_CACHE = 'transport-bcn-data-v1';
+const CACHE = 'transport-bcn-v150';
+const DATA_CACHE = 'transport-bcn-data-v2';
 const SHELL = [
     './', './index.html', './styles.css', './app.js', './db.js',
     './bottom_sheet.js', './capas.js', './network.js', './paradas.js',
@@ -14,7 +14,11 @@ const SHELL = [
 ];
 
 self.addEventListener('install', e => {
-    e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).catch(() => {}));
+    // Cada fichero por su cuenta: addAll es todo-o-nada y un 404 dejaba
+    // la carcasa entera sin cachear en silencio.
+    e.waitUntil(caches.open(CACHE)
+        .then(c => Promise.allSettled(SHELL.map(u => c.add(u))))
+        .catch(() => {}));
     self.skipWaiting();
 });
 
@@ -24,37 +28,74 @@ self.addEventListener('activate', e => {
             .then(keys => Promise.all(
                 keys.filter(k => k !== CACHE && k !== DATA_CACHE).map(k => caches.delete(k))
             ))
+            .then(() => podaDatos())
             .then(() => self.clients.claim())
     );
 });
 
-function networkFirst(req, cacheName) {
-    return caches.open(cacheName).then(cache =>
-        fetch(req).then(res => {
-            if (res && res.ok) cache.put(req, res.clone());
-            return res;
-        }).catch(() =>
-            cache.match(req).then(cached => cached || new Response('', { status: 503, statusText: 'Offline' }))
-        )
-    );
+const ESPERA_RED = 8000;
+const MAX_EDAD_DATOS = 30 * 24 * 3600 * 1000;
+
+async function podaDatos() {
+    try {
+        const cache = await caches.open(DATA_CACHE);
+        const ahora = Date.now();
+        for (const req of await cache.keys()) {
+            const res = await cache.match(req);
+            const sello = res && Number(res.headers.get('x-transport-cached-at'));
+            if (!sello || ahora - sello > MAX_EDAD_DATOS) await cache.delete(req);
+        }
+    } catch { /* podar es higiene, no debe romper la activación */ }
 }
+
+function networkFirst(req, cacheName) {
+    return caches.open(cacheName).then(async cache => {
+        const cached = await cache.match(req);
+        try {
+            const ctrl = new AbortController();
+            const id = setTimeout(() => ctrl.abort(), ESPERA_RED);
+            let res;
+            try {
+                res = await fetch(req, { signal: ctrl.signal });
+            } finally { clearTimeout(id); }
+            if (res && res.ok) {
+                const cc = res.headers.get('Cache-Control') || '';
+                if (!/no-store/i.test(cc)) {
+                    const cabeceras = new Headers(res.headers);
+                    cabeceras.set('x-transport-cached-at', String(Date.now()));
+                    cache.put(req, new Response(await res.clone().arrayBuffer(), {
+                        status: res.status, statusText: res.statusText, headers: cabeceras
+                    })).catch(() => {});
+                }
+                return res;
+            }
+            // 5xx con copia guardada: mejor dato viejo que error.
+            if (res && res.status >= 500 && cached) return cached;
+            return res;
+        } catch {
+            return cached || new Response('', { status: 503, statusText: 'Offline' });
+        }
+    });
+}
+
+const esHost = (host, dominio) => host === dominio || host.endsWith('.' + dominio);
 
 self.addEventListener('fetch', e => {
     if (e.request.method !== 'GET') return;
     const url = new URL(e.request.url);
 
     // 1. Tiempo real y planificador: directo a red, jamás desde caché
-    if (url.hostname.includes('tram.cat') ||
-        url.hostname.includes('workers.dev') ||
-        url.hostname.includes('dadesobertes.fgc.cat') ||
-        url.hostname.includes('ambmobilitat.cat') ||
-        (url.hostname.includes('api.tmb.cat') && !url.pathname.startsWith('/v1/transit/'))) {
+    if (esHost(url.hostname, 'tram.cat') ||
+        esHost(url.hostname, 'workers.dev') ||
+        url.hostname === 'dadesobertes.fgc.cat' ||
+        esHost(url.hostname, 'ambmobilitat.cat') ||
+        (url.hostname === 'api.tmb.cat' && !url.pathname.startsWith('/v1/transit/'))) {
         return;
     }
 
     // 2. Metadatos estáticos de red (trazados/estaciones/accesos de TMB y Overpass): Network-First
-    if ((url.hostname.includes('api.tmb.cat') && url.pathname.startsWith('/v1/transit/')) ||
-        url.hostname.includes('overpass')) {
+    if ((url.hostname === 'api.tmb.cat' && url.pathname.startsWith('/v1/transit/')) ||
+        url.hostname.startsWith('overpass') || url.hostname.includes('.overpass')) {
         e.respondWith(networkFirst(e.request, DATA_CACHE));
         return;
     }
@@ -88,6 +129,8 @@ self.addEventListener('fetch', e => {
                         if (res && res.ok) cache.put(e.request, res.clone());
                         return res;
                     }).catch(() => cached);
+                    // La revalidación no muere con la respuesta cacheada.
+                    if (cached) e.waitUntil(red.catch(() => {}));
                     return cached || red;
                 })
             )

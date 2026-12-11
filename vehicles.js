@@ -23,6 +23,8 @@
     const DESLIZA = 19000;       // cuánto dura el viaje del icono entre dos lecturas
     const ZOOM_MIN = 9;          // por debajo de esto la pantalla es media Catalunya
     const CADUCA = 150000;       // sin noticias de un tren en 2,5 min, fuera
+    const ESPERA = 8000;         // un origen colgado no puede congelar el mapa
+    const OBSOLETO = 50000;      // sin dato nuevo en 50 s, el icono lo dice
 
     // Colores de FGC (los oficiales de cada servicio). Los de Renfe ya los tiene
     // la app en RENFE_COLORS.
@@ -46,8 +48,23 @@
     const elMapa = () => window.map || (typeof map !== 'undefined' ? map : null);
 
     const vivos = new Map();     // id → { marker, de, a, t0, datos }
-    let capa = null, reloj = null, cuadro = null, pidiendo = false;
+    let capa = null, reloj = null, cuadro = null, pidiendo = false, pendiente = false;
     let encendido = false;
+
+    // Fetch con fecha de caducidad: si el origen acepta la conexión y no
+    // contesta, abortamos y el siguiente ciclo puede volver a intentarlo.
+    // Sin esto, `pidiendo` quedaba a true para siempre y el directo moría
+    // en silencio con los iconos congelados.
+    function fetchConTimeout(url, ms) {
+        const espera = ms || ESPERA;
+        if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) {
+            return fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(espera) });
+        }
+        const ctrl = new AbortController();
+        const id = setTimeout(() => ctrl.abort(), espera);
+        return fetch(url, { cache: 'no-store', signal: ctrl.signal })
+            .finally(() => clearTimeout(id));
+    }
 
     // --- icono -------------------------------------------------------------
     // Una cápsula del color de la línea con tres cosas: el dibujo del vehículo
@@ -251,9 +268,11 @@
         }
 
         const pie = [];
-        if (v.red === 'renfe') pie.push(v.retraso > 0
-            ? `<b class="vp-mal">+${v.retraso} min</b>` : T('en hora'));
-        else pie.push(v.enHora ? T('en hora') : T('con retraso'));
+        // Sin dato de retraso no se afirma «en hora»: simplemente no se dice.
+        if (v.red === 'renfe') {
+            if (v.retraso > 0) pie.push(`<b class="vp-mal">+${v.retraso} min</b>`);
+            else if (v.retraso != null) pie.push(T('en hora'));
+        } else if (v.enHora != null) pie.push(v.enHora ? T('en hora') : T('con retraso'));
         if (v.via) pie.push(T('vía') + ' ' + esc(v.via));
         if (v.ocupacion != null) pie.push(`👥 ${v.ocupacion}%`);
         if (v.accesible) pie.push('♿');
@@ -264,29 +283,56 @@
     }
 
     // --- lectura de los dos orígenes ---------------------------------------
+    const coordValida = (lat, lon) => Number.isFinite(lat) && Number.isFinite(lon)
+        && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180 && !(lat === 0 && lon === 0);
+
     async function deFgc() {
-        const u = `${fgcApi()}/posicionament-dels-trens/records?limit=100`;
-        const r = await fetch(u, { cache: 'no-store' });
-        if (!r.ok) throw new Error('FGC ' + r.status);
-        const d = await r.json();
-        return (d.results || []).map(x => {
+        // La API pagina de 100 en 100: sin offset, el tren 101 no existía
+        // en el mapa. Se piden páginas hasta agotar el total (tope 500).
+        const crudos = [];
+        for (let offset = 0; offset < 500; offset += 100) {
+            const u = `${fgcApi()}/posicionament-dels-trens/records?limit=100&offset=${offset}`;
+            let d;
+            try {
+                const r = await fetchConTimeout(u);
+                if (!r.ok) throw new Error('FGC ' + r.status);
+                d = await r.json();
+            } catch (e) {
+                if (!offset) throw e;   // sin primera página no hay dato
+                break;                  // con páginas ya leídas, mejor eso que nada
+            }
+            const pagina = Array.isArray(d.results) ? d.results : [];
+            crudos.push(...pagina);
+            if (pagina.length < 100) break;
+            if (Number.isFinite(d.total_count) && crudos.length >= d.total_count) break;
+        }
+        const vistos = new Set();
+        return crudos.map(x => {
             const g = x.geo_point_2d || {};
-            if (typeof g.lat !== 'number' || typeof g.lon !== 'number') return null;
+            if (!coordValida(g.lat, g.lon)) return null;
+            // Sin identificador estable no se pinta: antes se inventaba uno
+            // aleatorio y cada refresco dejaba un fantasma nuevo en el mapa.
+            const idCrudo = String(x.id || x.ut || '').trim();
+            if (!idCrudo || vistos.has(idCrudo)) return null;
+            vistos.add(idCrudo);
             let prox = '';
             try {
                 const m = String(x.properes_parades || '').match(/"parada":\s*"([^"]+)"/);
                 if (m) prox = nombreFgc(m[1]) || m[1];
             } catch { /* el campo viene como texto con JSON dentro */ }
             const ocs = ['ocupacio_mi_percent', 'ocupacio_ri_percent', 'ocupacio_m1_percent', 'ocupacio_m2_percent']
-                .map(k => parseFloat(x[k])).filter(n => !isNaN(n));
+                .map(k => parseFloat(x[k])).filter(n => Number.isFinite(n));
+            const enHora = (x.en_hora === true || x.en_hora === 1 || /^(true|1)$/i.test(String(x.en_hora)))
+                ? true
+                : (x.en_hora === false || x.en_hora === 0 || /^(false|0)$/i.test(String(x.en_hora)) ? false : null);
             return {
-                id: 'fgc:' + (x.id || x.ut || Math.random()),
+                id: 'fgc:' + idCrudo,
                 red: 'fgc', linea: x.lin || '?', lat: g.lat, lon: g.lon,
                 destino: nombreFgc(x.desti) || x.desti || '',
                 siguiente: prox,
                 parado: x.estacionat_a ? (nombreFgc(x.estacionat_a) || x.estacionat_a) : '',
-                enHora: String(x.en_hora) !== 'False',
-                retraso: 0,
+                enHora,
+                retraso: null,
                 ocupacion: ocs.length ? Math.round(ocs.reduce((a, b) => a + b, 0) / ocs.length) : null
             };
         }).filter(Boolean);
@@ -296,18 +342,35 @@
         const R = rele();
         if (!R) return [];                       // sin relé, Renfe no se puede leer
         const q = bbox ? '?bbox=' + bbox.join(',') : '';
-        const r = await fetch(`${R}/renfe/flota${q}`, { cache: 'no-store' });
+        const r = await fetchConTimeout(`${R}/renfe/flota${q}`);
         if (!r.ok) throw new Error('relé ' + r.status);
         const d = await r.json();
-        return (d.trenes || []).map(t => ({
-            id: 'renfe:' + t.id,
-            red: 'renfe', linea: t.l || '?', lat: t.lat, lon: t.lon,
-            destino: nombreRenfe(t.dst) || '',
-            siguiente: nombreRenfe(t.sig) || '',
-            eta: t.eta || '', via: t.via || '', accesible: !!t.acc,
-            retraso: t.r || 0, enHora: (t.r || 0) < 3, ocupacion: null,
-            ...situacion(t)
-        }));
+        // Flota marcada obsoleta por el relé, o con hora de actualización
+        // vieja: no se repinta como fresca; los iconos envejecen y se marcan.
+        if (d.obsoleto) throw new Error('flota de Renfe obsoleta');
+        const horaDato = d.hora ? Date.parse(d.hora) : NaN;
+        if (Number.isFinite(horaDato) && Date.now() - horaDato > 300000) {
+            throw new Error('flota de Renfe sin actualizar');
+        }
+        const vistos = new Set();
+        return (Array.isArray(d.trenes) ? d.trenes : []).map(t => {
+            // Coordenadas e id se validan aquí: un null del relé rompía el
+            // ciclo entero, y un id vacío hacía que todos los trenes
+            // compartieran un único marcador que saltaba entre ellos.
+            const idCrudo = String(t.id == null ? '' : t.id).trim();
+            if (!idCrudo || vistos.has(idCrudo) || !coordValida(t.lat, t.lon)) return null;
+            vistos.add(idCrudo);
+            const retraso = Number.isFinite(t.r) ? t.r : null;
+            return {
+                id: 'renfe:' + idCrudo,
+                red: 'renfe', linea: t.l || '?', lat: t.lat, lon: t.lon,
+                destino: nombreRenfe(t.dst) || '',
+                siguiente: nombreRenfe(t.sig) || '',
+                eta: t.eta || '', via: t.via || '', accesible: !!t.acc,
+                retraso, enHora: retraso == null ? null : retraso < 3, ocupacion: null,
+                ...situacion(t)
+            };
+        }).filter(Boolean);
     }
 
     // DÓNDE ESTÁ ES DONDE SE LE VE, no lo que diga el visor.
@@ -342,13 +405,25 @@
         for (const e of RENFE_STATIONS) {
             const a = Math.abs(e[2] - lat), b = Math.abs(e[3] - lon);
             if (a > dLat || b > dLon) continue;
-            const d = a * a + b * b;
+            const d = a * a + (b * Math.cos(lat * Math.PI / 180)) ** 2;
             if (d < mejorD) { mejorD = d; mejor = e[1]; }
         }
         return mejor;
     }
 
     // --- pintado y deslizamiento -------------------------------------------
+    // Todo lo que la cápsula enseña: si cambia cualquiera, el icono se
+    // rehace. Antes solo miraba línea/parado/umbral de retraso y el destino
+    // y el «+N» exacto quedaban congelados desde que nacía el marcador.
+    const iconoCambia = (a, b) => a.linea !== b.linea || a.destino !== b.destino
+        || a.retraso !== b.retraso || !!a.parado !== !!b.parado;
+
+    function marcaObsoleto(vivo, obsoleto) {
+        const el = vivo.marker.getElement && vivo.marker.getElement();
+        const veh = el && el.querySelector('.veh');
+        if (veh) veh.classList.toggle('veh-obsoleto', !!obsoleto);
+    }
+
     function coloca(v) {
         const vivo = vivos.get(v.id);
         const ahora = performance.now();
@@ -358,9 +433,9 @@
             // posición no ha cambiado no se reinicia el deslizamiento, que si
             // no el icono se queda a medio camino para siempre.
             if (vivo.a[0] === v.lat && vivo.a[1] === v.lon) {
-                // quieto en el sitio: pero si acaba de entrar o de salir de una
-                // estación, el icono tiene que decirlo
-                if (!!vivo.datos.parado !== !!v.parado) vivo.marker.setIcon(icono(v));
+                // Quieto en el sitio, pero la cápsula tiene que seguir al dato
+                if (iconoCambia(vivo.datos, v)) { vivo.marker.setIcon(icono(v)); tapa(vivo.marker); }
+                marcaObsoleto(vivo, false);
                 if (vivo.marker.isPopupOpen()) vivo.marker.setPopupContent(ficha(v));
                 vivo.datos = v;
                 return;
@@ -378,11 +453,10 @@
             vivo.llegado = directo;
             if (directo) vivo.marker.setLatLng(vivo.a);
             else arrancaDesliza();
-            const cambiaIcono = vivo.datos.linea !== v.linea
-                || (vivo.datos.retraso >= 5) !== (v.retraso >= 5)
-                || !!vivo.datos.parado !== !!v.parado;
+            const cambiaIcono = iconoCambia(vivo.datos, v);
             vivo.datos = v;
             if (cambiaIcono) { vivo.marker.setIcon(icono(v)); tapa(vivo.marker); }
+            marcaObsoleto(vivo, false);
             if (vivo.marker.isPopupOpen()) vivo.marker.setPopupContent(ficha(v));
             return;
         }
@@ -428,10 +502,15 @@
     }
 
     function barreLosIdos() {
-        const limite = Date.now() - CADUCA;
+        const ahora = Date.now();
+        const limite = ahora - CADUCA;
         vivos.forEach((v, id) => {
-            if (v.marker.isPopupOpen && v.marker.isPopupOpen()) { v.visto = Date.now(); return; }
-            if (v.visto < limite) { capa.removeLayer(v.marker); vivos.delete(id); }
+            // Con la ficha abierta no se retira de golpe, pero tampoco se
+            // rejuvenece: se marca obsoleto y al cerrar la ficha se va.
+            if (v.visto < limite && !(v.marker.isPopupOpen && v.marker.isPopupOpen())) {
+                capa.removeLayer(v.marker); vivos.delete(id); return;
+            }
+            marcaObsoleto(v, ahora - v.visto > OBSOLETO);
         });
     }
 
@@ -476,8 +555,13 @@
     // --- ciclo --------------------------------------------------------------
     async function tira() {
         const m = elMapa();
-        if (pidiendo || !m || document.hidden) return;
-        if (m.getZoom() < ZOOM_MIN || !hayCapaTrenActiva()) { capa.clearLayers(); vivos.clear(); return; }
+        if (!m || !capa || document.hidden) return;
+        // Si ya hay una petición en vuelo, esta no se pierde: queda encolada
+        // y se repite al terminar, con el mapa ya en su sitio nuevo. Antes,
+        // mover el mapa durante un fetch dejaba la zona antigua hasta el
+        // siguiente intervalo.
+        if (pidiendo) { pendiente = true; return; }
+        if (m.getZoom() < ZOOM_MIN || !hayCapaTrenActiva()) { pendiente = false; capa.clearLayers(); vivos.clear(); return; }
         pidiendo = true;
         try {
             const b = m.getBounds().pad(0.35);
@@ -496,7 +580,10 @@
             destaca();
             aplicaCapas();
             reparteVehiculos();
-        } finally { pidiendo = false; }
+        } finally {
+            pidiendo = false;
+            if (pendiente) { pendiente = false; if (encendido && !document.hidden) tira(); }
+        }
     }
 
     // Alejado se ven demasiadas chapas: a partir de aquí solo el número de la
@@ -573,7 +660,33 @@
             return { ...item, x: p.x, y: p.y };
         });
 
+        // Índice espacial por rejilla: vecinos solo en celdas contiguas, en
+        // vez de comparar cada vehículo con todos en cada reparto.
         const RADIO = 42;
+        const rejilla = new Map();
+        const claveCelda = (x, y, tam) => Math.floor(x / tam) + ':' + Math.floor(y / tam);
+        pts.forEach((p, i) => {
+            const k = claveCelda(p.x, p.y, RADIO);
+            if (!rejilla.has(k)) rejilla.set(k, []);
+            rejilla.get(k).push(i);
+        });
+        const rejillaEst = new Map();
+        estaciones.forEach(e => {
+            const k = claveCelda(e.x, e.y, 30);
+            if (!rejillaEst.has(k)) rejillaEst.set(k, []);
+            rejillaEst.get(k).push(e);
+        });
+        const vecinos = (x, y, tam, mapa) => {
+            const out = [];
+            const ci = Math.floor(x / tam), cj = Math.floor(y / tam);
+            for (let i = ci - 1; i <= ci + 1; i++)
+                for (let j = cj - 1; j <= cj + 1; j++) {
+                    const celda = mapa.get(i + ':' + j);
+                    if (celda) out.push(...celda);
+                }
+            return out;
+        };
+
         const usado = new Uint8Array(pts.length);
         for (let i = 0; i < pts.length; i++) {
             if (usado[i]) continue;
@@ -581,7 +694,7 @@
             usado[i] = 1;
             for (let g = 0; g < grupo.length; g++) {
                 const base = grupo[g];
-                for (let j = i + 1; j < pts.length; j++) {
+                for (const j of vecinos(base.x, base.y, RADIO, rejilla)) {
                     if (usado[j]) continue;
                     if (Math.hypot(pts[j].x - base.x, pts[j].y - base.y) <= RADIO) {
                         usado[j] = 1;
@@ -591,7 +704,8 @@
             }
             const cx = grupo.reduce((s, p) => s + p.x, 0) / grupo.length;
             const cy = grupo.reduce((s, p) => s + p.y, 0) / grupo.length;
-            const pisaEstacion = estaciones.some(e => Math.hypot(e.x - cx, e.y - cy) <= 30);
+            const pisaEstacion = vecinos(cx, cy, 30, rejillaEst)
+                .some(e => Math.hypot(e.x - cx, e.y - cy) <= 30);
 
             if (grupo.length === 1 && !pisaEstacion) {
                 const veh = grupo[0].el.querySelector('.veh');
@@ -652,6 +766,7 @@
         get cuantos() { return vivos.size; },
         apaga() {
             encendido = false;
+            pendiente = false;
             clearInterval(reloj); reloj = null;
             if (cuadro) { cancelAnimationFrame(cuadro); cuadro = null; }
             if (capa) capa.clearLayers();

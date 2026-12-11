@@ -70,6 +70,17 @@ assert(estSrc.includes('destaca'), 'estimados.js debe exponer destaca() para ate
 assert(!estSrc.includes('class="veh-aprox"'), 'estimados.js no debe pintar el símbolo ≈ en la píldora del vehículo');
 assert(estSrc.includes('tramoVia'), 'estimados.js debe coser y seguir el trazado real entre paradas');
 assert(vehSrc.includes('reparteVehiculos'), 'vehicles.js debe exponer reparteVehiculos para evitar solapes');
+// Críticos en vivo: ningún fetch sin timeout, refresco encolado, icono que
+// sigue al dato, marca de obsoleto e IDs estables (nada de Math.random).
+for (const [nombre, src] of [['vehicles.js', vehSrc], ['estimados.js', estSrc]]) {
+    assert(src.includes('fetchConTimeout'), `${nombre} debe pedir datos con timeout`);
+    assert(src.includes('pendiente = true'), `${nombre} debe encolar el refresco si hay uno en vuelo`);
+    assert(src.includes('iconoCambia'), `${nombre} debe rehacer el icono cuando cambia lo que enseña`);
+    assert(src.includes('veh-obsoleto'), `${nombre} debe marcar el dato obsoleto`);
+}
+assert(!vehSrc.includes('Math.random'), 'vehicles.js no debe inventar IDs aleatorios de vehículo');
+assert(vehSrc.includes('offset='), 'vehicles.js debe paginar FGC más allá de 100 trenes');
+assert(vehSrc.includes('coordValida'), 'vehicles.js debe validar coordenadas e IDs de Renfe/FGC');
 assert(parSrc.includes('separaSolapadas'), 'paradas.js debe separar iconos de estaciones solapadas');
 const sheetSrc = fs.readFileSync(path.join(ROOT, 'bottom_sheet.js'), 'utf8');
 assert(!sheetSrc.includes('offsetParent'), 'bottom_sheet.js no debe depender de offsetParent bajo .vacia');
@@ -121,7 +132,25 @@ console.log('✓ Invariantes de capas, paradas, red, vehículos y panel lateral 
     }), env, {});
     assert.strictEqual(rBig.status, 413);
 
-    console.log('✓ Cloudflare Worker (relay/worker.js) verificado: salud, CORS 403, anti-SSRF y límite POST 413');
+    // Ruta desconocida: 404, no salud disfrazada
+    const r404 = await worker.fetch(new Request('https://relay.example/no-existe'), env, {});
+    assert.strictEqual(r404.status, 404);
+
+    // bbox inválido o invertido: 400, no flota entera ni vacío silencioso
+    const rBbox = await worker.fetch(new Request('https://relay.example/renfe/flota?bbox=41,2,40,3'), env, {});
+    assert.strictEqual(rBbox.status, 400);
+
+    // Ruta TMB fuera de la allowlist de prefijos: 403
+    const rTmb = await worker.fetch(new Request('https://relay.example/tmb/v1/admin/secretos'), env, {});
+    assert.strictEqual(rTmb.status, 403);
+
+    // POST de pasarela solo a horarios de Renfe
+    const rPost = await worker.fetch(new Request('https://relay.example/?url=https://opendata.tram.cat/x', {
+        method: 'POST', body: '{}'
+    }), env, {});
+    assert.strictEqual(rPost.status, 403);
+
+    console.log('✓ Cloudflare Worker (relay/worker.js) verificado: salud, CORS 403, anti-SSRF, límite POST 413, 404, bbox y allowlists');
 })().catch(err => {
     console.error('FALLO EN TESTS:', err);
     process.exit(1);

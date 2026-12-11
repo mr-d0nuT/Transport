@@ -17,11 +17,12 @@
     const REFRESCO = 30000;   // cada 30 s: peticiones a la API de TMB / AMB
     const DESLIZA = 29500;    // avance continuo y lineal sobre el trazado
     const ZOOM_MIN = 13;      // más lejos no se distingue una parada de otra
-    const SONDAS_METRO = 5;
-    const SONDAS_BUS = 5;
-    const SONDAS_AMB = 5;
+    // Sondas por modo: 5 de cerca, 7-9 de lejos (ver cuantasSondas).
     const CADUCA = 65000;     // 1 vuelta de margen si una petición falla, sin acumular fantasmas
     const SALTO = 260;
+    const ESPERA = 8000;      // un sondeo colgado no puede bloquear los tres modos
+    const ESPERA_CARGA = 20000; // horarios/paradas locales: más margen, pero no infinito
+    const OBSOLETO = 45000;   // sin dato nuevo en 45 s, el icono lo dice
 
     const elMapa = () => window.map || (typeof map !== 'undefined' ? map : null);
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
@@ -29,9 +30,31 @@
     const normTxt = s => String(s || '').toLowerCase().normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
-    let capa = null, reloj = null, cuadro = null, pidiendo = false, encendido = false;
+    let capa = null, reloj = null, cuadro = null, pidiendo = false, pendiente = false, encendido = false;
     let ultimoReparto = 0;
     const vivos = new Map();
+
+    // Ninguna espera es infinita: si una API acepta y no contesta, se aborta
+    // y el siguiente ciclo reintenta. Sin esto, un solo sondeo colgado dejaba
+    // `pidiendo` a true para siempre y el mapa en vivo moría en silencio.
+    function fetchConTimeout(url, ms) {
+        const espera = ms || ESPERA;
+        if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) {
+            return fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(espera) });
+        }
+        const ctrl = new AbortController();
+        const id = setTimeout(() => ctrl.abort(), espera);
+        return fetch(url, { cache: 'no-store', signal: ctrl.signal })
+            .finally(() => clearTimeout(id));
+    }
+    // Para promesas ajenas (app.js) que no aceptan señal de aborto.
+    function conTimeout(promesa, ms) {
+        let id = null;
+        const limite = new Promise((_, rechaza) => {
+            id = setTimeout(() => rechaza(new Error('timeout')), ms || ESPERA);
+        });
+        return Promise.race([promesa, limite]).finally(() => clearTimeout(id));
+    }
 
     const TABLA = {
         tmb: { rec: null, lista: null, par: null },
@@ -64,12 +87,14 @@
     async function cargaHorario() {
         if (!TABLA.tmb.rec && typeof ensureTmbLines === 'function' && typeof ensureTmbStops === 'function') {
             const [lin, par] = await Promise.all([
-                ensureTmbLines().catch(() => null), ensureTmbStops().catch(() => null)]);
+                conTimeout(ensureTmbLines(), ESPERA_CARGA).catch(() => null),
+                conTimeout(ensureTmbStops(), ESPERA_CARGA).catch(() => null)]);
             if (lin && lin.r && par) TABLA.tmb = indexa(lin, par);
         }
         if (!TABLA.amb.rec && typeof ensureAmbLines === 'function' && typeof ensureAmbStops === 'function') {
             const [lin, par] = await Promise.all([
-                ensureAmbLines().catch(() => null), ensureAmbStops().catch(() => null)]);
+                conTimeout(ensureAmbLines(), ESPERA_CARGA).catch(() => null),
+                conTimeout(ensureAmbStops(), ESPERA_CARGA).catch(() => null)]);
             if (lin && lin.r && par) TABLA.amb = indexa(lin, par);
         }
         return !!(TABLA.tmb.rec || TABLA.amb.rec);
@@ -82,11 +107,11 @@
         const T = TABLA[red];
         if (!T || !T.rec) return null;
         const exacto = T.rec.get(linea + '|' + destino);
-        if (exacto && exacto.stops.indexOf(codigo) > 0) return exacto;
+        if (exacto && exacto.stops.indexOf(codigo) >= 0) return exacto;
 
         const linUp = String(linea || '').toUpperCase();
         const dNorm = normTxt(destino);
-        const cands = (T.lista || []).filter(r => r.lineaUp === linUp && r.stops.indexOf(codigo) > 0);
+        const cands = (T.lista || []).filter(r => r.lineaUp === linUp && r.stops.indexOf(codigo) >= 0);
         if (!cands.length) return null;
         if (cands.length === 1 || !dNorm) return cands[0];
 
@@ -100,13 +125,26 @@
             for (const r of cands) {
                 const ult = T.par.get(r.stops[r.stops.length - 1]);
                 const ultNorm = ult ? normTxt(ult[0]) : '';
-                if (palabras.some(w => r.destNorm.includes(w) || ultNorm.includes(w))) return r;
+                const aciertos = palabras.filter(w => r.destNorm.includes(w) || ultNorm.includes(w)).length;
+                if (aciertos >= Math.ceil(palabras.length / 2)) return r;
             }
         }
-        return cands[0];
+        // Sin emparejar destino entre varios sentidos, no se inventa uno:
+        // pintar el sentido contrario es peor que no pintar el vehículo.
+        return null;
     }
 
     function avance(r, k, faltan) {
+        // Ya pasó la parada sonda (llegada negativa): sigue un poco más allá
+        // en vez de clavarse en ella.
+        if (faltan < 0) {
+            const tramo = Math.max(0.4, r.times[k] || 1);
+            return Math.min(r.stops.length - 1, k + Math.min(0.9, -faltan / tramo));
+        }
+        // Falta más que todo el recorrido hasta la sonda: aún no ha salido
+        // de cabecera. No se pinta en la primera parada como si ya circulara.
+        const total = (r.acum && r.acum[k]) || 0;
+        if (faltan > total + 2) return null;
         let j = k;
         while (j > 0) {
             const tramo = Math.max(0.4, r.times[j - 1] || 1);
@@ -129,7 +167,7 @@
     // --- reconstrucción continua del trazado de cada línea ------------------
     const TRAZO = new Map();
     const CAMINO_PAR = new Map();
-    let trazoSello = -1;
+    let trazoSello = '', generacionRed = 0;
 
     const mts = (a, b) => {
         const cos = Math.cos(a.lat * Math.PI / 180);
@@ -182,7 +220,8 @@
         const red = window.Red && window.Red.capa;
         if (!red || !red.getLayers) return null;
         const n = red.getLayers().length;
-        if (n !== trazoSello) { TRAZO.clear(); CAMINO_PAR.clear(); trazoSello = n; }
+        const sello = n + ':' + generacionRed;
+        if (sello !== trazoSello) { TRAZO.clear(); CAMINO_PAR.clear(); trazoSello = sello; }
         const nom = String(linea || '').toUpperCase();
         const llave = (modo || '') + ':' + nom;
         if (TRAZO.has(llave)) return TRAZO.get(llave);
@@ -192,8 +231,12 @@
             if (modo && l._modo && l._modo !== modo) return;
             const pts = l.getLatLngs();
             if (!Array.isArray(pts) || pts.length < 2 || typeof pts[0].lat !== 'number') return;
+            const medio = pts[Math.floor(pts.length / 2)], ultimo = pts[pts.length - 1];
             if (crudos.some(t => t.length === pts.length
-                && t[0].lat === pts[0].lat && t[0].lng === pts[0].lng)) return;
+                && t[0].lat === pts[0].lat && t[0].lng === pts[0].lng
+                && t[t.length - 1].lat === ultimo.lat && t[t.length - 1].lng === ultimo.lng
+                && t[Math.floor(t.length / 2)].lat === medio.lat
+                && t[Math.floor(t.length / 2)].lng === medio.lng)) return;
             crudos.push(pts);
         });
         const trozos = crudos.length ? coseTrozos(crudos) : null;
@@ -518,6 +561,21 @@
     }
 
     // --- pintar y deslizar por la vía a velocidad uniforme ------------------
+    // Lo que la cápsula enseña, en el cubo en que se enseña: si cambia el
+    // texto visible, el icono se rehace. Antes solo cambiaba al parar y la
+    // cuenta atrás y el destino quedaban congelados toda la vida del marcador.
+    const cuboReloj = v => v.parado ? 'parado'
+        : (v.faltanSig < 1 ? Math.max(0, Math.round(v.faltanSig * 60)) + 's'
+            : Math.round(v.faltanSig) + 'min');
+    const iconoCambia = (a, b) => !a || a.linea !== b.linea || a.destino !== b.destino
+        || !!a.parado !== !!b.parado || cuboReloj(a) !== cuboReloj(b);
+
+    function marcaObsoleto(x, obsoleto) {
+        const el = x.marker.getElement && x.marker.getElement();
+        const veh = el && el.querySelector('.veh');
+        if (veh) veh.classList.toggle('veh-obsoleto', !!obsoleto);
+    }
+
     function coloca(v, r) {
         const m = elMapa();
         if (!m || !v.pos) return;
@@ -530,14 +588,14 @@
             mk.addTo(capa);
             vivos.set(v.clave, {
                 marker: mk, de: v.pos, a: v.pos, uDe: v.u, uA: v.u, uActual: v.u, r, red: v.red,
-                t0: 0, llegado: true, datos: v, u: v.u, uSello: Date.now()
+                t0: 0, llegado: true, datos: v, u: v.u, uSello: Date.now(), visto: Date.now()
             });
             return;
         }
         const antes = ya.marker.getLatLng();
         const uAntes = ya.uActual != null ? ya.uActual : (ya.u != null ? ya.u : v.u);
         const quieto = Math.abs(antes.lat - v.pos[0]) < 1e-6 && Math.abs(antes.lng - v.pos[1]) < 1e-6;
-        const eraParado = !!(ya.datos && ya.datos.parado);
+        const cambiaIcono = iconoCambia(ya.datos, v);
         const cambiaRuta = ya.r !== r;
         const saltoBrusco = cambiaRuta
             || distCoords([antes.lat, antes.lng], v.pos) > 650
@@ -548,8 +606,10 @@
         ya.red = v.red;
         ya.u = v.u;
         ya.uSello = Date.now();
+        ya.visto = Date.now();
         ya.marker.setPopupContent(ficha(v));
-        if (eraParado !== !!v.parado) { ya.marker.setIcon(icono(v)); tapa(ya.marker); }
+        if (cambiaIcono) { ya.marker.setIcon(icono(v)); tapa(ya.marker); }
+        marcaObsoleto(ya, false);
         if (quieto) return;
 
         if (v.parado || saltoBrusco) {
@@ -587,8 +647,10 @@
             if (tabla && tabla.par && x.r && x.uDe != null && x.uA != null && x.uA >= x.uDe) {
                 const uAct = x.uDe + (x.uA - x.uDe) * k;
                 x.uActual = uAct;
+                // puntoDe ya sigue el trazado cacheado; volver a proyectar
+                // contra toda la línea en cada frame era O(vehículos×segmentos).
                 const p = puntoDe(tabla.par, x.r, uAct, x.datos.linea, x.datos.modo);
-                if (p) pos = pegaAlTrazado(p, x.datos.linea, x.datos.modo);
+                if (p) pos = p;
             }
             if (!pos) {
                 pos = [
@@ -610,11 +672,15 @@
     function barre(vistos, frescos) {
         const ahora = Date.now();
         vivos.forEach((x, clave) => {
-            if (vistos.has(clave)) { x.visto = ahora; return; }
+            if (vistos.has(clave)) { x.visto = ahora; marcaObsoleto(x, false); return; }
             if (!x.visto) x.visto = ahora;
-            if (x.marker.isPopupOpen && x.marker.isPopupOpen()) { x.visto = ahora; return; }
+            // Con la ficha abierta no se retira de golpe, pero tampoco se
+            // rejuvenece: se marca obsoleto y al cerrarla se va.
+            if (x.marker.isPopupOpen && x.marker.isPopupOpen()) {
+                marcaObsoleto(x, ahora - x.visto > OBSOLETO); return;
+            }
             // Si en esta misma vuelta ya hemos situado un vehículo fresco de la
-            // misma línea y recorrido a menos de 1,6 km (y no tiene matrícula
+            // misma línea y recorrido a menos de 700 m (y no tiene matrícula
             // distinta), este marcador viejo era una estimación anterior del
             // mismo autobús: se retira al instante para no dejar 4 clones detrás.
             const sustituido = !x.datos.matricula && Array.isArray(frescos) && frescos.some(f =>
@@ -622,13 +688,42 @@
                 && f.v.linea === x.datos.linea
                 && f.r === x.r
                 && f.v.pos && x.a
-                && distCoords(f.v.pos, x.a) <= 1600
+                && distCoords(f.v.pos, x.a) <= 700
             );
             if (sustituido || ahora - x.visto > CADUCA) {
                 if (capa) capa.removeLayer(x.marker);
                 vivos.delete(clave);
+                return;
             }
+            marcaObsoleto(x, ahora - x.visto > OBSOLETO);
         });
+    }
+
+    // Sondas según el tamaño de la zona visible: de cerca bastan 5 por modo;
+    // de lejos, con 5 la muestra dejaba barrios enteros sin vehículos.
+    function cuantasSondas(b) {
+        const lat = Math.abs(b.getNorth() - b.getSouth());
+        const lon = Math.abs(b.getEast() - b.getWest()) * 0.75;
+        const span = Math.max(lat, lon);
+        return span > 0.16 ? 9 : span > 0.09 ? 7 : 5;
+    }
+
+    // Recorte de candidatas sin sesgo de orden de fichero: rejilla espacial
+    // y en cada celda se queda la parada con más líneas.
+    function recortaCandidatas(dentro, b) {
+        if (dentro.length <= 600) return dentro;
+        const sur = b.getSouth(), oeste = b.getWest();
+        const alto = Math.max(1e-9, b.getNorth() - sur);
+        const ancho = Math.max(1e-9, b.getEast() - oeste);
+        const celdas = new Map();
+        for (const c of dentro) {
+            const i = Math.min(29, Math.max(0, Math.floor((c.lat - sur) / alto * 30)));
+            const j = Math.min(29, Math.max(0, Math.floor((c.lon - oeste) / ancho * 30)));
+            const clave = i * 30 + j;
+            const ya = celdas.get(clave);
+            if (!ya || (c.peso || 0) > (ya.peso || 0)) celdas.set(clave, c);
+        }
+        return [...celdas.values()];
     }
 
     function reparte(lista, cuantas, b) {
@@ -666,23 +761,24 @@
     async function deMetro(b, salida) {
         if (!window.Capas || !window.Capas.on('metro')) return;
         if (typeof getMetroStations !== 'function' || typeof TMB_AUTH === 'undefined') return;
-        const todas = await getMetroStations().catch(() => []);
+        const todas = await conTimeout(getMetroStations(), ESPERA_CARGA).catch(() => []);
         const dentro = [];
         const puestas = new Set();
         todas.forEach(s => {
-            if (!b.contains([s.lat, s.lon]) || puestas.has(s.name)) return;
-            puestas.add(s.name);
+            const idEst = String(s._realId != null ? s._realId : s.id).split(',')[0];
+            if (!b.contains([s.lat, s.lon]) || puestas.has(idEst)) return;
+            puestas.add(idEst);
             dentro.push({
-                id: String(s._realId != null ? s._realId : s.id).split(',')[0],
+                id: idEst,
                 lat: s.lat, lon: s.lon,
                 peso: String(s.lines || '').split('·').length
             });
         });
         if (!dentro.length) return;
 
-        const sondas = reparte(dentro, SONDAS_METRO, b);
+        const sondas = reparte(dentro, cuantasSondas(b), b);
         const res = await Promise.all(sondas.map(s =>
-            fetch(`https://api.tmb.cat/v1/imetro/estacions/${s.id}?${TMB_AUTH}`, { cache: 'no-store' })
+            fetchConTimeout(`https://api.tmb.cat/v1/imetro/estacions/${s.id}?${TMB_AUTH}`)
                 .then(r => r.ok ? r.json() : null).catch(() => null)));
 
         const porTren = new Map();
@@ -715,21 +811,20 @@
         if (!window.Capas || !window.Capas.on('bus')) return;
         if (typeof TMB_AUTH === 'undefined') return;
         if (window.Red && typeof window.Red.cargaBus === 'function') {
-            await window.Red.cargaBus().catch(() => 0);
+            await conTimeout(window.Red.cargaBus(), ESPERA_CARGA).catch(() => 0);
         }
         const todas = TABLA.tmb.par && typeof ensureTmbStops === 'function'
-            ? await ensureTmbStops().catch(() => []) : [];
+            ? await conTimeout(ensureTmbStops(), ESPERA_CARGA).catch(() => []) : [];
         const dentro = [];
         for (const x of todas) {
             if (String(x[0]).startsWith('m')) continue;
             if (b.contains([x[2], x[3]])) dentro.push({ id: String(x[0]), lat: x[2], lon: x[3], peso: (x[5] || []).length });
-            if (dentro.length > 600) break;
         }
         if (!dentro.length) return;
 
-        const sondas = reparte(dentro, SONDAS_BUS, b);
+        const sondas = reparte(recortaCandidatas(dentro, b), cuantasSondas(b), b);
         const res = await Promise.all(sondas.map(s =>
-            fetch(`https://api.tmb.cat/v1/itransit/bus/parades/${s.id}?${TMB_AUTH}`, { cache: 'no-store' })
+            fetchConTimeout(`https://api.tmb.cat/v1/itransit/bus/parades/${s.id}?${TMB_AUTH}`)
                 .then(r => r.ok ? r.json() : null).catch(() => null)));
 
         const ahora = Date.now();
@@ -738,7 +833,7 @@
             const cod = String(sondas[i].id);
             (parada.linies_trajectes || []).forEach(l => {
                 const sentit = String(l.id_sentit || l.desti_trajecte || '');
-                (l.propers_busos || []).slice(0, 2).forEach(bus => {
+                (l.propers_busos || []).slice(0, 3).forEach(bus => {
                     if (!bus.temps_arribada) return;
                     const seg = (bus.temps_arribada - ahora) / 1000;
                     if (seg < -60 || seg > 1800) return;
@@ -762,16 +857,15 @@
     async function deAmb(b, salida) {
         if (!window.Capas || !window.Capas.on('amb')) return;
         if (typeof ensureAmbStops !== 'function' || typeof ambLiveStop !== 'function') return;
-        const todas = await ensureAmbStops().catch(() => []);
+        const todas = await conTimeout(ensureAmbStops(), ESPERA_CARGA).catch(() => []);
         const dentro = [];
         for (const x of todas) {
             if (b.contains([x[2], x[3]])) dentro.push({ id: String(x[0]), lat: x[2], lon: x[3], peso: (x[5] || []).length });
-            if (dentro.length > 600) break;
         }
         if (!dentro.length) return;
 
-        const sondas = reparte(dentro, SONDAS_AMB, b);
-        const res = await Promise.all(sondas.map(x => ambLiveStop(x.id).catch(() => null)));
+        const sondas = reparte(recortaCandidatas(dentro, b), cuantasSondas(b), b);
+        const res = await Promise.all(sondas.map(x => conTimeout(ambLiveStop(x.id)).catch(() => null)));
         const ahora = Date.now();
         res.forEach((lista, i) => {
             (lista || []).forEach(x => {
@@ -798,6 +892,7 @@
             if (!r) continue;
             const k = r.stops.indexOf(v.cod);
             const u = avance(r, k, v.seg / 60);
+            if (u == null) continue;   // aún no ha salido de cabecera
             const salida0 = (v.at / 60000) - ((r.acum && r.acum[k]) || 0);
             candidatos.push({ v, r, tabla, u, salida0 });
         }
@@ -816,56 +911,71 @@
             }
             const pC = puntoDe(c.tabla.par, c.r, c.u, c.v.linea, c.v.modo);
             c.posPrelim = pC;
+            // Mismo vehículo visto desde varias sondas: su posición estimada
+            // y su salida reconstruida tienen que coincidir a la vez. Antes
+            // bastaba una de las dos con márgenes anchos y, en frecuencias
+            // menores de ~4 min, el bus siguiente se fusionaba con el anterior.
             const dup = unicos.find(x => {
                 if (x.v.matricula || x.v.red !== c.v.red || x.v.linea !== c.v.linea || x.r !== c.r) return false;
-                const margenMin = 3.6 + Math.abs(c.v.seg - x.v.seg) / 180;
-                if (Math.abs(x.u - c.u) <= 3.2 || Math.abs(x.salida0 - c.salida0) <= margenMin) return true;
-                if (x.posPrelim && pC && distCoords(x.posPrelim, pC) <= 1150) return true;
+                const dU = Math.abs(x.u - c.u);
+                const dSalida = Math.abs(x.salida0 - c.salida0);
+                if (dU <= 1.8 && dSalida <= 2.4) return true;
+                if (dSalida <= 2.4 && x.posPrelim && pC && distCoords(x.posPrelim, pC) <= 450) return true;
                 return false;
             });
             if (!dup) unicos.push(c);
         }
 
-        // 2. Emparejar con vehículos vivos por continuidad física en la ruta
+        // 2. Emparejar con vehículos vivos por continuidad física en la ruta.
+        // Asignación global por coste, no voraz: se generan todos los pares
+        // candidato↔vivo plausibles, se ordenan por coste y se asigna sin
+        // repetir. Antes el primer candidato podía robar la identidad de
+        // otro y el segundo nacía como vehículo nuevo (clon).
         const usados = new Set();
         const ahora = Date.now();
+        const pares = [];
         for (const c of unicos) {
-            if (c.v.matricula && c.v.clave) {
-                usados.add(c.v.clave);
-                continue;
-            }
-            let mejorClave = null, mejorDiff = Infinity;
+            if (c.v.matricula && c.v.clave) { usados.add(c.v.clave); continue; }
             vivos.forEach((ya, clave) => {
-                if (usados.has(clave)) return;
                 if (!ya.datos || ya.datos.red !== c.v.red || ya.datos.linea !== c.v.linea) return;
                 if (ya.r !== c.r || ya.u == null) return;
                 const uEsp = conElReloj(c.r, ya.u, ahora - (ya.uSello || ahora));
                 const diff = c.u - uEsp;
-                const cercaGeo = c.posPrelim && ya.a && distCoords(c.posPrelim, ya.a) <= 1200;
-                if ((diff < -1.8 || diff > 3.5) && !cercaGeo) return;
-                if (Math.abs(diff) < mejorDiff) {
-                    mejorDiff = Math.abs(diff);
-                    mejorClave = clave;
-                }
+                const cercaGeo = c.posPrelim && ya.a && distCoords(c.posPrelim, ya.a) <= 700;
+                const enRango = diff >= -1.8 && diff <= 3.5;
+                if (!enRango && !cercaGeo) return;
+                // La cercanía geográfica sola no basta: penaliza el coste.
+                pares.push({ c, clave, coste: Math.abs(diff) + (enRango ? 0 : 2) });
             });
-            if (mejorClave) {
-                c.v.clave = mejorClave;
-                usados.add(mejorClave);
-            } else {
-                c.v.clave = `${c.v.red}:${c.v.linea}:${Math.round(c.salida0 * 2)}:${seqAuto++}`;
-                usados.add(c.v.clave);
-            }
+        }
+        pares.sort((a, b) => a.coste - b.coste);
+        const asignados = new Set();
+        for (const par of pares) {
+            if (asignados.has(par.c) || usados.has(par.clave)) continue;
+            par.c.v.clave = par.clave;
+            asignados.add(par.c);
+            usados.add(par.clave);
+        }
+        for (const c of unicos) {
+            if (c.v.clave) continue;
+            c.v.clave = `${c.v.red}:${c.v.linea}:${Math.round(c.salida0 * 2)}:${seqAuto++}`;
+            usados.add(c.v.clave);
         }
         return unicos;
     }
 
     async function refresca() {
         const m = elMapa();
-        if (!m || pidiendo) return;
-        if (m.getZoom() < ZOOM_MIN) { limpia(); return; }
-        if (!(await cargaHorario())) return;
+        if (!m) return;
+        // Refresco encolado, no perdido: mover el mapa durante una petición
+        // repetía la zona antigua hasta el siguiente intervalo. Y `pidiendo`
+        // se pone antes de cargar horarios: antes, varios refrescos a la vez
+        // duplicaban sondeos e identidades mientras cargaba la tabla.
+        if (pidiendo) { pendiente = true; return; }
+        if (m.getZoom() < ZOOM_MIN) { pendiente = false; limpia(); return; }
         pidiendo = true;
         try {
+            if (!(await cargaHorario())) return;
             const b = m.getBounds().pad(0.25);
             const crudos = [];
             await Promise.all([deMetro(b, crudos), deBus(b, crudos), deAmb(b, crudos)]);
@@ -916,6 +1026,7 @@
             if (typeof window.reparteVehiculos === 'function') window.reparteVehiculos();
         } finally {
             pidiendo = false;
+            if (pendiente) { pendiente = false; if (!document.hidden) refresca(); }
         }
     }
 
@@ -977,6 +1088,8 @@
             clearTimeout(espera); espera = setTimeout(refresca, 700);
         });
         window.addEventListener('capaschange', () => { aplicaCapas(); arrancaDesliza(); refresca(); });
+        // Geometría nueva de la red: fuera cachés de trazado y a recolocar.
+        window.addEventListener('redlista', () => { generacionRed++; refresca(); });
         document.addEventListener('visibilitychange', () => {
             if (document.hidden) {
                 clearInterval(reloj); reloj = null;
@@ -990,6 +1103,7 @@
 
     function apaga() {
         encendido = false;
+        pendiente = false;
         clearInterval(reloj); reloj = null;
         if (cuadro) { cancelAnimationFrame(cuadro); cuadro = null; }
         limpia();
