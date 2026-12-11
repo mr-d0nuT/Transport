@@ -67,6 +67,45 @@
     }
     marcaVistaEnBody();
 
+    // v194: barra de menú izquierda totalmente plegable, plegada por
+    // defecto (Josep). Plegada solo queda el botón de desplegar: fuera
+    // zoom, operadores e interruptor triestado, y el mapa gana el
+    // espacio. La elección se guarda: quien la despliegue la encuentra
+    // desplegada al volver; un valor corrupto vuelve a plegada.
+    const LLAVE_MENU = 'somhi_menu_izq_v1';
+    let menuPlegado = true;
+    try {
+        if (localStorage.getItem(LLAVE_MENU) === '0') menuPlegado = false;
+    } catch { /* primera vez / modo privado: plegada */ }
+    function marcaMenuEnBody() {
+        if (document.body && document.body.dataset) {
+            document.body.dataset.menuIzq = menuPlegado ? 'plegado' : 'desplegado';
+        }
+    }
+    marcaMenuEnBody();
+    function refrescaMenu() {
+        marcaMenuEnBody();
+        if (!document.querySelector) return;
+        const b = document.querySelector('.menu-izq-toggle');
+        if (!b) return;
+        const T = (t, v) => (typeof window.t === 'function' ? window.t(t, v) : t);
+        const clave = menuPlegado ? 'Desplegar el menú izquierdo' : 'Plegar el menú izquierdo';
+        b.setAttribute('aria-expanded', String(!menuPlegado));
+        b.setAttribute('aria-label', T(clave));
+        b.title = T(clave);
+        // applyI18n (app.js) retraduce desde data-i18n-label al cambiar
+        // de idioma: la clave guardada es siempre la acción vigente.
+        b.dataset.i18nLabel = clave;
+    }
+    function setMenuPlegado(v) {
+        menuPlegado = !!v;
+        try { localStorage.setItem(LLAVE_MENU, menuPlegado ? '1' : '0'); } catch { /* modo privado */ }
+        if (menuPlegado) cierra();   // sin panel de líneas huérfano
+        refrescaMenu();
+        window.dispatchEvent(new CustomEvent('menuizqchange', { detail: { plegado: menuPlegado } }));
+        return menuPlegado;
+    }
+
     // v169: los vehículos en vivo se ven al abrir, sin tocar nada. Bus y
     // AMB arrancaban apagados y en el móvil no se veía ni un transporte en
     // movimiento: esa era la app «vacía». Solo «altres» (sin posiciones en
@@ -420,8 +459,28 @@
         refrescaBotones();
     }
 
+    function pintaMenu(caja) {
+        const T = (t, v) => (typeof window.t === 'function' ? window.t(t, v) : t);
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'menu-izq-toggle';
+        b.setAttribute('aria-controls', 'menuIzquierdo');
+        b.innerHTML = '<span class="menu-izq-flecha" aria-hidden="true">'
+            + '<svg viewBox="0 0 24 24" focusable="false" fill="none" stroke="currentColor"'
+            + ' stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">'
+            + '<path d="M9 4.5 16.5 12 9 19.5"/></svg></span>'
+            + '<span class="menu-izq-txt" data-i18n="Menú">' + T('Menú') + '</span>';
+        b.addEventListener('click', e => {
+            e.preventDefault(); e.stopPropagation();
+            setMenuPlegado(!menuPlegado);
+        });
+        caja.appendChild(b);
+        refrescaMenu();
+    }
+
     function pinta(caja) {
         caja.innerHTML = '';
+        pintaMenu(caja);
         MODOS.forEach(m => {
             const b = document.createElement('button');
             b.type = 'button';
@@ -552,6 +611,7 @@
             options: { position: 'topleft' },
             onAdd() {
                 const d = L.DomUtil.create('div', 'leaflet-bar capas-ctl');
+                d.id = 'menuIzquierdo';
                 L.DomEvent.disableClickPropagation(d);
                 L.DomEvent.disableScrollPropagation(d);
                 pinta(d);
@@ -572,6 +632,8 @@
         verParadas,
         get vista() { return vista; },
         setVista,
+        get menuPlegado() { return menuPlegado; },
+        setMenuPlegado,
         lineasDe,
         aplicaParadas,
         get estado() { return { ...estado }; },
