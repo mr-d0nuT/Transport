@@ -535,29 +535,43 @@
     }
 
     function ficha(v) {
-        const reloj = min => min < 1 ? Math.max(0, Math.round(min * 60)) + ' s' : Math.round(min) + ' min';
         const limpia = n => String(n || '').replace(/^(Barcelona|BCN)\s*[-–]\s*/i, '').trim();
         const c = colorDe(v);
-        const linea = `<div class="vp-h"><span class="vp-l">${esc(v.linea)}</span>`
-            + `<span class="vp-aprox"><em>${esc(T('posición calculada'))}</em></span></div>`;
-
-        const pares = [];
-        if (v.origen) pares.push([T('Origen'), esc(limpia(v.origen)), '']);
-        if (v.destino) pares.push([T('Destino'), esc(limpia(v.destino)), '']);
-        let h = linea + `<dl class="vp-dl">${pares.map(
-            ([k, val]) => `<dt>${esc(k)}</dt><dd>${val}</dd>`).join('')}</dl>`;
+        const F = window.Fichas;
+        const destino = limpia(v.destino);
+        const ahora = Date.now();
+        // Cabecera: línea + destino + pastilla honesta: esto es una posición
+        // calculada desde las llegadas, no un GPS, y se dice con su edad.
+        let h = `<div class="vp-h"><span class="vp-l">${esc(v.linea)}</span>`
+            + (destino ? `<span class="vp-dest">${esc(destino)}</span>` : '')
+            + '</div>';
+        if (F) h += `<div class="vp-estado">${F.estadoPill('estimado', v._visto, OBSOLETO)}</div>`;
+        else h += `<div class="vp-estado"><span class="vp-aprox"><em>${esc(T('posición calculada'))}</em></span></div>`;
 
         const prox = (v.proximas || []).slice();
+        const primera = prox[0];
+        if (primera && v.parado) {
+            h += `<div class="vp-ahora vp-ahora-parado">🛑 ${esc(T('Parado en'))} <b>${esc(limpia(primera.nom))}</b></div>`;
+        } else if (primera) {
+            const hasta = ahora + primera.min * 60000;
+            h += `<div class="vp-ahora">${esc(T('Siguiente parada'))} <b>${esc(limpia(primera.nom))}</b>`
+                + (F ? ` · ${F.cuentaHTML(hasta)} <span class="vp-hora">(${esc(F.horaTexto(hasta))})</span>` : '')
+                + '</div>';
+        }
+
         if (prox.length) {
             h += `<div class="vp-tit">${esc(T('Próximas paradas'))}</div>`;
-            h += '<dl class="vp-dl vp-prox">' + prox.map((p, i) => {
+            h += '<ol class="ficha-recorrido">' + prox.map((p, i) => {
                 const parada = i === 0 && v.parado;
-                return `<dt class="${parada ? 'vp-stop' : ''}">${parada ? '🛑' : (i + 1)}</dt>`
-                    + `<dd><span class="vp-n">${esc(limpia(p.nom))}</span>`
-                    + `<b class="vp-t">${parada ? esc(T('parado')) : reloj(p.min)}</b></dd>`;
-            }).join('') + '</dl>';
+                const hasta = ahora + p.min * 60000;
+                return `<li class="${parada ? 'aqui' : i === 0 ? 'siguiente' : ''}"><i aria-hidden="true"></i>`
+                    + `<span>${esc(limpia(p.nom))}</span>`
+                    + `<b>${parada ? esc(T('parado')) : (F ? F.cuentaHTML(hasta) : Math.round(p.min) + ' min')}</b></li>`;
+            }).join('') + '</ol>';
         }
-        return `<div class="veh-pop" style="--c:${c};--ct:${tinta(c)};--cg:${window.VehiculoSobreBlanco ? window.VehiculoSobreBlanco(c) : c}">${h}</div>`;
+        if (v.origen && limpia(v.origen) !== destino)
+            h += `<div class="vp-de">${esc(T('Origen'))}: ${esc(limpia(v.origen))}</div>`;
+        return `<div class="veh-pop" role="dialog" aria-label="${esc(v.linea)} ${esc(destino)}" style="--c:${c};--ct:${tinta(c)};--cg:${window.VehiculoSobreBlanco ? window.VehiculoSobreBlanco(c) : c}">${h}</div>`;
     }
 
     // --- pintar y deslizar por la vía a velocidad uniforme ------------------
@@ -577,13 +591,14 @@
     }
 
     function coloca(v, r) {
+        v._visto = Date.now();
         const m = elMapa();
         if (!m || !v.pos) return;
         if (!capa) capa = L.layerGroup().addTo(m);
         const ya = vivos.get(v.clave);
         if (!ya) {
             const mk = L.marker(v.pos, { icon: icono(v), zIndexOffset: 400, riseOnHover: true })
-                .bindPopup(ficha(v), { className: 'veh-popup', closeButton: false, autoPan: false, maxWidth: 250, offset: [0, -4] });
+                .bindPopup(ficha(v), { className: 'veh-popup', closeButton: true, autoPan: false, maxWidth: 300, offset: [0, -4] });
             enganchaTapa(mk);
             mk.addTo(capa);
             vivos.set(v.clave, {

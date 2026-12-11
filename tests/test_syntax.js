@@ -12,7 +12,7 @@ const ROOT = path.resolve(__dirname, '..');
 const BROWSER_SCRIPTS = [
     'app.js', 'sw.js', 'db.js',
     'bottom_sheet.js', 'capas.js', 'network.js', 'paradas.js',
-    'vehicles.js', 'estimados.js', 'encuadre.js', 'logos.js', 'timeline.js'
+    'vehicles.js', 'estimados.js', 'encuadre.js', 'logos.js', 'timeline.js', 'fichas.js'
 ];
 
 // 1. Validar sintaxis de todos los scripts del cliente y Service Worker
@@ -91,6 +91,32 @@ const swVer = (swSrc.match(/transport-bcn-(v\d+)/) || [])[1];
 const htmlVer = (html.match(/id="appVer">(v\d+)</) || [])[1];
 assert(swVer && swVer === htmlVer, `La versión visible en index.html (${htmlVer}) debe coincidir con sw.js (${swVer})`);
 console.log('✓ Invariantes de capas, paradas, red, vehículos y panel lateral verificados');
+
+
+// 3C. Fichas: cuenta atrás viva, edad del dato y estado honesto
+const Fichas = require('../fichas.js');
+assert.strictEqual(Fichas.cuentaTexto(100000, 100000 - 272000), '4:32');
+assert.strictEqual(Fichas.cuentaTexto(100000, 100000 - 38000), '38 s');
+assert.strictEqual(Fichas.cuentaTexto(100000, 100000 - 5000), 'Llegando');
+assert.strictEqual(Fichas.edadTexto(100000, 108000), 'hace 8 s');
+assert(Fichas.estadoPill('gps', Date.now() - 90000, 50000).includes('Dato obsoleto'),
+    'un dato pasado de umbral se etiqueta obsoleto, no en vivo');
+assert(Fichas.estadoPill('estimado', Date.now(), 45000).includes('Posición calculada'));
+assert(Fichas.cuentaHTML(Date.now() + 60000).includes('data-ficha-cuenta'),
+    'la cuenta atrás debe poder avanzar cada segundo sin reabrir la ficha');
+assert(Fichas.recorridoHTML([{ nombre: '<b>x</b>' }, { nombre: 'Destino' }]).includes('&lt;b&gt;'),
+    'la tira de recorrido escapa nombres');
+for (const [nombre, src] of [['vehicles.js', vehSrc], ['estimados.js', estSrc]]) {
+    assert(src.includes('estadoPill'), `${nombre} debe decir GPS/calculada y la edad en su ficha`);
+    assert(src.includes('_visto'), `${nombre} debe sellar cuándo vio el dato`);
+    assert(src.includes('closeButton: true'), `${nombre} ficha cerrable con botón accesible`);
+}
+assert(appSrc.includes('heroParadaHTML'), 'la parada debe abrir con el siguiente paso en grande');
+assert(appSrc.includes('hero-grupos') || appSrc.includes('Próximos por línea'),
+    'la parada debe agrupar próximos por línea');
+assert(html.includes('fichas.js'), 'index.html debe cargar fichas.js');
+assert(swSrc.includes('fichas.js'), 'el SW debe cachear fichas.js en la carcasa');
+console.log('✓ Fichas verificadas: cuenta atrás viva, edad, estado honesto y héroe de parada');
 
 // 4. Pruebas unitarias del Cloudflare Worker (relay/worker.js)
 (async () => {

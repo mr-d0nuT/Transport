@@ -2195,3 +2195,118 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
 .casa-dialog-cuerpo .home-btn { display: none; }   /* ya estás en la casa */
 /* Aquí hay sitio de sobra: la tarjeta no necesita margen de panel. */
 .casa-dialog-cuerpo > .home-card { margin: 12px 0 0; }
+
+/* ---------- FICHAS WOW: parada y vehículo se leen de un vistazo ---------- */
+/* Pastilla de estado honesta: GPS / calculada / horario / obsoleto + edad */
+.ficha-estado {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: .68rem; font-weight: 800; letter-spacing: .02em;
+    padding: 3px 9px; border-radius: 999px;
+    background: color-mix(in srgb, var(--green) 14%, transparent);
+    color: color-mix(in srgb, var(--green) 72%, var(--text));
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.ficha-estado i {
+    width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex: none;
+    animation: fichaPulso 1.6s ease-in-out infinite;
+}
+.ficha-estado-estimado { background: color-mix(in srgb, var(--amber) 18%, transparent); color: color-mix(in srgb, var(--amber) 68%, var(--text)); }
+.ficha-estado-estimado i { background: var(--amber); animation: none; }
+.ficha-estado-horario { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text-soft); }
+.ficha-estado-horario i { background: var(--text-faint); animation: none; }
+.ficha-estado-obsoleto { background: color-mix(in srgb, var(--primary) 13%, transparent); color: var(--primary); }
+.ficha-estado-obsoleto i { background: var(--primary); animation: none; }
+@keyframes fichaPulso { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: .45; transform: scale(.78); } }
+
+/* Cuenta atrás viva */
+.ficha-cuenta, .hero-cuenta, .hero-mini { font-variant-numeric: tabular-nums; font-weight: 900; }
+.ficha-cuenta.llegando, .hero-cuenta.llegando { color: var(--primary); text-transform: uppercase; }
+
+/* Tira de recorrido: pasada → aquí/siguiente → destino */
+.ficha-recorrido { list-style: none; margin: 2px 0 0; padding: 0; display: grid; gap: 3px; }
+.ficha-recorrido li {
+    display: flex; align-items: baseline; gap: 8px; position: relative;
+    padding-left: 2px; font-size: .8rem;
+}
+.ficha-recorrido li i {
+    width: 9px; height: 9px; border-radius: 50%; flex: none; align-self: center;
+    border: 2px solid color-mix(in srgb, var(--c, var(--primary)) 65%, transparent);
+    background: var(--card);
+}
+.ficha-recorrido li::before {
+    content: ''; position: absolute; left: 6px; top: 14px; bottom: -6px;
+    width: 2px; background: color-mix(in srgb, var(--c, var(--primary)) 30%, transparent);
+}
+.ficha-recorrido li:last-child::before { display: none; }
+.ficha-recorrido li span { flex: 1 1 auto; min-width: 0; font-weight: 650; overflow-wrap: anywhere; }
+.ficha-recorrido li b { flex: none; font-weight: 900; font-variant-numeric: tabular-nums; }
+.ficha-recorrido li.pasada { opacity: .55; }
+.ficha-recorrido li.aqui i { background: var(--amber); border-color: var(--amber); }
+.ficha-recorrido li.aqui b { color: var(--amber); text-transform: uppercase; font-size: .68rem; }
+.ficha-recorrido li.siguiente i { background: var(--c, var(--primary)); border-color: var(--c, var(--primary)); }
+.ficha-recorrido li.destino i { border-radius: 2px; background: var(--c, var(--primary)); }
+
+/* Ficha de vehículo: cabecera con destino y frase de dónde está */
+.veh-pop { min-width: 205px; max-width: 285px; gap: 6px; }
+.veh-pop .vp-dest { font-weight: 900; font-size: .95rem; line-height: 1.15; overflow-wrap: anywhere; }
+.veh-pop .vp-ahora { font-size: .86rem; line-height: 1.3; }
+.veh-pop .vp-ahora .ficha-cuenta { color: color-mix(in srgb, var(--cg, var(--primary)) 85%, var(--text)); font-size: .95rem; }
+.veh-pop .vp-hora { color: var(--text-faint); font-weight: 700; font-variant-numeric: tabular-nums; }
+.veh-pop .vp-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.veh-pop .vp-chip {
+    font-size: .7rem; font-weight: 800; padding: 2px 8px; border-radius: 999px;
+    background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text-soft);
+    font-variant-numeric: tabular-nums;
+}
+.veh-pop .vp-chip-ok { background: color-mix(in srgb, var(--green) 15%, transparent); color: color-mix(in srgb, var(--green) 70%, var(--text)); }
+.veh-pop .vp-chip-mal { background: color-mix(in srgb, var(--primary) 13%, transparent); color: var(--primary); }
+.leaflet-popup.veh-popup .leaflet-popup-close-button {
+    width: 34px; height: 34px; font-size: 17px; line-height: 34px;
+    color: var(--text-soft); z-index: 2;
+}
+
+/* Héroe de parada: el siguiente paso, en grande, antes que la lista */
+.stop-hero {
+    background: linear-gradient(135deg,
+        color-mix(in srgb, var(--line, var(--primary)) 13%, var(--card)),
+        var(--card) 62%);
+    border: 1px solid color-mix(in srgb, var(--line, var(--primary)) 34%, var(--border));
+    border-radius: var(--radius-lg, 16px);
+    box-shadow: var(--shadow);
+    padding: 13px 14px 11px; margin-bottom: 10px;
+    animation: slideUp .3s ease both;
+}
+.hero-top { display: flex; align-items: center; gap: 11px; }
+.hero-linea {
+    flex: none; font-weight: 900; border-radius: 8px; padding: 3px 9px;
+    font-size: .86rem; letter-spacing: .2px; color: #fff;
+}
+.hero-linea-grande { font-size: 1.05rem; padding: 6px 12px; border-radius: 10px; }
+.hero-quien { flex: 1 1 auto; min-width: 0; }
+.hero-etiqueta {
+    font-size: .66rem; font-weight: 900; text-transform: uppercase;
+    letter-spacing: .08em; color: var(--text-faint);
+}
+.hero-destino { font-weight: 900; font-size: 1.02rem; line-height: 1.18; overflow-wrap: anywhere; }
+.hero-cuando { flex: none; text-align: right; display: grid; }
+.hero-cuenta { font-size: 1.55rem; line-height: 1; letter-spacing: -.5px; }
+.hero-cuando .hero-hora { color: var(--text-faint); font-weight: 750; font-size: .78rem; font-variant-numeric: tabular-nums; }
+.hero-estado { margin-top: 9px; }
+.hero-grupos { list-style: none; margin: 10px 0 0; padding: 9px 0 0; border-top: 1px solid var(--border); display: grid; gap: 6px; }
+.hero-grupos li { display: flex; align-items: center; gap: 8px; font-size: .82rem; min-height: 26px; }
+.hero-dest { flex: 1 1 auto; min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hero-veces { flex: none; display: inline-flex; gap: 5px; align-items: baseline; font-variant-numeric: tabular-nums; }
+.hero-veces i { color: var(--text-faint); font-style: normal; }
+.hero-mini { font-size: .84rem; }
+.hero-veces .hero-hora { color: var(--text-soft); }
+
+/* Teclado y tacto: foco visible y objetivos cómodos */
+.bus-card-content:focus-visible, .hero-grupos li:focus-visible {
+    outline: 3px solid color-mix(in srgb, var(--blue, #0aa2e0) 70%, transparent);
+    outline-offset: 2px; border-radius: 10px;
+}
+.stop-actions button { min-width: 40px; min-height: 40px; }
+
+@media (prefers-reduced-motion: reduce) {
+    .ficha-estado i, .stop-hero { animation: none; }
+}
