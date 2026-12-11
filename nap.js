@@ -444,44 +444,59 @@
         try { localStorage.removeItem(LLAVE_REGION); } catch { /* privado */ }
     }
 
-    // Panel del botón de capas «España»: interruptor, región y cobertura.
-    async function pintaPanel(panel, refresca) {
+    // Panel del botón de capas «España» (v176): compacto y legible.
+    // Antes: select truncado («Automàtica (la zona que mi…»), texto gris
+    // flojo, panel enorme y sin cierre. Ahora opciones cortas (solo el
+    // nombre), el detalle (paradas · peso) debajo en texto oscuro, título
+    // claro, interruptor con estado y ✕. Català per defecte vía T().
+    async function pintaPanel(panel, refresca, cierra) {
+        panel.classList.add('nap-caja');
+        panel.innerHTML = `<div class="nap-panel"><p class="nap-detalle">…</p></div>`;
         await cargaManifiesto();
+        if (!document.body.contains(panel)) return;
         const encendida = !window.Capas || window.Capas.on('nap');
         const total = manifiesto ? manifiesto.paradas : 0;
-        const opciones = ['<option value="">' + esc(T('Automática (la zona que miras)')) + '</option>']
-            .concat(Object.keys(REGIONES).sort().map(nombre => {
-                const r = manifiesto ? resumenRegion(nombre) : { paradas: 0, bytes: 0 };
-                return `<option value="${esc(nombre)}"${nombre === region ? ' selected' : ''}>` +
-                    `${esc(nombre)} · ${r.paradas.toLocaleString(locale())} ${esc(T('paradas'))} · ${fmtBytes(r.bytes)}</option>`;
-            })).join('');
+        const opciones = ['<option value="">' + esc(T('Automática')) + '</option>']
+            .concat(Object.keys(REGIONES).sort().map(nombre =>
+                `<option value="${esc(nombre)}"${nombre === region ? ' selected' : ''}>${esc(nombre)}</option>`
+            )).join('');
         panel.innerHTML =
-            `<div class="cl-cab"><button type="button" class="cl-todas" data-nap-toggle>` +
-            `${esc(T(encendida ? 'Apagar España (NAP)' : 'Encender España (NAP)'))}</button></div>` +
             `<div class="nap-panel">` +
-            `<p>${esc(T('{n} paradas de toda España (NAP), por zonas: solo se baja lo que miras.', { n: total.toLocaleString(locale()) }))}</p>` +
-            `<label>${esc(T('Región precargada (offline y búsqueda)'))}` +
-            `<select data-nap-region>${opciones}</select></label>` +
-            `<button type="button" class="cl-todas" data-nap-precarga></button>` +
-            `<p class="nap-nota" data-nap-nota></p></div>`;
+            `<div class="nap-cab"><strong>${esc(T('España · NAP'))}</strong>` +
+            `<button type="button" class="nap-cerrar" data-nap-cerrar aria-label="${esc(T('Cerrar'))}" title="${esc(T('Cerrar'))}">✕</button></div>` +
+            `<p class="nap-cifra"><b>${esc(total.toLocaleString(locale()))}</b> ${esc(T('paradas en toda España'))}</p>` +
+            `<p class="nap-sub">${esc(T('Solo se baja la zona que miras.'))}</p>` +
+            `<button type="button" class="nap-toggle${encendida ? ' on' : ''}" data-nap-toggle aria-pressed="${encendida}">` +
+            `<i aria-hidden="true"></i>${esc(T(encendida ? 'Activado · apagar' : 'Apagado · activar'))}</button>` +
+            `<label class="nap-etiqueta" for="napRegion">${esc(T('Región sin conexión'))}</label>` +
+            `<select id="napRegion" class="nap-select" data-nap-region>${opciones}</select>` +
+            `<p class="nap-detalle" data-nap-detalle></p>` +
+            `<button type="button" class="nap-precarga" data-nap-precarga hidden></button>` +
+            `</div>`;
         const select = panel.querySelector('[data-nap-region]');
         const boton = panel.querySelector('[data-nap-precarga]');
-        const nota = panel.querySelector('[data-nap-nota]');
+        const detalle = panel.querySelector('[data-nap-detalle]');
+        if (region && !select.value) select.value = region;
         const pintaBoton = () => {
             const nombre = select.value;
             if (!nombre) {
-                boton.textContent = T('Sin región fija');
-                boton.disabled = true;
-                nota.textContent = T('La búsqueda cubre solo las zonas ya cargadas del mapa.');
-            } else {
-                const r = resumenRegion(nombre);
-                boton.disabled = false;
-                boton.textContent = (nombre === region ? T('Precargada') + ' · ' : T('Precargar') + ' ') +
-                    `${nombre}: ${r.paradas.toLocaleString(locale())} ${T('paradas')}, ${fmtBytes(r.bytes)}`;
-                nota.textContent = SIN_FUENTE[nombre] || '';
+                boton.hidden = true;
+                detalle.textContent = T('La búsqueda cubre solo las zonas ya cargadas del mapa.');
+                return;
             }
+            const r = resumenRegion(nombre);
+            detalle.textContent = `${r.paradas.toLocaleString(locale())} ${T('paradas')} · ${fmtBytes(r.bytes)}` +
+                (SIN_FUENTE[nombre] ? ' — ' + T(SIN_FUENTE[nombre]) : '');
+            boton.hidden = false;
+            boton.disabled = nombre === region;
+            boton.textContent = nombre === region
+                ? T('✓ {r} precargada', { r: nombre })
+                : T('Precargar {r}', { r: nombre });
         };
         pintaBoton();
+        panel.querySelector('[data-nap-cerrar]').addEventListener('click', () => {
+            if (cierra) cierra(); else panel.remove();
+        });
         panel.querySelector('[data-nap-toggle]').addEventListener('click', () => {
             if (window.Capas) window.Capas.set('nap', !encendida);
             refresca();
@@ -489,15 +504,14 @@
         select.addEventListener('change', pintaBoton);
         boton.addEventListener('click', async () => {
             const nombre = select.value;
-            if (!nombre) return;
+            if (!nombre || nombre === region) return;
             boton.disabled = true;
             const ok = await precargaRegion(nombre, (hechas, todas) => {
                 boton.textContent = T('Precargando {r}… {a}/{b}', { r: nombre, a: hechas, b: todas });
             });
-            if (!ok) nota.textContent = T('No se ha podido descargar el manifiesto del NAP.');
+            if (!ok) detalle.textContent = T('No se ha podido descargar el manifiesto del NAP.');
             pintaBoton();
         });
-        if (region && !select.value) select.value = region;
     }
 
     window.Nap = {

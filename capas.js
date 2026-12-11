@@ -35,17 +35,17 @@
     // `marca` es la clave con la que logos.js dibuja el anagrama; `icono` es
     // el apaño de emergencia por si logos.js no llegara a cargar.
     const MODOS = [
-        { id: 'renfe',  marca: 'train', icono: '🚆', nombre: 'Rodalies',     paradas: ['train'] },
-        { id: 'fgc',    marca: 'fgc',   icono: '🚆', nombre: 'FGC',          paradas: ['fgc'] },
-        { id: 'metro',  marca: 'metro', icono: 'Ⓜ', nombre: 'Metro',        paradas: ['metro'] },
-        { id: 'bus',    marca: 'tmb',   icono: '🚌', nombre: 'Bus TMB',      paradas: ['bus'] },
-        { id: 'amb',    marca: 'amb',   icono: '🚌', nombre: 'Bus AMB',      paradas: [] },
-        { id: 'altres', marca: 'cbus',  icono: '🚌', nombre: 'Altres busos', paradas: ['hbus', 'cbus'] },
-        { id: 'tram',   marca: 'tram',  icono: '🚋', nombre: 'Tram',         paradas: ['tram'] },
+        { id: 'renfe',  marca: 'train', icono: '🚆', nombre: 'Rodalies',     color: '#b0308f', paradas: ['train'] },
+        { id: 'fgc',    marca: 'fgc',   icono: '🚆', nombre: 'FGC',          color: '#7ac70c', paradas: ['fgc'] },
+        { id: 'metro',  marca: 'metro', icono: 'Ⓜ', nombre: 'Metro',        color: '#e03131', paradas: ['metro'] },
+        { id: 'bus',    marca: 'tmb',   icono: '🚌', nombre: 'Bus TMB',      color: '#f03e3e', paradas: ['bus'] },
+        { id: 'amb',    marca: 'amb',   icono: '🚌', nombre: 'Bus AMB',      color: '#f76707', paradas: [] },
+        { id: 'altres', marca: 'cbus',  icono: '🚌', nombre: 'Altres busos', color: '#12b76a', paradas: ['hbus', 'cbus'] },
+        { id: 'tram',   marca: 'tram',  icono: '🚋', nombre: 'Tram',         color: '#00a896', paradas: ['tram'] },
         // España entera desde el NAP, por celdas del viewport (nap.js).
         // Arranca encendida: fuera de Catalunya es la única red que hay, y
         // dentro manda la fuente propia (paradas.js descarta la duplicada).
-        { id: 'nap',    marca: 'cbus',  icono: '🚌', nombre: 'España · NAP', paradas: ['nap'] }
+        { id: 'nap',    marca: 'cbus',  icono: '🚌', nombre: 'España · NAP', color: '#3b82f6', paradas: ['nap'] }
     ];
     // v2: antes 'tren' era un único botón para Renfe y FGC.
     const LLAVE = 'somhi_capas_v2';
@@ -256,7 +256,7 @@
             p.style.top = Math.max(0, r.top - rc.top) + 'px';
             p.style.left = (r.right - rc.left + 8) + 'px';
             refrescaBotones();
-            window.Nap.pintaPanel(p, () => abre(modo, boton));
+            window.Nap.pintaPanel(p, () => abre(modo, boton), cierra); // v176: el ✕ cierra de verdad
             return;
         }
         const lista = lineasDe(modo);
@@ -365,6 +365,7 @@
             b.type = 'button';
             b.className = 'capa-btn' + (on(m.id) ? ' on' : '');
             b.dataset.modo = m.id;
+            if (m.color) b.style.setProperty('--modo', m.color);
             const marca = window.Logos && window.Logos.insignia(m.marca, null, m.nombre);
             if (marca) b.innerHTML = marca; else b.textContent = m.icono;
             b.title = m.nombre;
