@@ -603,7 +603,7 @@
         const eraParado = !!(ya.datos && ya.datos.parado);
         const cambiaRuta = ya.r !== r;
         const saltoBrusco = cambiaRuta
-            || distCoords([antes.lat, antes.lng], v.pos) > 650
+            || distCoords([antes.lat, antes.lng], v.pos) > 1600
             || Math.abs(v.u - uAntes) > 2.8;
 
         ya.datos = v;
@@ -615,7 +615,7 @@
         if (eraParado !== !!v.parado) { ya.marker.setIcon(icono(v)); tapa(ya.marker); }
         if (quieto) return;
 
-        if (v.parado || saltoBrusco) {
+        if (saltoBrusco) {   // v185: parado también llega deslizando, sin salto
             ya.marker.setLatLng(v.pos);
             ya.de = v.pos; ya.a = v.pos;
             ya.uDe = v.u; ya.uA = v.u; ya.uActual = v.u;
@@ -676,46 +676,43 @@
             if (vistos.has(clave)) { x.visto = ahora; return; }
             if (!x.visto) x.visto = ahora;
             if (x.marker.isPopupOpen && x.marker.isPopupOpen()) { x.visto = ahora; return; }
-            // Si en esta misma vuelta ya hemos situado un vehículo fresco de la
-            // misma línea y recorrido a menos de 1,6 km (y no tiene matrícula
-            // distinta), este marcador viejo era una estimación anterior del
-            // mismo autobús: se retira al instante para no dejar 4 clones detrás.
-            const sustituido = !x.datos.matricula && Array.isArray(frescos) && frescos.some(f =>
-                f.v.red === x.datos.red
-                && f.v.linea === x.datos.linea
-                && f.r === x.r
-                && f.v.pos && x.a
-                && distCoords(f.v.pos, x.a) <= 1600
-            );
-            if (sustituido || ahora - x.visto > CADUCA) {
+            // v185: nunca borrar al instante por «sustituido». Al cambiar
+            // las sondas con el zoom, un fresco cercano de la misma línea
+            // podía ser OTRO de los tres vehículos juntos y este desaparecía
+            // en pantalla. Solo caduca por edad sin noticias.
+            if (ahora - x.visto > CADUCA) {
                 if (capa) capa.removeLayer(x.marker);
                 vivos.delete(clave);
             }
         });
     }
 
+    // v185: sondas estables entre zooms. Antes se repartían por los
+    // bordes del encuadre (farthest-point): al hacer zoom cambiaban las
+    // paradas preguntadas, cambiaban las estimaciones y un vehículo de
+    // tres juntos desaparecía o se movía muchos metros. Ahora se eligen
+    // desde el centro hacia fuera, separadas, con desempate determinista:
+    // al acercar sobre el mismo centro las primeras sondas son las mismas.
     function reparte(lista, cuantas, b) {
-        if (lista.length <= cuantas) return lista;
-        if (lista.some(x => x.peso)) {
-            lista = lista.slice().sort((p, q) => (q.peso || 0) - (p.peso || 0))
-                .slice(0, Math.max(cuantas * 8, 24));
-        }
+        if (lista.length <= cuantas) return lista.slice();
         const centro = b.getCenter();
+        const orden = lista.slice().sort((p, q) => {
+            const dp = Math.hypot(p.lat - centro.lat, (p.lon - centro.lng) * 0.75);
+            const dq = Math.hypot(q.lat - centro.lat, (q.lon - centro.lng) * 0.75);
+            if (Math.abs(dp - dq) > 1e-9) return dp - dq;
+            if ((q.peso || 0) !== (p.peso || 0)) return (q.peso || 0) - (p.peso || 0);
+            return String(p.id).localeCompare(String(q.id));
+        });
         const elegidas = [];
-        const lejos = (c) => elegidas.reduce((min, e) =>
-            Math.min(min, Math.abs(e.lat - c.lat) + Math.abs(e.lon - c.lon)), Infinity);
-        lista.sort((p, q) => (Math.abs(p.lat - centro.lat) + Math.abs(p.lon - centro.lng))
-            - (Math.abs(q.lat - centro.lat) + Math.abs(q.lon - centro.lng)));
-        elegidas.push(lista[0]);
-        while (elegidas.length < cuantas) {
-            let mejor = null, mejorD = -1;
-            for (const c of lista) {
-                if (elegidas.includes(c)) continue;
-                const d = lejos(c);
-                if (d > mejorD) { mejorD = d; mejor = c; }
-            }
-            if (!mejor) break;
-            elegidas.push(mejor);
+        for (const c of orden) {
+            if (elegidas.length >= cuantas) break;
+            const separada = elegidas.every(e =>
+                Math.hypot(c.lat - e.lat, (c.lon - e.lon) * 0.75) * 111320 >= 1100);
+            if (separada) elegidas.push(c);
+        }
+        for (const c of orden) {
+            if (elegidas.length >= cuantas) break;
+            if (!elegidas.includes(c)) elegidas.push(c);
         }
         return elegidas;
     }
@@ -851,7 +848,34 @@
         });
     }
 
-    let seqAuto = 1;
+    // v185: mismo vehículo visto desde varias sondas = misma salida
+    // estimada (salida0) y posición casi igual. Antes bastaban 3,2
+    // paradas o 1.150 m para fusionar: tres vehículos juntos de la misma
+    // línea se convertían en uno o dos al cambiar de sondas con el zoom.
+    function esDuplicado(x, c) {
+        if (x.v.matricula || c.v.matricula) return false;
+        if (x.v.red !== c.v.red || x.v.linea !== c.v.linea || x.r !== c.r) return false;
+        const dSalida = Math.abs(x.salida0 - c.salida0);
+        const dU = Math.abs(x.u - c.u);
+        const dGeo = (x.posPrelim && c.posPrelim) ? distCoords(x.posPrelim, c.posPrelim) : Infinity;
+        return dSalida <= 1.2 && dU <= 1.1
+            || dU <= 0.45 && dGeo <= 320 && dSalida <= 2.2;
+    }
+    // Identidad determinista sin matrícula: red+línea+destino+salida
+    // estimada redondeada. La misma estimación desde otra sonda da la
+    // misma clave; ya no depende de un contador de sesión (seqAuto).
+    function claveEstable(c, rango) {
+        return `${c.v.red}:${c.v.linea}:${normTxt(c.v.destino)}:${Math.round(c.salida0)}${rango ? '#' + rango : ''}`;
+    }
+    // Corrección máxima por refresco: una estimación nueva desde otra
+    // sonda no teletransporta el icono muchos metros; converge suave.
+    function limitaCorreccion(u, uReloj) {
+        const MAX = 0.45;   // paradas por vuelta
+        if (u > uReloj + MAX) return uReloj + MAX;
+        if (u < uReloj - MAX) return uReloj - MAX;
+        return u;
+    }
+
     function resuelveIdentidades(crudos) {
         const candidatos = [];
         for (const v of crudos) {
@@ -879,46 +903,47 @@
             }
             const pC = puntoDe(c.tabla.par, c.r, c.u, c.v.linea, c.v.modo);
             c.posPrelim = pC;
-            const dup = unicos.find(x => {
-                if (x.v.matricula || x.v.red !== c.v.red || x.v.linea !== c.v.linea || x.r !== c.r) return false;
-                const margenMin = 3.6 + Math.abs(c.v.seg - x.v.seg) / 180;
-                if (Math.abs(x.u - c.u) <= 3.2 || Math.abs(x.salida0 - c.salida0) <= margenMin) return true;
-                if (x.posPrelim && pC && distCoords(x.posPrelim, pC) <= 1150) return true;
-                return false;
-            });
+            const dup = unicos.find(x => esDuplicado(x, c));
             if (!dup) unicos.push(c);
         }
 
-        // 2. Emparejar con vehículos vivos por continuidad física en la ruta
+        // 2. Emparejar con vehículos vivos por continuidad física, con
+        // asignación global (menor diferencia primero): un vivo no se lo
+        // queda el primer candidato que pase si otro está más cerca.
         const usados = new Set();
         const ahora = Date.now();
-        for (const c of unicos) {
-            if (c.v.matricula && c.v.clave) {
-                usados.add(c.v.clave);
-                continue;
-            }
-            let mejorClave = null, mejorDiff = Infinity;
+        const pares = [];
+        unicos.forEach((c, ci) => {
+            if (c.v.matricula && c.v.clave) { usados.add(c.v.clave); return; }
             vivos.forEach((ya, clave) => {
-                if (usados.has(clave)) return;
                 if (!ya.datos || ya.datos.red !== c.v.red || ya.datos.linea !== c.v.linea) return;
                 if (ya.r !== c.r || ya.u == null) return;
                 const uEsp = conElReloj(c.r, ya.u, ahora - (ya.uSello || ahora));
                 const diff = c.u - uEsp;
-                const cercaGeo = c.posPrelim && ya.a && distCoords(c.posPrelim, ya.a) <= 1200;
-                if ((diff < -1.8 || diff > 3.5) && !cercaGeo) return;
-                if (Math.abs(diff) < mejorDiff) {
-                    mejorDiff = Math.abs(diff);
-                    mejorClave = clave;
-                }
+                if (diff < -1.2 || diff > 2.2) return;
+                pares.push({ ci, clave, coste: Math.abs(diff) });
             });
-            if (mejorClave) {
-                c.v.clave = mejorClave;
-                usados.add(mejorClave);
-            } else {
-                c.v.clave = `${c.v.red}:${c.v.linea}:${Math.round(c.salida0 * 2)}:${seqAuto++}`;
-                usados.add(c.v.clave);
-            }
+        });
+        pares.sort((a, b) => a.coste - b.coste);
+        const asignado = new Set();
+        for (const par of pares) {
+            if (asignado.has(par.ci) || usados.has(par.clave)) continue;
+            asignado.add(par.ci);
+            usados.add(par.clave);
+            unicos[par.ci].v.clave = par.clave;
         }
+        const rangos = new Map();
+        unicos.forEach((c, ci) => {
+            if (c.v.clave) return;
+            let clave = claveEstable(c, 0);
+            if (usados.has(clave)) {
+                const n = (rangos.get(clave) || 1) + 1;
+                rangos.set(clave, n);
+                clave = claveEstable(c, n);
+            }
+            c.v.clave = clave;
+            usados.add(clave);
+        });
         return unicos;
     }
 
@@ -942,7 +967,8 @@
                 const mismaRuta = ya && ya.r === r && ya.u != null;
                 if (mismaRuta) {
                     const uReloj = conElReloj(r, ya.u, Date.now() - (ya.uSello || Date.now()));
-                    if (u < uReloj && (uReloj - u) <= 1.4) u = uReloj;
+                    u = limitaCorreccion(u, uReloj);
+                    if (u < uReloj) u = uReloj;   // nunca hacia atrás
                 }
                 v.u = u;
 
@@ -1042,10 +1068,17 @@
         encendido = true;
         refresca();
         reloj = setInterval(refresca, REFRESCO);
-        let espera = null;
+        let espera = null, ultimaZona = null;
         m.on('moveend zoomend', () => {
             if (typeof window.reparteVehiculos === 'function') window.reparteVehiculos();
             if (window.Encuadre && window.Encuadre.siguiendo) return;
+            // v185: zoom-in sobre lo mismo NO re-pregunta con otras
+            // sondas: los vehículos que se ven son los mismos, en el
+            // mismo sitio. Solo se refresca si el encuadre sale de la
+            // zona ya preguntada (zoom-out o desplazamiento grande).
+            const b = m.getBounds().pad(0.25);
+            if (ultimaZona && ultimaZona.contains(b.getNorthEast()) && ultimaZona.contains(b.getSouthWest())) return;
+            ultimaZona = b;
             clearTimeout(espera); espera = setTimeout(refresca, 700);
         });
         window.addEventListener('capaschange', () => { aplicaCapas(); arrancaDesliza(); refresca(); });
@@ -1071,7 +1104,7 @@
         refresca, apaga, aplicaCapas, destaca, marcadoresVisibles,
         get cuantos() { return vivos.size; },
         // para tests de invariantes (distancia a la línea, velocidad)
-        _test: { avance, conElReloj, fraccionArco, minutosEntre, uEnInstante, puntoDe, indexa }
+        _test: { avance, conElReloj, fraccionArco, minutosEntre, uEnInstante, puntoDe, indexa, reparte, esDuplicado, claveEstable, limitaCorreccion }
     };
 
     const espera = setInterval(() => {

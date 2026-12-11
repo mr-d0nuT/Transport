@@ -502,7 +502,7 @@
             vivo.camino = (!salto && proyA)
                 ? caminoGPS(v, proyectaGPS(v, p.lat, p.lng), proyA) : null;
             // Un tren parado en la estación (o tras un salto grande) no se desliza.
-            const directo = !!v.parado || salto;
+            const directo = salto;   // v185: llegar a la estación deslizando, sin teletransporte
             vivo.t0 = directo ? ahora - DESLIZA : ahora;
             vivo.llegado = directo;
             if (directo) vivo.marker.setLatLng(vivo.a);
@@ -651,12 +651,19 @@
         tira();
         reloj = setInterval(tira, REFRESCO);
         // Al arrastrar el mapa se pide lo nuevo, pero una sola vez al parar.
-        let espera2 = null;
+        let espera2 = null, ultimaZona = null;
         m.on('moveend zoomend', () => {
             reparteVehiculos();
-            if (window.Encuadre && window.Encuadre.siguiendo) { marcaZoom(); return; }
+            marcaZoom();
+            if (window.Encuadre && window.Encuadre.siguiendo) return;
+            // v185: zoom-in no re-pide ni re-filtra por bbox: los trenes
+            // que se ven quedan donde están. Solo si el encuadre sale de
+            // la zona ya preguntada se pide lo nuevo.
+            const b = m.getBounds().pad(0.35);
+            if (ultimaZona && ultimaZona.contains(b.getNorthEast()) && ultimaZona.contains(b.getSouthWest())) return;
+            ultimaZona = b;
             clearTimeout(espera2);
-            espera2 = setTimeout(() => { marcaZoom(); tira(); }, 350);
+            espera2 = setTimeout(tira, 350);
         });
         marcaZoom();
         // Con la pestaña de fondo no se pide ni se anima nada: ni batería ni cuota.

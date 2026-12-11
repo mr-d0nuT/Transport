@@ -124,7 +124,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v184'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v185'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -148,9 +148,9 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v184<') &&
-    swSrc.includes('transport-bcn-v184') && swSrc.includes("const VER = 'v=184'"),
-    'document, versió i caché en v184 amb lang=ca');
+assert(html.includes('<html lang="ca">') && html.includes('>v185<') &&
+    swSrc.includes('transport-bcn-v185') && swSrc.includes("const VER = 'v=185'"),
+    'document, versió i caché en v185 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
 
@@ -716,3 +716,18 @@ assert(css184.includes('border: 1.5px solid #c3cad4') &&
     css184.includes('0 2px 0 #d5dbe3'),
     'v184: borde gris claro plateado y volumen 3D en metro/TMB/AMB');
 console.log('✓ v184: ficha con salida y cuenta atrás viva; iconos gris claro 3D');
+
+// v185: identidad y posición estables entre zooms (3 juntos, zoom-in y
+// uno desaparecía o se movía muchos metros).
+const est185 = fs.readFileSync(path.join(ROOT, 'estimados.js'), 'utf8');
+const veh185 = fs.readFileSync(path.join(ROOT, 'vehicles.js'), 'utf8');
+assert(est185.includes('function reparte') && est185.includes('desde el centro hacia fuera'),
+    'v185: sondas estables desde el centro');
+assert(est185.includes('function esDuplicado') && !est185.includes('<= 1150') && !est185.includes('const sustituido'),
+    'v185: dedupe estrecho y sin borrado instantáneo');
+assert(est185.includes('function claveEstable') && !est185.includes('seqAuto++'),
+    'v185: identidad determinista por salida estimada');
+assert(est185.includes('function limitaCorreccion') && est185.includes('ultimaZona.contains') &&
+    veh185.includes('ultimaZona.contains'),
+    'v185: corrección acotada y zoom-in sin re-preguntar');
+console.log('✓ v185: identidad y posición estables entre zooms');
