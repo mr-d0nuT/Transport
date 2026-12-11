@@ -539,6 +539,7 @@
                         // sense recarregar: comprova si hi ha versió nova en
                         // tornar a primer pla, no només en obrir.
                         const comprova = () => { if (!document.hidden) reg.update().catch(() => {}); };
+                        comprova(); // sin esperar a volver a primer pla: versión nueva ya
                         document.addEventListener('visibilitychange', comprova);
                         setInterval(comprova, 60 * 60 * 1000);
                     }).catch(() => {});
@@ -1528,7 +1529,7 @@
         const ambShardReq = new Map();
 
         function ensureAmbStops() {
-            if (ambStopsMem) return Promise.resolve(ambStopsMem);
+            if (ambStopsMem && ambStopsMem.length) return Promise.resolve(ambStopsMem);
             const KEY = 'busbcn_ambstops_v1';
             if (!ambStopsReq) {
                 let cached = null;
@@ -1540,7 +1541,8 @@
                 ambStopsReq = fetch('./amb-bus/stops.json')
                     .then(r => r.ok ? r.json() : null)
                     .then(d => {
-                        ambStopsMem = (d && d.s) || [];
+                        if (!d || !d.s) { ambStopsReq = null; return (ambStopsMem = cached ? cached.s : []); }
+                        ambStopsMem = d.s;
                         try { localStorage.setItem(KEY, JSON.stringify({ t: Date.now(), s: ambStopsMem })); } catch {}
                         return ambStopsMem;
                     })
@@ -1561,7 +1563,8 @@
         function ensureAmbLines() {
             ambLinesReq = ambLinesReq || fetch('./amb-bus/lines.json')
                 .then(r => r.ok ? r.json() : null)
-                .catch(() => null);
+                .then(d => { if (!d) ambLinesReq = null; return d; })
+                .catch(() => { ambLinesReq = null; return null; });
             return ambLinesReq;
         }
 
@@ -1733,7 +1736,7 @@
         // salía su horario. Por eso se guarda con su versión y, si un fichero de
         // horario es de otra compilación, la lista se vuelve a pedir.
         function ensureTmbStops(forzar = false) {
-            if (tmbStopsMem && !forzar) return Promise.resolve(tmbStopsMem);
+            if (tmbStopsMem && tmbStopsMem.length && !forzar) return Promise.resolve(tmbStopsMem);
             const KEY = 'busbcn_tmbsched_v1';
             if (!tmbStopsReq || forzar) {
                 let cached = null;
@@ -1746,7 +1749,8 @@
                 tmbStopsReq = fetch('./tmb-sched/stops.json', forzar ? { cache: 'reload' } : undefined)
                     .then(r => r.ok ? r.json() : null)
                     .then(d => {
-                        tmbStopsMem = (d && d.s) || [];
+                        if (!d || !d.s) { tmbStopsReq = null; return (tmbStopsMem = tmbStopsMem || (cached ? cached.s : [])); }
+                        tmbStopsMem = d.s;
                         tmbStopsVer = (d && d.v) || null;
                         try { localStorage.setItem(KEY, JSON.stringify({ t: Date.now(), v: tmbStopsVer, s: tmbStopsMem })); } catch {}
                         return tmbStopsMem;
@@ -4031,7 +4035,9 @@
         // y las coordenadas de cada parada, en stops.json
         function ensureTmbLines() {
             tmbLinesReq = tmbLinesReq || fetch('./tmb-sched/lines.json')
-                .then(r => r.ok ? r.json() : null).catch(() => null);
+                .then(r => r.ok ? r.json() : null)
+                .then(d => { if (!d) tmbLinesReq = null; return d; })
+                .catch(() => { tmbLinesReq = null; return null; });
             return tmbLinesReq;
         }
 
