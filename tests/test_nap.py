@@ -317,6 +317,90 @@ class TestNap(unittest.TestCase):
             [(conjunto(30, "Guiones", "Guiones"), ruta)], "nap4")
         self.assertEqual({p[1] for p in paradas}, {"A", "B"})
 
+    def test_formatos_reales_que_dejaban_a_cero(self):
+        # Ourense (1387) y Baleària (1326) quedaron a 0 líneas vivas con
+        # vigencia amplia en la recompilación de CI. Sin clave local no se
+        # puede ver su formato exacto, así que se blindan todas las
+        # variantes que reproducían el cero: fechas españolas/con hora,
+        # booleanos X, delimitador ';', paradas location_type=1 (puertos),
+        # coordenadas con coma decimal, horas HH.MM, service_id con ceros
+        # a la izquierda, calendar_dates con exception_type 1.0 y
+        # frecuencias sin ninguna hora en stop_times.
+        base = {
+            "agency.txt": "agency_id,agency_name,agency_url,agency_timezone\n"
+                          "A,Op,https://x,Europe/Madrid\n",
+            "routes.txt": "route_id,agency_id,route_short_name,"
+                          "route_long_name,route_type\nR,A,1,A-B,4\n",
+            "stops.txt": "stop_id,stop_name,stop_lat,stop_lon,location_type\n"
+                         "S1,Puerto A,42.336,-7.864,0\n"
+                         "S2,Puerto B,42.340,-7.860,0\n",
+            "calendar.txt": "service_id,monday,tuesday,wednesday,thursday,"
+                            "friday,saturday,sunday,start_date,end_date\n"
+                            "SVC,1,1,1,1,1,1,1,20200101,99991230\n",
+            "trips.txt": "route_id,service_id,trip_id,trip_headsign\n"
+                         "R,SVC,T,Puerto B\n",
+            "stop_times.txt": "trip_id,arrival_time,departure_time,stop_id,"
+                              "stop_sequence\n"
+                              "T,08:00:00,08:00:00,S1,1\n"
+                              "T,08:10:00,08:10:00,S2,2\n",
+        }
+        variantes = {
+            "fecha_ddmmyyyy": {"calendar.txt": base["calendar.txt"]
+                               .replace("20200101", "01/01/2020")
+                               .replace("99991230", "30/12/9999")},
+            "fecha_con_hora": {"calendar.txt": base["calendar.txt"]
+                               .replace("20200101", "2020-01-01 00:00:00")
+                               .replace("99991230", "9999-12-30 00:00:00")},
+            "weekday_X": {"calendar.txt": base["calendar.txt"].replace(
+                ",1,1,1,1,1,1,1,", ",X,X,X,X,X,X,X,")},
+            "punto_y_coma": {k: base[k].replace(",", ";") for k in
+                             ("calendar.txt", "trips.txt", "stop_times.txt")},
+            "location_type_1": {"stops.txt": base["stops.txt"].replace(
+                ",0\n", ",1\n")},
+            "coord_coma_decimal": {"stops.txt":
+                "stop_id,stop_name,stop_lat,stop_lon,location_type\n"
+                'S1,Puerto A,"42,336","-7,864",0\n'
+                'S2,Puerto B,"42,340","-7,860",0\n'},
+            "hora_con_punto": {"stop_times.txt": base["stop_times.txt"]
+                               .replace("08:00:00", "08.00")
+                               .replace("08:10:00", "08.10")},
+            "service_con_ceros": {
+                "calendar.txt": base["calendar.txt"].replace("SVC", "01"),
+                "trips.txt": base["trips.txt"].replace("SVC", "1")},
+            "calendar_dates_1_0": {
+                "calendar.txt": "service_id,monday,tuesday,wednesday,"
+                                "thursday,friday,saturday,sunday,"
+                                "start_date,end_date\n",
+                "calendar_dates.txt": "service_id,date,exception_type\n"
+                                      "SVC,20261211,1.0\n"
+                                      "SVC,20261212,1.0\n"},
+            "frecuencias_sin_horas": {
+                "stop_times.txt": "trip_id,arrival_time,departure_time,"
+                                  "stop_id,stop_sequence\n"
+                                  "T,,,S1,1\nT,,,S2,2\n",
+                "frequencies.txt": "trip_id,start_time,end_time,"
+                                   "headway_secs,exact_times\n"
+                                   "T,08:00:00,10:00:00,900,0\n"},
+        }
+        for nombre, cambios in variantes.items():
+            with self.subTest(variante=nombre):
+                ruta = os.path.join(self.tmp.name, nombre + ".zip")
+                ficheros = dict(base)
+                ficheros.update(cambios)
+                with zipfile.ZipFile(ruta, "w") as zf:
+                    for fichero, texto in ficheros.items():
+                        zf.writestr(fichero, texto)
+                _out, resultado, _celdas, paradas = self._compila(
+                    [(conjunto(1387, "Autobús urbano de Ourense", "Avanza",
+                               comunidades=("Galicia",)), ruta)],
+                    "nap-" + nombre)
+                informe = resultado["informe"]["1387"]
+                self.assertEqual(informe["lineas_vivas"], 1, nombre)
+                self.assertEqual(informe["paradas_servidas"], 2, nombre)
+                self.assertGreaterEqual(informe["viajes_vivos"], 1, nombre)
+                self.assertEqual({p[1] for p in paradas},
+                                 {"Puerto A", "Puerto B"}, nombre)
+
     def test_validacion_detecta_agujero(self):
         # Un nap/ de mentira con totales sanos pero una capital sin paradas
         # y un conjunto vigente a cero: tiene que fallar, no pasar verde.

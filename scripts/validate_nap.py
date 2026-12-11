@@ -170,6 +170,8 @@ def valida(nap_dir, catalogo, hoy=None):
                 f"({datos['rutas_feed']} en el feed, "
                 f"{datos['rutas_duplicadas']} deduplicadas, "
                 f"{datos['rutas_cubiertas']} cubiertas; "
+                f"viajes vivos {datos.get('viajes_vivos', '?')}, "
+                f"paradas servidas {datos.get('paradas_servidas', '?')}; "
                 f"vigencia {desde}..{hasta})")
         coms = datos.get("comunidades") or []
         if len(coms) == 1:

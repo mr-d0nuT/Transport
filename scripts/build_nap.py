@@ -190,17 +190,9 @@ def descargar(fichero_id, clave, cache_dir, reintentos=3):
 
 
 def filas(zf, nombre):
-    nombres = {}
-    for n in zf.namelist():
-        base = n.rsplit("/", 1)[-1].lower()
-        if base not in nombres or "/" not in n:
-            nombres[base] = n
-    real = nombres.get(nombre.lower())
-    if not real:
-        return
-    with zf.open(real) as f:
-        for r in csv.DictReader(io.TextIOWrapper(f, "utf-8-sig")):
-            yield {(k or "").strip(): (v or "").strip() for k, v in r.items() if k}
+    """Filas GTFS con el parser tolerante de gtfs_shards (delimitador,
+    cabeceras y BOM): un feed con ';' no puede compilar a cero en silencio."""
+    yield from gtfs_shards.iter_rows(zf, nombre)
 
 
 def _distancia_m(lat1, lon1, lat2, lon2):
@@ -233,16 +225,16 @@ class Fusion:
             agencias = {}
             for a in filas(zf, "agency.txt"):
                 if a.get("agency_name"):
-                    agencias[a.get("agency_id", "")] = a["agency_name"]
-                    self.agencias[(cid, a.get("agency_id", ""))] = a["agency_name"]
+                    agencias[gtfs_shards.id_norm(a.get("agency_id", ""))] = a["agency_name"]
+                    self.agencias[(cid, gtfs_shards.id_norm(a.get("agency_id", "")))] = a["agency_name"]
             unica = next(iter(agencias.values()), "") if len(agencias) == 1 else ""
             rutas = []
             for r in filas(zf, "routes.txt"):
-                rid = r.get("route_id", "")
+                rid = gtfs_shards.id_norm(r.get("route_id", ""))
                 if not rid:
                     continue
                 st["rutas_feed"] += 1
-                operador = agencias.get(r.get("agency_id", ""), "") or unica \
+                operador = agencias.get(gtfs_shards.id_norm(r.get("agency_id", "")), "") or unica \
                     or conjunto.get("organizacion") or ""
                 if agencia_cubierta(operador):
                     self.stats["rutas_cubiertas"] += 1
@@ -252,14 +244,15 @@ class Fusion:
                               normaliza(r.get("route_short_name")),
                               normaliza(r.get("route_long_name"))))
             for s in filas(zf, "stops.txt"):
-                if s.get("location_type") not in ("", "0", None):
-                    continue
-                sid = s.get("stop_id", "")
+                # Sin filtro de location_type: puertos/estaciones (1) son la
+                # parada de servicio en ferris y algunos urbanos; solo se
+                # pintan si stop_times los referencia (ver gtfs_shards).
+                sid = gtfs_shards.id_norm(s.get("stop_id", ""))
                 if not sid:
                     continue
-                try:
-                    lat, lon = float(s["stop_lat"]), float(s["stop_lon"])
-                except (TypeError, ValueError, KeyError):
+                lat = gtfs_shards.parse_coord(s.get("stop_lat"))
+                lon = gtfs_shards.parse_coord(s.get("stop_lon"))
+                if lat is None or lon is None:
                     continue
                 if not (-90 <= lat <= 90 and -180 <= lon <= 180) or (lat == 0 and lon == 0):
                     continue
@@ -296,14 +289,17 @@ class Fusion:
             if candidatas:
                 ruta_de_viaje = {}
                 for t in filas(zf, "trips.txt"):
-                    if t.get("route_id") in candidatas and t.get("trip_id"):
-                        ruta_de_viaje[t["trip_id"]] = t["route_id"]
+                    rid = gtfs_shards.id_norm(t.get("route_id"))
+                    tid = gtfs_shards.id_norm(t.get("trip_id"))
+                    if rid in candidatas and tid:
+                        ruta_de_viaje[tid] = rid
                 puntas = {}   # trip_id -> [seq_min, nombre_min, seq_max, nombre_max]
                 for fila in filas(zf, "stop_times.txt"):
-                    tid = fila.get("trip_id")
+                    tid = gtfs_shards.id_norm(fila.get("trip_id"))
                     if tid not in ruta_de_viaje:
                         continue
-                    canon = self.paradas_ok.get((cid, fila.get("stop_id", "")))
+                    canon = self.paradas_ok.get(
+                        (cid, gtfs_shards.id_norm(fila.get("stop_id", ""))))
                     if not canon:
                         continue
                     try:
@@ -378,7 +374,7 @@ def fusionar(feeds, fusion, ruta_merged):
                 cid = conjunto["id"]
                 with zipfile.ZipFile(ruta) as zf:
                     for a in filas(zf, "agency.txt"):
-                        yield [f"{cid}:{a.get('agency_id','')}",
+                        yield [f"{cid}:{gtfs_shards.id_norm(a.get('agency_id',''))}",
                                a.get("agency_name", ""), a.get("agency_url", ""),
                                a.get("agency_timezone", "Europe/Madrid"),
                                a.get("agency_lang", "es")]
@@ -398,18 +394,19 @@ def fusionar(feeds, fusion, ruta_merged):
             for conjunto, ruta in feeds:
                 cid = conjunto["id"]
                 with zipfile.ZipFile(ruta) as zf:
-                    agencias_feed = {a.get("agency_id", ""): a.get("agency_name", "")
+                    agencias_feed = {gtfs_shards.id_norm(a.get("agency_id", "")):
+                                     a.get("agency_name", "")
                                      for a in filas(zf, "agency.txt")}
                     unica = next(iter(agencias_feed.values()), "") \
                         if len(agencias_feed) == 1 else ""
                     for r in filas(zf, "routes.txt"):
-                        prefijada = fusion.rutas_ok.get((cid, r.get("route_id", "")))
+                        prefijada = fusion.rutas_ok.get((cid, gtfs_shards.id_norm(r.get("route_id", ""))))
                         if not prefijada:
                             continue
-                        operador = agencias_feed.get(r.get("agency_id", ""), "") \
+                        operador = agencias_feed.get(gtfs_shards.id_norm(r.get("agency_id", "")), "") \
                             or unica or conjunto.get("organizacion") or ""
                         rutas_meta[prefijada] = (operador, r.get("route_type", ""))
-                        yield [prefijada, f"{cid}:{r.get('agency_id','')}",
+                        yield [prefijada, f"{cid}:{gtfs_shards.id_norm(r.get('agency_id',''))}",
                                r.get("route_short_name", ""),
                                r.get("route_long_name", ""),
                                r.get("route_type", "3"),
@@ -429,12 +426,15 @@ def fusionar(feeds, fusion, ruta_merged):
                 vivos = set()
                 with zipfile.ZipFile(ruta) as zf:
                     for t in filas(zf, "trips.txt"):
-                        prefijada = fusion.rutas_ok.get((cid, t.get("route_id", "")))
-                        if not prefijada or not t.get("trip_id"):
+                        prefijada = fusion.rutas_ok.get(
+                            (cid, gtfs_shards.id_norm(t.get("route_id", ""))))
+                        tid = gtfs_shards.id_norm(t.get("trip_id"))
+                        if not prefijada or not tid:
                             continue
-                        vivos.add(t["trip_id"])
-                        yield [prefijada, f"{cid}:{t.get('service_id','')}",
-                               f"{cid}:{t['trip_id']}", t.get("trip_headsign", ""),
+                        vivos.add(tid)
+                        yield [prefijada,
+                               f"{cid}:{gtfs_shards.id_norm(t.get('service_id',''))}",
+                               f"{cid}:{tid}", t.get("trip_headsign", ""),
                                t.get("direction_id", "")]
                 viajes_ok[cid] = vivos
         _escribe_csv(zout, "trips.txt",
@@ -447,9 +447,9 @@ def fusionar(feeds, fusion, ruta_merged):
                     cid = conjunto["id"]
                     with zipfile.ZipFile(ruta) as zf:
                         for c in filas(zf, nombre):
-                            if not c.get("service_id"):
+                            if not gtfs_shards.id_norm(c.get("service_id")):
                                 continue
-                            yield [f"{cid}:{c['service_id']}"] + \
+                            yield [f"{cid}:{gtfs_shards.id_norm(c['service_id'])}"] + \
                                   [c.get(campo, "") for campo in campos]
             _escribe_csv(zout, nombre, cabecera, gen())
         calendario("calendar.txt",
@@ -466,8 +466,9 @@ def fusionar(feeds, fusion, ruta_merged):
                 cid = conjunto["id"]
                 with zipfile.ZipFile(ruta) as zf:
                     for f in filas(zf, "frequencies.txt"):
-                        if f.get("trip_id") in viajes_ok.get(cid, ()):
-                            yield [f"{cid}:{f['trip_id']}", f.get("start_time", ""),
+                        if gtfs_shards.id_norm(f.get("trip_id")) in viajes_ok.get(cid, ()):
+                            yield [f"{cid}:{gtfs_shards.id_norm(f['trip_id'])}",
+                                   f.get("start_time", ""),
                                    f.get("end_time", ""), f.get("headway_secs", ""),
                                    f.get("exact_times", "")]
         _escribe_csv(zout, "frequencies.txt",
@@ -485,19 +486,22 @@ def fusionar(feeds, fusion, ruta_merged):
                 ruta_de_viaje = {}
                 with zipfile.ZipFile(ruta) as zf:
                     for t in filas(zf, "trips.txt"):
-                        if t.get("trip_id") in viajes_ok.get(cid, ()):
-                            ruta_de_viaje[t["trip_id"]] = \
-                                fusion.rutas_ok.get((cid, t.get("route_id", "")))
+                        tid = gtfs_shards.id_norm(t.get("trip_id"))
+                        if tid in viajes_ok.get(cid, ()):
+                            ruta_de_viaje[tid] = fusion.rutas_ok.get(
+                                (cid, gtfs_shards.id_norm(t.get("route_id", ""))))
                     for st in filas(zf, "stop_times.txt"):
-                        if st.get("trip_id") not in viajes_ok.get(cid, ()):
+                        tid = gtfs_shards.id_norm(st.get("trip_id"))
+                        if tid not in viajes_ok.get(cid, ()):
                             continue
-                        canon = fusion.paradas_ok.get((cid, st.get("stop_id", "")))
+                        canon = fusion.paradas_ok.get(
+                            (cid, gtfs_shards.id_norm(st.get("stop_id", ""))))
                         if not canon:
                             continue
                         operador, modo = rutas_meta.get(
-                            ruta_de_viaje.get(st["trip_id"]), ("", ""))
+                            ruta_de_viaje.get(tid), ("", ""))
                         toca(canon, operador or None, modo or None, comunidades)
-                        yield [f"{cid}:{st['trip_id']}",
+                        yield [f"{cid}:{tid}",
                                st.get("arrival_time", ""),
                                st.get("departure_time", ""), canon,
                                st.get("stop_sequence", "")]
@@ -527,6 +531,7 @@ def construir(feeds, out_dir, days_ahead=10, merged_path=None):
     # a cero en silencio otra vez.
     vivas = resultado.pop("lineas_vivas_por_conjunto", {})
     servidas = resultado.pop("paradas_por_conjunto", {})
+    viajes_vivos = resultado.pop("viajes_vivos_por_conjunto", {})
     informe = {}
     for conjunto, _ruta in feeds:
         cid = conjunto["id"]
@@ -541,6 +546,7 @@ def construir(feeds, out_dir, days_ahead=10, merged_path=None):
             "lineas_vivas": vivas.get(str(cid), 0),
             "paradas_canonicas": st.get("paradas_canonicas", 0),
             "paradas_servidas": servidas.get(str(cid), 0),
+            "viajes_vivos": viajes_vivos.get(str(cid), 0),
         }
     with open(os.path.join(out_dir, "informe.json"), "w", encoding="utf-8") as f:
         json.dump({"v": resultado.get("paradas"), "conjuntos": informe},

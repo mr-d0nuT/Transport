@@ -23,7 +23,7 @@ Con index_cells=True (España entera desde el NAP, scripts/build_nap.py) no hay
 stops.json nacional: celdas.json es el manifiesto ligero, <celda>.json trae
 las paradas de cada celda de 0,2° y h/<trozo>.json sus horarios.
 """
-import collections, csv, hashlib, io, json, math, os, shutil, sys, urllib.request, zipfile
+import collections, csv, hashlib, io, json, math, os, re, shutil, sys, urllib.request, zipfile
 from datetime import date, timedelta
 
 
@@ -73,10 +73,124 @@ def cell_floor(lat, lon, cell=5):
 
 
 def to_min(hms):
-    parts = (hms or "").split(":")
-    if len(parts) < 2 or not parts[0].strip().isdigit():
+    """Minutos desde medianoche, tolerante con los formatos reales del NAP.
+
+    GTFS manda HH:MM:SS, pero hay feeds que escriben HH.MM, H:MM, HHMM o
+    HHMMSS. Antes todo lo que no llevara ':' se descartaba en silencio y
+    un feed entero podía quedar a cero líneas vivas."""
+    txt = str(hms or "").strip()
+    if not txt:
         return None
-    return int(parts[0]) * 60 + int(parts[1])
+    m = re.fullmatch(r"(\d{1,3})[:.hH](\d{1,2})(?:[:.](\d{1,2}))?", txt)
+    if m:
+        hora, minuto = int(m.group(1)), int(m.group(2))
+    elif re.fullmatch(r"\d{3,4}", txt):          # HMM / HHMM
+        hora, minuto = int(txt[:-2]), int(txt[-2:])
+    elif re.fullmatch(r"\d{5,6}", txt):          # HMMSS / HHMMSS
+        hora, minuto = int(txt[:-4]), int(txt[-4:-2])
+    else:
+        return None
+    if minuto > 59 or hora > 48:
+        return None
+    return hora * 60 + minuto
+
+
+def parse_fecha(txt):
+    """Fecha GTFS tolerante: YYYYMMDD, YYYY-MM-DD[ HH:MM:SS], DD/MM/YYYY…
+
+    El NAP trae vigencias como 2022-12-31..9999-12-30 (Ourense) y feeds
+    que escriben la fecha con hora o en orden español. Extraer los dígitos
+    a pelo convertía 31/12/2022 en el año 3112 y el feed entero moría."""
+    txt = str(txt or "").strip()
+    if not txt:
+        return None
+    m = re.match(r"(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[ T].*)?$", txt)
+    if m:
+        anio, mes, dia = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    else:
+        m = re.match(r"(\d{1,2})[-/](\d{1,2})[-/](\d{4})(?:[ T].*)?$", txt)
+        if m:
+            dia, mes, anio = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        elif re.fullmatch(r"\d{8}", txt):
+            anio, mes, dia = int(txt[:4]), int(txt[4:6]), int(txt[6:8])
+        else:
+            return None
+    try:
+        return date(anio, mes, dia)
+    except ValueError:
+        return None
+
+
+def es_verdad(valor):
+    """Booleano GTFS tolerante: 1, 1.0, true, T, yes, S/Sí, X…"""
+    return str(valor or "").strip().lower() in (
+        "1", "1.0", "true", "t", "yes", "y", "s", "si", "sí", "x")
+
+
+def excepcion_anade(valor):
+    """exception_type que añade servicio: 1, 1.0, true, added…"""
+    return str(valor or "").strip().lower() in (
+        "1", "1.0", "true", "t", "yes", "added", "add", "anade", "añade")
+
+
+def parse_coord(valor):
+    """Coordenada tolerante: decimal con coma («42,336») entrecomillado."""
+    try:
+        return float(str(valor).strip().replace(",", "."))
+    except (TypeError, ValueError):
+        return None
+
+
+def id_norm(valor):
+    """ID para cruzar ficheros: «01», «1» y «1.0» son el mismo servicio.
+
+    Hay generadores que escriben el service_id con ceros a la izquierda en
+    calendar.txt y sin ellos en trips.txt (o como float desde una hoja de
+    cálculo). Sin normalizar, ningún viaje casa con su calendario."""
+    txt = str(valor or "").strip()
+    if re.fullmatch(r"[+-]?\d+", txt):
+        return str(int(txt))
+    m = re.fullmatch(r"([+-]?\d+)\.0+", txt)
+    if m:
+        return str(int(m.group(1)))
+    return txt
+
+
+def _cabecera_norm(nombre):
+    nombre = (nombre or "").strip().lstrip("\ufeff").strip()
+    nombre = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", nombre)
+    return re.sub(r"[\s\-]+", "_", nombre).lower()
+
+
+def iter_rows(zf, nombre):
+    """Filas de un .txt del GTFS, tolerante con el formato real del NAP.
+
+    Delimitador detectado de la cabecera (coma, punto y coma, tabulador o
+    barra: hay feeds españoles en Excel con ';'), cabeceras normalizadas
+    (camelCase, espacios, BOM) y valores recortados. Sin esto, un feed con
+    ';' en calendar/trips/stop_times compilaba a cero líneas vivas."""
+    nombres = {}
+    for n in zf.namelist():
+        base = n.rsplit("/", 1)[-1].lower()
+        if base not in nombres or "/" not in n:
+            nombres[base] = n
+    real = nombres.get(nombre.lower())
+    if not real:
+        return
+    with zf.open(real) as f:
+        primera = f.readline()
+        if not primera:
+            return
+        cabecera = primera.decode("utf-8-sig", "replace")
+        delimitador = max(",;\t|", key=cabecera.count)
+        if cabecera.count(delimitador) == 0:
+            delimitador = ","
+        f.seek(0)
+        texto = io.TextIOWrapper(f, encoding="utf-8-sig", errors="replace",
+                                 newline="")
+        for r in csv.DictReader(texto, delimiter=delimitador):
+            yield {_cabecera_norm(k): (v or "").strip()
+                   for k, v in r.items() if k and _cabecera_norm(k)}
 
 
 def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None,
@@ -95,20 +209,9 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
     stop_key_fn = stop_key_fn or (lambda s: s["stop_id"])
     stop_extra = stop_extra or {}
     zf = zf or fetch_gtfs(gtfs_url, headers)
-    # Algunos GTFS traen los .txt dentro de una carpeta o con ./ delante.
-    nombres = {}
-    for nombre in zf.namelist():
-        base = nombre.rsplit("/", 1)[-1].lower()
-        if base not in nombres or "/" not in nombre:
-            nombres[base] = nombre
 
     def rows(name):
-        real = nombres.get(name.lower())
-        if not real:
-            return
-        with zf.open(real) as f:
-            for r in csv.DictReader(io.TextIOWrapper(f, "utf-8-sig")):
-                yield {(k or "").strip(): (v or "").strip() for k, v in r.items() if k}
+        yield from iter_rows(zf, name)
 
     agencias = {}
     for a in rows("agency.txt"):
@@ -123,7 +226,7 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
     for r in rows("routes.txt"):
         if keep_route and not keep_route(r):
             continue
-        rid = r.get("route_id", "")
+        rid = id_norm(r.get("route_id", ""))
         if not rid:
             continue
         operador = agencias.get(r.get("agency_id", ""), "") or unica_agencia
@@ -151,19 +254,10 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
     svc_dates = collections.defaultdict(set)
     weekdays = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 
-    def fecha(txt):
-        # GTFS manda YYYYMMDD, pero hay feeds que escriben YYYY-MM-DD y
-        # parsearlo a pelo los dejaba sin ningún servicio vivo.
-        digitos = "".join(ch for ch in (txt or "") if ch.isdigit())
-        if len(digitos) != 8:
-            return None
-        try:
-            return date(int(digitos[:4]), int(digitos[4:6]), int(digitos[6:8]))
-        except ValueError:
-            return None
+    fecha = parse_fecha
 
     def circula(c, d):
-        return str(c.get(weekdays[d.weekday()], "")).strip().lower() in ("1", "true")
+        return es_verdad(c.get(weekdays[d.weekday()], ""))
 
     # Servicios vigentes pero fuera del horizonte de 10 días (empiezan la
     # semana que viene, son de temporada, o el feed caducó hace meses y es
@@ -177,12 +271,13 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
     candidatas = {}   # service_id -> fechas reales fuera de horizonte
     for c in rows("calendar.txt"):
         d0, d1 = fecha(c.get("start_date", "")), fecha(c.get("end_date", ""))
-        if not d0 or not d1 or not c.get("service_id"):
+        sid = id_norm(c.get("service_id"))
+        if not d0 or not d1 or not sid:
             continue
         for d in horizon:
             if d0 <= d <= d1 and circula(c, d):
-                svc_dates[c["service_id"]].add(d)
-        if not fuera_de_horizonte or c["service_id"] in svc_dates:
+                svc_dates[sid].add(d)
+        if not fuera_de_horizonte or sid in svc_dates:
             continue
         futuras = []
         d = max(today, d0)
@@ -193,37 +288,38 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
             else:
                 d += timedelta(1)
         if futuras:
-            candidatas[c["service_id"]] = futuras
+            candidatas[sid] = futuras
         elif d1 < today and d1 >= today - timedelta(400):
             d = d1
             while d >= d0 and not circula(c, d):
                 d -= timedelta(1)
             if d >= d0:
-                candidatas[c["service_id"]] = [d]
+                candidatas[sid] = [d]
     pasadas = {}      # service_id -> última fecha caducada (calendar_dates)
     for c in rows("calendar_dates.txt"):
         d = fecha(c.get("date", ""))
-        if not d or not c.get("service_id"):
+        sid = id_norm(c.get("service_id"))
+        if not d or not sid:
             continue
         if d in horizon:
-            if c.get("exception_type") == "1":
-                svc_dates[c["service_id"]].add(d)
+            if excepcion_anade(c.get("exception_type")):
+                svc_dates[sid].add(d)
             else:
-                svc_dates[c["service_id"]].discard(d)
-        elif fuera_de_horizonte and c.get("exception_type") == "1":
+                svc_dates[sid].discard(d)
+        elif fuera_de_horizonte and excepcion_anade(c.get("exception_type")):
             if today < d <= today + timedelta(370):
-                lista = candidatas.setdefault(c["service_id"], [])
+                lista = candidatas.setdefault(sid, [])
                 if d not in lista:
                     lista.append(d)
                     lista.sort()
                     del lista[3:]       # solo las 3 próximas: fechas reales
             elif today - timedelta(400) <= d < today:
-                if d > pasadas.get(c["service_id"], date.min):
-                    pasadas[c["service_id"]] = d
-        elif fuera_de_horizonte and c.get("exception_type") != "1":
+                if d > pasadas.get(sid, date.min):
+                    pasadas[sid] = d
+        elif fuera_de_horizonte and not excepcion_anade(c.get("exception_type")):
             # Excepción de anulación sobre una fecha candidata: fuera.
-            if c["service_id"] in candidatas and d in candidatas[c["service_id"]]:
-                candidatas[c["service_id"]].remove(d)
+            if sid in candidatas and d in candidatas[sid]:
+                candidatas[sid].remove(d)
     if fuera_de_horizonte:
         for sid, fechas in candidatas.items():
             if fechas and not svc_dates.get(sid):
@@ -236,9 +332,10 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
     # trip_id -> (route_id, service_id, headsign); tuplas, no dicts enteros.
     trips = {}
     for t in rows("trips.txt"):
-        if t.get("route_id") in routes and t.get("service_id") in svc_dates and t.get("trip_id"):
-            trips[t["trip_id"]] = (t["route_id"], t["service_id"],
-                                   t.get("trip_headsign", ""))
+        rid, sid, tid = (id_norm(t.get("route_id")), id_norm(t.get("service_id")),
+                         id_norm(t.get("trip_id")))
+        if rid in routes and sid in svc_dates and tid:
+            trips[tid] = (rid, sid, t.get("trip_headsign", ""))
 
     services = sorted({t[1] for t in trips.values()} & set(svc_dates))
     svc_idx = {s: i for i, s in enumerate(services)}
@@ -261,29 +358,29 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
 
     stops_meta, stop_key = {}, {}
     for s in rows("stops.txt"):
-        # location_type 1 y 2 son la estación madre y sus accesos, no paradas
-        if s.get("location_type") not in ("", "0", None):
-            continue
+        # No se filtra por location_type: una estación/puerto (1) solo se
+        # pinta si stop_times lo referencia, y hay feeds (ferris, urbanos)
+        # donde TODAS las paradas de servicio vienen marcadas como estación.
+        # Filtrarlas dejaba el conjunto entero a cero.
         try:
             clave = (stop_key_fn(s) or "").strip()
         except (KeyError, TypeError, AttributeError):
             continue
         if not clave or not s.get("stop_id"):
             continue
-        try:
-            lat, lon = float(s["stop_lat"]), float(s["stop_lon"])
-        except (TypeError, ValueError, KeyError):
+        lat, lon = parse_coord(s.get("stop_lat")), parse_coord(s.get("stop_lon"))
+        if lat is None or lon is None:
             continue
         if not (-90 <= lat <= 90 and -180 <= lon <= 180) or (lat == 0 and lon == 0):
             continue
         stops_meta[clave] = ((s.get("stop_name") or "").strip(),
                              round(lat, 5), round(lon, 5))
-        stop_key[s["stop_id"]] = clave
+        stop_key[id_norm(s["stop_id"])] = clave
 
     # viajes por frecuencia: en vez de una hora fija, "cada X minutos de A a B"
     freqs = collections.defaultdict(list)
     for f in rows("frequencies.txt"):
-        if f.get("trip_id") not in trips:
+        if id_norm(f.get("trip_id")) not in trips:
             continue
         try:
             cada = int(float(f.get("headway_secs") or 0)) // 60
@@ -291,7 +388,7 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
             continue
         ini, fin = to_min(f.get("start_time", "")), to_min(f.get("end_time", ""))
         if ini is not None and fin is not None and cada > 0:
-            freqs[f["trip_id"]].append((ini, fin, cada))
+            freqs[id_norm(f["trip_id"])].append((ini, fin, cada))
 
     print("Recorriendo stop_times…", file=sys.stderr)
     # Agrupado desde el principio: guardar una lista por salida (decenas de
@@ -313,7 +410,23 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
         filas.sort()
         anclas = [i for i, f in enumerate(filas) if f[2] is not None]
         if not anclas:
-            return
+            # Frecuencias sin ninguna hora en stop_times: la salida de
+            # cabecera sí se conoce (frequencies) y el resto se estima por
+            # distancia entre paradas a velocidad urbana/ferri prudente.
+            # Antes el viaje entero se descartaba y la línea quedaba muerta.
+            if trip_id not in freqs:
+                return
+            filas[0][2] = freqs[trip_id][0][0]
+            for a, b in zip(filas, filas[1:]):
+                ma, mb = stops_meta.get(a[1]), stops_meta.get(b[1])
+                minutos = 2
+                if ma and mb:
+                    dy = (ma[1] - mb[1]) * 111.32
+                    dx = (ma[2] - mb[2]) * 111.32 * math.cos(
+                        math.radians((ma[1] + mb[1]) / 2))
+                    minutos = max(1, round(math.hypot(dx, dy) / 25 * 60))
+                b[2] = a[2] + minutos
+            anclas = list(range(len(filas)))
         for i in range(len(filas)):
             if filas[i][2] is not None:
                 continue
@@ -353,12 +466,13 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
 
     trip_actual, buffer = None, []
     for st in rows("stop_times.txt"):
-        sid = stop_key.get(st.get("stop_id"))
-        if sid is None or st.get("trip_id") not in trips:
+        sid = stop_key.get(id_norm(st.get("stop_id")))
+        tid = id_norm(st.get("trip_id"))
+        if sid is None or tid not in trips:
             continue
-        if st["trip_id"] != trip_actual:
+        if tid != trip_actual:
             volcar(trip_actual, buffer)
-            trip_actual, buffer = st["trip_id"], []
+            trip_actual, buffer = tid, []
         try:
             secuencia = int(float(st.get("stop_sequence") or len(buffer) + 1))
         except ValueError:
@@ -543,4 +657,9 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
         resultado["lineas_vivas_por_conjunto"] = dict(vivas)
         resultado["paradas_por_conjunto"] = dict(collections.Counter(
             sid.split(":")[0] for sid in grouped))
+        # Viajes cuyo servicio está vivo, por conjunto: si un feed queda a
+        # cero líneas, esto distingue «calendario muerto» (0 viajes) de
+        # «stop_times que no casan» (viajes vivos, 0 paradas servidas).
+        resultado["viajes_vivos_por_conjunto"] = dict(collections.Counter(
+            t[0].split(":")[0] for t in trips.values()))
     return resultado
