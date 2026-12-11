@@ -143,7 +143,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v167'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v168'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -165,9 +165,9 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v167<') &&
-    swSrc.includes('transport-bcn-v167'),
-    'document, versió i caché en v167 amb lang=ca');
+assert(html.includes('<html lang="ca">') && html.includes('>v168<') &&
+    swSrc.includes('transport-bcn-v168'),
+    'document, versió i caché en v168 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
 
@@ -411,7 +411,7 @@ console.log('✓ v161: vehículos, panel bus, buscador-ciudad, controles y caduc
 assert(estimados161.includes('pideTmb') && estimados161.includes('/tmb/${ruta}'),
     'llegadas iTransit/iMetro por el relé primero, directo de respaldo');
 assert(estimados161.includes('envivo-estado') && estimados161.includes('Cercant vehicles') === false &&
-    appSrc.includes('Cercant vehicles en directe') && estimados161.includes('finEstado(vistos.size)'),
+    appSrc.includes('Cercant vehicles en directe') && estimados161.includes('finEstado(vehiculosVisibles())'),
     'indicador de carga en vivo con pasos reales y contador, ca/es/en');
 assert(network161.includes('busPidiendo = null;') && network161.includes('aseguraCapa'),
     'geometría bus reintentable: un fallo no envenena la sesión');
@@ -440,7 +440,7 @@ assert(swSrc.includes("'?' + VER") && swSrc.includes("cache: 'reload'") &&
     'SW: shell versionado, precache sin caché HTTP, navegación red-primero, versionados inmutables');
 assert(appSrc.includes('if (!d) tmbLinesReq = null') && appSrc.includes('if (!d) ambLinesReq = null'),
     'horarios: un fallo de descarga no se memoriza, el siguiente ciclo reintenta');
-assert(estimados161.includes('setInterval(pinta, 1000)') && estimados161.includes('conTimeout(trabajo, PLAZO_TOTAL)'),
+assert(estimados161.includes('setInterval(pinta, 500)') && estimados161.includes('conTimeout(trabajo, PLAZO_TOTAL)'),
     'indicador con segundos en vivo y plazo duro en el arranque real');
 console.log('✓ v164: sin mezcla de versiones, SW que se actualiza ya y reintentos');
 
@@ -477,3 +477,16 @@ assert(appSrc.includes('activeTrip.it._directoFijado) return; // fijado: no se r
 assert(appSrc.includes("t('OK · He subido al {l}'") && appSrc.includes('Espera el {l} · pulsa OK al subir'),
     'pantalla interior coherente: espera con OK al subir');
 console.log('✓ v167: directo fijado con OK al subir, sin recalcular');
+
+// v168: indicador que cierra siempre (sin bucle redlista), contador de
+// vehículos visibles y bocas Renfe compartidas de OSM.
+assert(estimados161.includes("e.detail === 'bus-error') return;") &&
+    estimados161.includes('estadoVivo.vigilante') &&
+    estimados161.includes('finEstado(vehiculosVisibles())'),
+    'bus-error no relanza, vigilante de plazo y contador visible real');
+const paradasSrc = fs.readFileSync(path.join(ROOT, 'paradas.js'), 'utf8');
+assert(paradasSrc.includes('subway_entrance|train_station_entrance') &&
+    !paradasSrc.includes("node[\"entrance\"]('"),
+    'bocas Renfe: entradas ferroviarias OSM, no puertas genéricas');
+require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'tests/test_estimados_bucle.js')], { stdio: 'inherit' });
+console.log('✓ v168: indicador cierra con contador y bocas Renfe compartidas');

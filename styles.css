@@ -2137,7 +2137,10 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
 .veh-parado { animation: vehParado 2.2s ease-in-out infinite; }
 @keyframes vehParado { 0%, 100% { filter: none; } 50% { filter: brightness(1.22); } }
 .veh-lejos .veh-stop { display: none; }
-.veh-lejos .veh-l { text-shadow: none; font-size: 11px; padding: 1px 6px; min-width: 22px; }
+/* v168: de lejos la pastilla de línea ES el vehículo: legible y por
+   encima de las señales de parada, que no se confunda con una más. */
+.veh-lejos .veh-l { font-size: 12.5px; padding: 2px 8px; min-width: 28px; }
+.veh-icon { z-index: 650 !important; }
 @media (prefers-reduced-motion: reduce) { .veh-parado { animation: none; } }
 
 
