@@ -2621,3 +2621,43 @@ body.ar-abierta { overflow: hidden; }
 #envivo-estado.mal .ev-punto { animation: none; background: #e6a817; }
 @keyframes evLate { 50% { opacity: .25; transform: scale(.75); } }
 @media (prefers-reduced-motion: reduce) { #envivo-estado .ev-punto { animation: none; } }
+
+/* ===== v165: ficha de parada/vehículo legible en móvil =====
+   Foto de Josep: «cap a Portbou» letra a letra en vertical y la cuenta
+   atrás solapada. Causa: hero en una fila (pastilla «Regional» + destino
+   + cuenta) dentro de un panel estrecho, con overflow-wrap:anywhere
+   partiendo el destino por donde cupiera. Ahora el hero va en dos
+   filas siempre: pastilla y cuenta arriba, destino entero debajo. */
+.hero-top { flex-wrap: wrap; row-gap: 6px; }
+.hero-linea-grande { max-width: 58%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hero-cuando { margin-left: auto; }
+.hero-quien { order: 3; flex: 1 1 100%; }
+.hero-destino { overflow-wrap: normal; word-break: normal; hyphens: none; }
+.stop-name { overflow-wrap: normal; word-break: normal; }
+.hero-grupos li { flex-wrap: wrap; row-gap: 2px; }
+.hero-veces { margin-left: auto; }
+.veh-pop { min-width: min(170px, calc(100vw - 48px)); max-width: min(265px, calc(100vw - 32px)); }
+@media (max-width: 699px) {
+    /* Panel sensato: deja ver mapa e iconos de la izquierda, con scroll
+       propio y sin pasar de la pantalla en alto. */
+    .bottom-sheet[data-lado="dreta"] {
+        width: min(78vw, 340px);
+        max-height: calc(100dvh - 72px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+        padding: 8px 9px calc(10px + env(safe-area-inset-bottom));
+    }
+    .bottom-sheet[data-lado="dreta"] .sheet-content { overflow-y: auto; overscroll-behavior: contain; }
+    body.buscando .map-fab,
+    body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .map-fab {
+        right: calc(min(78vw, 340px) + 10px) !important;
+    }
+    .stop-section.on, #journeySection { padding: 8px 7px 7px; }
+    .stop-name { font-size: 1.08rem; line-height: 1.22; }
+    .stop-card { padding: 2px 2px 7px; }
+    .stop-hero { padding: 10px 11px 9px; margin-bottom: 8px; }
+    .hero-linea-grande { font-size: .95rem; padding: 5px 10px; }
+    .hero-destino { font-size: 1rem; }
+    .hero-cuenta { font-size: 1.38rem; }
+    .hero-estado { margin-top: 7px; }
+    .hero-grupos { margin-top: 8px; padding-top: 8px; }
+    .hero-dest { flex-basis: calc(100% - 96px); }
+}
