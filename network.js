@@ -245,6 +245,24 @@
 
     // El metro sí se pide en vivo: TMB lo publica con su color y es la red que
     // más cambia de las cuatro (prolongaciones, estaciones nuevas).
+    // La geometría de TMB se pide primero por el relé propio (cacheada 1 h
+    // allí, con la clave del worker): directo a api.tmb.cat tardaba más que
+    // el timeout en redes lentas y sin geometría no hay ni panel de líneas
+    // ni vehículos sobre su línea. Si el relé no contesta, directo como antes.
+    async function geoTmb(ruta) {
+        const rele = typeof RELAY !== 'undefined' ? RELAY : null;
+        if (rele) {
+            try {
+                const r = await fetchConTimeout(`${rele}/tmb/v1/transit/linies/${ruta}`, 15000);
+                if (r.ok) return await r.json();
+            } catch { /* a directo */ }
+        }
+        if (typeof TMB_AUTH === 'undefined') throw new Error('sin vía TMB');
+        const r = await fetchConTimeout(`https://api.tmb.cat/v1/transit/linies/${ruta}?${TMB_AUTH}`, 15000);
+        if (!r.ok) throw new Error('TMB ' + r.status);
+        return r.json();
+    }
+
     let metroPidiendo = null;
     function pintaMetro() {
         if (metroHecho) return Promise.resolve(0);
@@ -253,10 +271,7 @@
         return metroPidiendo;
     }
     async function pintaMetroUna() {
-        if (typeof TMB_AUTH === 'undefined') return 0;
-        const r = await fetchConTimeout(`https://api.tmb.cat/v1/transit/linies/metro?${TMB_AUTH}`, 8000);
-        if (!r.ok) throw new Error('TMB ' + r.status);
-        const d = await r.json();
+        const d = await geoTmb('metro');
         let n = 0;
         (d.features || []).forEach(f => {
             const p = f.properties || {}, g = f.geometry;
@@ -266,7 +281,7 @@
             // El metro va por su eje: es el que manda en el plano de Barcelona.
             tramos.forEach(t => { try { if (traza(t, color, 0, p.NOM_LINIA || '', 'metro')) n++; } catch {} });
         });
-        metroHecho = true;
+        if (n > 0) metroHecho = true;
         return n;
     }
 
@@ -292,9 +307,7 @@
     function pintaBus() {
         if (busHecho) return Promise.resolve(0);
         if (busPidiendo) return busPidiendo;
-        if (typeof TMB_AUTH === 'undefined') return Promise.resolve(0);
-        busPidiendo = fetchConTimeout(`https://api.tmb.cat/v1/transit/linies/bus?${TMB_AUTH}`, 8000)
-            .then(r => { if (!r.ok) throw new Error('TMB ' + r.status); return r.json(); })
+        busPidiendo = geoTmb('bus')
             .then(d => {
                 let n = 0;
                 (d.features || []).forEach(f => {
@@ -306,13 +319,21 @@
                     const tramos = g.type === 'MultiLineString' ? g.coordinates : [g.coordinates];
                     tramos.forEach(t => { try { if (traza(t, color, 0, p.NOM_LINIA || '', 'bus')) n++; } catch {} });
                 });
-                busHecho = true;
+                if (n > 0) busHecho = true;
                 aplicaCapas();
                 window.dispatchEvent(new CustomEvent('redlista', { detail: 'bus' }));
                 aplicaZoom();
                 return n;
             })
-            .catch(e => { console.warn('[red] bus de TMB:', e.message); busPidiendo = null; return 0; });
+            .catch(e => {
+                console.warn('[red] bus de TMB:', e.message);
+                busPidiendo = null;
+                // Avisar también del fallo: el panel de líneas enseña su
+                // catálogo local y el botón de reintento, no un «cargando»
+                // permanente.
+                window.dispatchEvent(new CustomEvent('redlista', { detail: 'bus-error' }));
+                return 0;
+            });
         return busPidiendo;
     }
 

@@ -2568,3 +2568,37 @@ body.ar-abierta { overflow: hidden; }
     font-size: clamp(1.15rem, 5.5vh, 2rem); font-weight: 900; letter-spacing: .4px; text-transform: uppercase;
     background: linear-gradient(90deg, var(--primary-dark), var(--primary)); color: #fff; }
 .pi-band.alerta { background: linear-gradient(90deg, #b45309, #f59e0b); color: #1a1205; }
+
+/* ===== v161: controles izquierdos dentro, buscador a la ciudad, caducados ===== */
+/* Zoom + capas: dentro de pantalla con margen real (antes pegados al
+   borde y recortados en escritorio), botones legibles y por encima de
+   la hoja para que ni ficha ni buscador los tapen. */
+.leaflet-top.leaflet-left {
+    top: calc(env(safe-area-inset-top) + 76px);
+    left: max(12px, env(safe-area-inset-left));
+    z-index: 1200;
+}
+.leaflet-top.leaflet-left .leaflet-control { margin-left: 0; margin-top: 0; }
+.capas-ctl { margin-top: 10px !important; border-radius: 12px; }
+.capa-btn { width: 40px; height: 36px; font-size: 16px; }
+.capa-btn .mk { width: 24px; height: 24px; }
+.capas-lineas { max-width: min(280px, calc(100vw - 76px)); max-height: min(360px, calc(100dvh - 190px)); }
+@media (max-height: 620px) {
+    .capa-btn { width: 36px; height: 30px; }
+    .capas-lineas { max-height: calc(100dvh - 150px); }
+}
+/* Botón claro de ir al lugar en cada resultado del buscador */
+.dest-sug-mapa {
+    margin-top: 6px; border: 1px solid var(--border-strong);
+    background: var(--bg-deep); color: var(--text);
+    font: 800 .72rem/1 system-ui, sans-serif;
+    padding: 7px 11px; border-radius: 999px; cursor: pointer;
+}
+.dest-sug-mapa:hover { background: var(--border); }
+/* Aviso de horario caducado/futuro delante de sus líneas */
+.nap-aviso {
+    margin: 10px 0; padding: 10px 14px; border-radius: 14px;
+    background: color-mix(in srgb, #f59e0b 14%, var(--card));
+    border: 1px solid color-mix(in srgb, #f59e0b 45%, transparent);
+    font-weight: 700; font-size: .88rem;
+}

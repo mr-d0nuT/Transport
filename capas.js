@@ -113,6 +113,26 @@
         fgc: [['L6','#92278F'],['L7','#8A6D3B'],['L12','#6CBD45'],['S1','#007BC3'],['S2','#CE3E33'],['S3','#F7B500'],['S4','#F39200'],['S5','#009B77'],['S6','#8ED2F2'],['S7','#E30613'],['S8','#92278F'],['S9','#6CBD45'],['R5','#007BC3'],['R6','#CE3E33'],['R50','#007BC3'],['R60','#CE3E33']],
         tram: [['T1','#008E78'],['T2','#008E78'],['T3','#008E78'],['T4','#008E78'],['T5','#008E78'],['T6','#008E78']]
     };
+    // Catálogo local de bus TMB: las líneas compiladas en tmb-sched. El
+    // panel no puede depender de que la geometría de TMB conteste: con
+    // esto la lista sale siempre y los filtros mandan en cuanto haya traza.
+    let catalogoBus = null, catalogoBusReq = null;
+    function cargaCatalogoBus() {
+        if (catalogoBus) return Promise.resolve(catalogoBus);
+        if (!catalogoBusReq) {
+            catalogoBusReq = fetch('./tmb-sched/lines.json')
+                .then(r => r.ok ? r.json() : null)
+                .then(d => {
+                    const nombres = new Set();
+                    ((d && d.r) || []).forEach(r => { if (r && r[0]) nombres.add(String(r[0]).toUpperCase()); });
+                    catalogoBus = [...nombres].map(n => [n,
+                        typeof busColor === 'function' ? busColor(n) : '#DA291C']);
+                    return catalogoBus;
+                })
+                .catch(() => { catalogoBusReq = null; return []; });
+        }
+        return catalogoBusReq;
+    }
     function lineasDe(modo) {
         const vistas = new Map();
         const apunta = (nombre, color) => {
@@ -130,6 +150,7 @@
         // panel no puede salir vacío con un «—»: las líneas conocidas de la
         // red se pueden encender/apagar igual y mandan en cuanto haya geometría.
         if (!vistas.size && CATALOGO[modo]) CATALOGO[modo].forEach(([n,c]) => apunta(n,c));
+        if (modo === 'bus' && catalogoBus) catalogoBus.forEach(([n,c]) => apunta(n,c));
         return [...vistas.entries()]
             .map(([nombre, color]) => ({ nombre, color }))
             .sort((a, b) => a.nombre.localeCompare(b.nombre, 'ca', { numeric: true }));
@@ -252,10 +273,18 @@
             c.textContent = l.nombre;
             c.title = l.nombre;
             c.addEventListener('click', () => {
-                // Encender una línea con la capa apagada enciende la capa:
-                // si no, parecería que el botón no hace nada.
-                if (!on(modo)) { estado[modo] = true; lineasDe(modo).forEach(x => ocultas[modo].add(x.nombre)); }
-                if (ocultas[modo].has(l.nombre)) ocultas[modo].delete(l.nombre);
+                // «Seleccionar L1» tiene que enseñar la L1, no apagarla:
+                // con todas encendidas, tocar una la aísla; tocándola
+                // aislada vuelven todas; en cualquier otro estado, alterna.
+                const todas = lineasDe(modo).map(x => x.nombre);
+                if (!on(modo)) {
+                    estado[modo] = true;
+                    ocultas[modo] = new Set(todas.filter(n => n !== l.nombre));
+                } else if (!ocultas[modo].size && todas.length > 1) {
+                    ocultas[modo] = new Set(todas.filter(n => n !== l.nombre));
+                } else if (ocultas[modo].size === todas.length - 1 && !ocultas[modo].has(l.nombre)) {
+                    ocultas[modo].clear();
+                } else if (ocultas[modo].has(l.nombre)) ocultas[modo].delete(l.nombre);
                 else ocultas[modo].add(l.nombre);
                 avisa(); abre(modo, boton);
             });
@@ -267,6 +296,11 @@
         // sin esto el desplegable salía vacío (o con las de AMB, que sí están)
         // y líneas como el 47 no aparecían por ningún lado.
         pideGeometria(modo); // bus/metro: sin geometría no hay líneas ni vehículos sobre su línea
+        if (modo === 'bus' && !catalogoBus) {
+            cargaCatalogoBus().then(() => {
+                if (abierto === 'bus' && document.body.contains(boton)) abre('bus', boton);
+            });
+        }
 
         const ctl = boton.closest('.capas-ctl');
         ctl.parentNode.appendChild(p);

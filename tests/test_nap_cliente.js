@@ -109,10 +109,13 @@ const caja = (sur, norte, oeste, este) => ({
     assert.strictEqual(salidas[0].op, 'OUIGO Espana');
     assert(salidas[0].mins >= 29 && salidas[0].mins <= 30);
 
-    // 3. Servicio que empieza en 30 días: aviso con fecha, sin inventar.
+    // 3. Servicio que empieza en 30 días: aviso con fecha y sus líneas
+    // reales de esa fecha, sin inventar cuenta atrás de hoy.
     const plaza = paradas.find(p => p.code === '999:2');
     const futuras = await Nap.salidas(plaza);
-    assert.strictEqual(futuras.length, 0);
+    assert.strictEqual(futuras.length, 1);
+    assert.strictEqual(futuras[0].line, '1');
+    assert.strictEqual(futuras[0].caducado, false);
     assert.match(futuras.aviso, /Próximo servicio/);
 
     // 4. Búsqueda acotada: lo cargado sí, Zaragoza (sin cargar) no.
@@ -132,10 +135,14 @@ const caja = (sur, norte, oeste, este) => ({
     assert(pedidas.includes('./nap/208_-5.json'));
     assert(pedidas.includes('./nap/h/208_-5.json'));
 
-    // 6. Horario caducado hace 100 días: se dice, no se finge.
+    // 6. Horario caducado hace 100 días (Zaragoza): aviso declarado Y
+    // sus líneas/horas reales, no una ficha muda.
     const delicias = Nap.paradasCargadas().find(p => p.code === '975:3');
     const caducadas = await Nap.salidas(delicias);
-    assert.strictEqual(caducadas.length, 0);
+    assert.strictEqual(caducadas.length, 1);
+    assert.strictEqual(caducadas[0].line, '21');
+    assert.strictEqual(caducadas[0].dest, 'Actur');
+    assert.strictEqual(caducadas[0].caducado, true);
     assert.match(caducadas.aviso, /Horario caducado/);
 
     // 7. La caché guarda celdas con la versión del manifiesto.
