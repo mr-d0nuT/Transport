@@ -143,7 +143,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v163'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v164'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -165,9 +165,9 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v163<') &&
-    swSrc.includes('transport-bcn-v163'),
-    'document, versió i caché en v163 amb lang=ca');
+assert(html.includes('<html lang="ca">') && html.includes('>v164<') &&
+    swSrc.includes('transport-bcn-v164'),
+    'document, versió i caché en v164 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
 
@@ -428,3 +428,17 @@ assert(!estimados161.includes('ESPERA_CARGA = 20000') && estimados161.includes('
     'sin plazos de 20 s sumándose en serie');
 require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'tests/test_estimados_cuelgue.js')], { stdio: 'inherit' });
 console.log('✓ v163: plazo duro, error honesto y sin indicador colgado');
+
+// v164: carcasa sin mezcla de versiones (HTML nuevo + JS viejo de caché
+// dejaba el indicador de v162 sin segundos colgado y 0 vehículos)
+const locales164 = [...html.matchAll(/(?:src|href)="(?!https?:)([^"]+\.(?:js|css)[^"]*)"/g)].map(m => m[1]);
+assert(locales164.length >= 20 && locales164.every(u => u.endsWith('?v=164')),
+    'todo JS/CSS local de index.html lleva ?v=164: ' + locales164.join(','));
+assert(swSrc.includes("'?' + VER") && swSrc.includes("cache: 'reload'") &&
+    swSrc.includes("e.request.mode === 'navigate'") && swSrc.includes("url.searchParams.has('v')"),
+    'SW: shell versionado, precache sin caché HTTP, navegación red-primero, versionados inmutables');
+assert(appSrc.includes('if (!d) tmbLinesReq = null') && appSrc.includes('if (!d) ambLinesReq = null'),
+    'horarios: un fallo de descarga no se memoriza, el siguiente ciclo reintenta');
+assert(estimados161.includes('setInterval(pinta, 1000)') && estimados161.includes('conTimeout(trabajo, PLAZO_TOTAL)'),
+    'indicador con segundos en vivo y plazo duro en el arranque real');
+console.log('✓ v164: sin mezcla de versiones, SW que se actualiza ya y reintentos');
