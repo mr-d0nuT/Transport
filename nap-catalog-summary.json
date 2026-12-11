@@ -127,5 +127,12 @@
     "tipoTransporteGrupo": "Medios de transportes"
    }
   ]
+ },
+ "manifiesto": {
+  "conjuntos": 170,
+  "obsoletos": 2,
+  "ficheros": 372,
+  "operadores": 558,
+  "paradas_gtfs": 212493
  }
 }
