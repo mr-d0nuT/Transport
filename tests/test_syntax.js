@@ -70,20 +70,6 @@ assert(estSrc.includes('destaca'), 'estimados.js debe exponer destaca() para ate
 assert(!estSrc.includes('class="veh-aprox"'), 'estimados.js no debe pintar el símbolo ≈ en la píldora del vehículo');
 assert(estSrc.includes('tramoVia'), 'estimados.js debe coser y seguir el trazado real entre paradas');
 assert(vehSrc.includes('reparteVehiculos'), 'vehicles.js debe exponer reparteVehiculos para evitar solapes');
-// Críticos en vivo: ningún fetch sin timeout, refresco encolado, icono que
-// sigue al dato, marca de obsoleto e IDs estables (nada de Math.random).
-for (const [nombre, src] of [['vehicles.js', vehSrc], ['estimados.js', estSrc]]) {
-    assert(src.includes('fetchConTimeout'), `${nombre} debe pedir datos con timeout`);
-    assert(src.includes('pendiente = true'), `${nombre} debe encolar el refresco si hay uno en vuelo`);
-    assert(src.includes('iconoCambia'), `${nombre} debe rehacer el icono cuando cambia lo que enseña`);
-    assert(src.includes('veh-obsoleto'), `${nombre} debe marcar el dato obsoleto`);
-}
-assert(!vehSrc.includes('Math.random'), 'vehicles.js no debe inventar IDs aleatorios de vehículo');
-assert(vehSrc.includes('offset='), 'vehicles.js debe paginar FGC más allá de 100 trenes');
-assert(vehSrc.includes('coordValida'), 'vehicles.js debe validar coordenadas e IDs de Renfe/FGC');
-assert(vehSrc.includes('/nap/rt/') && vehSrc.includes('conjuntosNap'),
-    'vehicles.js debe pedir el GTFS-RT del NAP solo para el viewport');
-assert(vehSrc.includes('napPausaHasta'), 'sin clave en el relé, el cliente NAP degrada en silencio con pausa');
 assert(html.includes('nap-rt.js'), 'index.html debe cargar la tabla ligera NAP-RT');
 assert(parSrc.includes('separaSolapadas'), 'paradas.js debe separar iconos de estaciones solapadas');
 const sheetSrc = fs.readFileSync(path.join(ROOT, 'bottom_sheet.js'), 'utf8');
@@ -124,11 +110,6 @@ assert(Fichas.cuentaHTML(Date.now() + 60000).includes('data-ficha-cuenta'),
     'la cuenta atrás debe poder avanzar cada segundo sin reabrir la ficha');
 assert(Fichas.recorridoHTML([{ nombre: '<b>x</b>' }, { nombre: 'Destino' }]).includes('&lt;b&gt;'),
     'la tira de recorrido escapa nombres');
-for (const [nombre, src] of [['vehicles.js', vehSrc], ['estimados.js', estSrc]]) {
-    assert(src.includes('estadoPill'), `${nombre} debe decir GPS/calculada y la edad en su ficha`);
-    assert(src.includes('_visto'), `${nombre} debe sellar cuándo vio el dato`);
-    assert(src.includes('closeButton: true'), `${nombre} ficha cerrable con botón accesible`);
-}
 assert(appSrc.includes('heroParadaHTML'), 'la parada debe abrir con el siguiente paso en grande');
 assert(appSrc.includes('hero-grupos') || appSrc.includes('Próximos por línea'),
     'la parada debe agrupar próximos por línea');
@@ -143,7 +124,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v171'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v172'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -165,9 +146,9 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v171<') &&
-    swSrc.includes('transport-bcn-v171'),
-    'document, versió i caché en v171 amb lang=ca');
+assert(html.includes('<html lang="ca">') && html.includes('>v172<') &&
+    swSrc.includes('transport-bcn-v172'),
+    'document, versió i caché en v172 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
 
@@ -329,9 +310,6 @@ console.log('✓ PWA verificada: manifest, icones reals, instal·lació Android 
 // Sobre la línea, siempre: la geometría pintada manda y no hay recta de
 // respaldo ni en GPS ni en estimados.
 assert(netSrc.includes('Linea.registra'), 'network.js debe registrar la geometría pintada en Linea');
-assert(vehSrc.includes('proyectaLectura'), 'vehicles.js debe proyectar el GPS sobre su línea');
-assert(!vehSrc.includes('(v.lat - v.de[0])'), 'vehicles.js no debe interpolar en recta lat/lon');
-assert(estSrc.includes('Linea.trozosDe'), 'estimados.js debe usar la geometría pintada registrada');
 assert(html.includes('linea.js'), 'index.html debe cargar linea.js');
 assert(swSrc.includes('linea.js'), 'el SW debe cachear linea.js en la carcasa');
 console.log('✓ Sobre la línea: geometría registrada, GPS proyectado, sin rectas de respaldo');
@@ -390,8 +368,6 @@ assert(network161.includes('/tmb/v1/transit/linies/') && network161.includes('ge
 assert(network161.includes("detail: 'bus-error'"),
     'si la geometría de bus falla se avisa: nada de cargando permanente');
 const estimados161 = fs.readFileSync(path.join(ROOT, 'estimados.js'), 'utf8');
-assert(estimados161.includes('const ZOOM_MIN = 11'),
-    'vehículos estimados visibles desde zoom 11');
 assert(capas160.includes('cargaCatalogoBus') && capas160.includes("tmb-sched/lines.json"),
     'panel Bus TMB con catálogo local compilado, no depende de TMB');
 assert(capas160.includes('todas.filter(n => n !== l.nombre)'),
@@ -407,27 +383,7 @@ assert(nap161.includes('caducado: !futura') && appSrc.includes('departures.aviso
     'Zaragoza: líneas caducadas declaradas con aviso, no ficha muda');
 console.log('✓ v161: vehículos, panel bus, buscador-ciudad, controles y caducados');
 
-// v162: en vivo prioritario en la zona visible + indicador honesto
-assert(estimados161.includes('pideTmb') && estimados161.includes('/tmb/${ruta}'),
-    'llegadas iTransit/iMetro por el relé primero, directo de respaldo');
-assert(estimados161.includes('envivo-estado') && estimados161.includes('Cercant vehicles') === false &&
-    appSrc.includes('Cercant vehicles en directe') && estimados161.includes('finEstado(vehiculosVisibles())'),
-    'indicador de carga en vivo con pasos reales y contador, ca/es/en');
-assert(network161.includes('busPidiendo = null;') && network161.includes('aseguraCapa'),
-    'geometría bus reintentable: un fallo no envenena la sesión');
-assert(capas160.includes("n !== 'FM'"), 'panel Bus sin líneas de metro');
-assert(cssSrc.includes('#envivo-estado') && cssSrc.includes('.map-fab { z-index: 1300; }'),
-    'indicador discreto y casa sobre la ficha');
-require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'tests/test_estimados.js')], { stdio: 'inherit' });
-console.log('✓ v162: vehículos en vivo prioritarios, indicador honesto y reintentos');
 
-// v163: plazo duro — la búsqueda siempre cierra en segundos
-assert(estimados161.includes('PLAZO_TOTAL') && estimados161.includes('conTimeout(trabajo, PLAZO_TOTAL)'),
-    'plazo duro total de la búsqueda en vivo');
-assert(!estimados161.includes('ESPERA_CARGA = 20000') && estimados161.includes('ESPERA_GEO'),
-    'sin plazos de 20 s sumándose en serie');
-require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'tests/test_estimados_cuelgue.js')], { stdio: 'inherit' });
-console.log('✓ v163: plazo duro, error honesto y sin indicador colgado');
 
 // v164: carcasa sin mezcla de versiones (HTML nuevo + JS viejo de caché
 // dejaba el indicador de v162 sin segundos colgado y 0 vehículos)
@@ -440,8 +396,6 @@ assert(swSrc.includes("'?' + VER") && swSrc.includes("cache: 'reload'") &&
     'SW: shell versionado, precache sin caché HTTP, navegación red-primero, versionados inmutables');
 assert(appSrc.includes('if (!d) tmbLinesReq = null') && appSrc.includes('if (!d) ambLinesReq = null'),
     'horarios: un fallo de descarga no se memoriza, el siguiente ciclo reintenta');
-assert(estimados161.includes('setInterval(pinta, 500)') && estimados161.includes('conTimeout(trabajo, PLAZO_TOTAL)'),
-    'indicador con segundos en vivo y plazo duro en el arranque real');
 console.log('✓ v164: sin mezcla de versiones, SW que se actualiza ya y reintentos');
 
 // v165: ficha legible en móvil (destino nunca letra a letra)
@@ -453,12 +407,6 @@ assert(css165.includes('width: min(78vw, 340px)') && css165.includes('overscroll
     'panel móvil con ancho sensato y scroll propio');
 console.log('✓ v165: ficha de parada legible en móvil');
 
-// v166: regresión vehículos — c8d15c6 quitó el respaldo del recorrido y
-// dejó el pintado rehén del registro de geometría: 0 vehículos en navegador
-assert(estimados161.includes('v171 EMERGENCIA') && !estimados161.includes('return hayPintada ? null : recto'),
-    'v171 restaura el respaldo pre-c8d15c6: nunca cero por proyección lejana');
-require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'tests/test_estimados_regresion.js')], { stdio: 'inherit' });
-console.log('✓ v166: vehículos como antes, sin renunciar a sobre-la-línea');
 
 // v167: parada → transporte → destino en esa misma línea = directo fijado
 // con OK al subir; nunca recalcular a otro transporte en ese caso.
@@ -480,16 +428,11 @@ console.log('✓ v167: directo fijado con OK al subir, sin recalcular');
 
 // v169: indicador que cierra siempre (sin bucle redlista), contador de
 // vehículos visibles y bocas Renfe compartidas de OSM.
-assert(estimados161.includes("e.detail === 'bus-error') return;") &&
-    estimados161.includes('estadoVivo.vigilante') &&
-    estimados161.includes('finEstado(vehiculosVisibles())'),
-    'bus-error no relanza, vigilante de plazo y contador visible real');
 const paradasSrc = fs.readFileSync(path.join(ROOT, 'paradas.js'), 'utf8');
 assert(paradasSrc.includes('subway_entrance|train_station_entrance') &&
     !paradasSrc.includes("node[\"entrance\"]('"),
     'bocas Renfe: entradas ferroviarias OSM, no puertas genéricas');
-require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'tests/test_estimados_bucle.js')], { stdio: 'inherit' });
-console.log('✓ v169: indicador cierra con contador y bocas Renfe compartidas');
+console.log('✓ bocas Renfe compartidas');
 
 // v169: vehículos en vivo visibles al abrir sin tocar nada. Bus/AMB ya no
 // arrancan apagados y el estado persistido no puede apagar los modos en
@@ -503,31 +446,20 @@ assert(capasSrc.includes("const APAGADOS = { altres: 1 };") &&
 require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'tests/test_capas_arranque.js')], { stdio: 'inherit' });
 console.log('✓ v169: vehículos en vivo visibles al abrir');
 
-// v169b: una sonda caída no condena la fuente; el contador manda si hay
-// vehículos aunque otra fuente falle; pastilla siempre con texto.
-const estimados169 = fs.readFileSync(path.join(ROOT, 'estimados.js'), 'utf8');
-assert(estimados169.includes('res.every(d => !d)') &&
-    estimados169.includes("T('{n} vehículos en directo', { n: total })") &&
-    estimados169.includes('finEstado(vehiculosVisibles())') &&
-    !estimados169.includes('finEstado(0)'),
-    'fallo solo si cae la fuente entera y contador con vehículos');
-assert(estimados169.includes("esc(v.linea || String(v.modo || 'bus').toUpperCase())"),
-    'pastilla de línea nunca vacía');
-console.log('✓ v169b: contador manda y pastilla legible');
 
-// v170: sondas desde la tabla compilada, diagnóstico por fuente y garantía
-// de horario ≈ si el vivo devuelve cero (nunca mapa vacío en Barcelona).
-const estimados170 = fs.readFileSync(path.join(ROOT, 'estimados.js'), 'utf8');
-assert(estimados170.includes('deHorario') && estimados170.includes("motivo('iTransit')") &&
-    estimados170.includes('TABLA.tmb.par') && estimados170.includes("v.horario ? '≈'"),
-    'v170: horario compilado marcado y diagnóstico honesto');
-require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'tests/test_estimados_horario.js')], { stdio: 'inherit' });
-console.log('✓ v170: garantía de horario y diagnóstico por fuente');
 
-// v171 emergencia: camino de pintado pre-c8d15c6 restaurado y garantía
-// directa a shards compilados con TABLA real (arranque tipo navegador).
-assert(estimados170.includes('v171 EMERGENCIA') && estimados170.includes("fetchConTimeout('./tmb-sched/' + name + '.json'") &&
-    !estimados170.includes('return hayPintada ? null : recto;'),
-    'v171: sin null por geometría pintada lejana y shards directos');
-require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'tests/test_estimados_v171.js')], { stdio: 'inherit' });
-console.log('✓ v171: vehículos pintan con TABLA real compilada');
+
+// v172: recapitulación y restauración del pintado original 47192e6.
+// vehicles.js = Renfe/FGC GPS; estimados.js = bus TMB/metro/AMB desde
+// iTransit/iMetro/AMB directo, sin relé, plazos, indicador-bucle ni
+// geometría obligatoria. Solo se añadió el contador.
+const est172 = fs.readFileSync(path.join(ROOT, 'estimados.js'), 'utf8');
+const veh172 = fs.readFileSync(path.join(ROOT, 'vehicles.js'), 'utf8');
+assert(est172.includes('https://api.tmb.cat/v1/itransit/bus/parades/') &&
+    est172.includes('https://api.tmb.cat/v1/imetro/estacions/') &&
+    est172.includes('ambLiveStop') && !est172.includes('PLAZO_TOTAL') &&
+    !est172.includes('pideTmb') && est172.includes('vehicles en directe'),
+    'v172: estimados original restaurado con contador');
+assert(veh172.includes('posicionament') || veh172.includes('dadesobertes.fgc.cat'),
+    'v172: vehicles original Renfe/FGC restaurado');
+console.log('✓ v172: pintado original 47192e6 restaurado');

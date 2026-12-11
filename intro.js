@@ -10,7 +10,7 @@
     'use strict';
 
     var DURACION_MS = 1750;
-    var CLAVE_SESION = 'somhi_intro_v171';
+    var CLAVE_SESION = 'somhi_intro_v172';
     var CLAVE_SONIDO = 'somhi_intro_sonido';
 
     var TEXTOS = {

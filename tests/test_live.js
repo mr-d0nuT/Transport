@@ -143,7 +143,7 @@ const espera = () => new Promise(r => setImmediate(r));
     intervalos[0].fn();
     for (let i = 0; i < 10; i++) await espera();
 
-    assert.deepStrictEqual(llamadasFgc, [0, 100], 'FGC debe paginar con offset');
+    assert.deepStrictEqual(llamadasFgc, [0], 'v172: FGC original, una petición como antes');
     // 101 FGC válidos (duplicado y sin-id fuera) + 2 Renfe válidos.
     assert.strictEqual(sandbox.Vehiculos.cuantos, 103,
         `marcadores esperados 103, hay ${sandbox.Vehiculos.cuantos}`);
