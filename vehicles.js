@@ -242,44 +242,56 @@
     function ficha(v) {
         const c = colorDe(v.linea, v.red);
         const limpia = n => String(n || '').replace(/^(Barcelona|BCN)\s*[-–]\s*/i, '').trim();
-        let h = `<div class="vp-h"><span class="vp-l">${esc(v.linea)}</span></div>`;
+        const F = window.Fichas;
+        const destino = limpia(v.destino);
+        // Cabecera: línea + destino en grande + estado honesto del dato
+        // (GPS en vivo / obsoleto, con su edad avanzando cada segundo).
+        let h = `<div class="vp-h"><span class="vp-l">${esc(v.linea)}</span>`
+            + (destino ? `<span class="vp-dest">${esc(destino)}</span>` : '')
+            + '</div>';
+        if (F) h += `<div class="vp-estado">${F.estadoPill('gps', v._visto, OBSOLETO)}</div>`;
 
-        const pares = [];
-        if (v.destino) pares.push([T('Destino'), esc(limpia(v.destino))]);
-        if (pares.length) h += `<dl class="vp-dl">${pares.map(
-            ([k, val]) => `<dt>${esc(k)}</dt><dd>${val}</dd>`).join('')}</dl>`;
-
+        // Dónde está, en una frase que se lee de un vistazo.
+        const etaMs = v.eta ? Date.parse(v.eta) : NaN;
+        if (v.parado) {
+            h += `<div class="vp-ahora vp-ahora-parado">🛑 ${esc(T('Parado en'))} <b>${esc(limpia(v.parado))}</b></div>`;
+        } else if (v.siguiente) {
+            h += `<div class="vp-ahora">${esc(T('Siguiente parada'))} <b>${esc(limpia(v.siguiente))}</b>`
+                + (F && Number.isFinite(etaMs)
+                    ? ` · ${F.cuentaHTML(etaMs)} <span class="vp-hora">(${esc(F.horaTexto(etaMs))})</span>` : '')
+                + '</div>';
+        }
         if (v.saliendoDe && !v.parado)
             h += `<div class="vp-de">${esc(T('ha salido de {x}', { x: limpia(v.saliendoDe) }))}</div>`;
 
-        if (v.parado || v.siguiente) {
-            h += `<div class="vp-tit">${esc(T('Próximas paradas'))}</div>`;
-            const hora = () => {
-                const t2 = v.eta ? new Date(v.eta) : null;
-                return t2 && !isNaN(t2) ? t2.toTimeString().slice(0, 5) : '';
-            };
-            h += '<dl class="vp-dl vp-prox">'
-                + (v.parado
-                    ? `<dt class="vp-stop">🛑</dt><dd><span class="vp-n">${esc(limpia(v.parado))}</span>`
-                      + `<b class="vp-t">${esc(T('parado'))}</b></dd>`
-                    : `<dt>1</dt><dd><span class="vp-n">${esc(limpia(v.siguiente))}</span>`
-                      + `<b class="vp-t">${hora()}</b></dd>`)
-                + '</dl>';
-        }
+        // Tira de recorrido con lo que el origen realmente sabe.
+        if (F) h += F.recorridoHTML([
+            v.saliendoDe && !v.parado ? { nombre: limpia(v.saliendoDe), clase: 'pasada' } : null,
+            v.parado ? { nombre: limpia(v.parado), clase: 'aqui', detalle: esc(T('parado')) } : null,
+            !v.parado && v.siguiente ? { nombre: limpia(v.siguiente), clase: 'siguiente',
+                detalle: Number.isFinite(etaMs) ? esc(F.horaTexto(etaMs)) : '' } : null,
+            destino && destino !== limpia(v.siguiente) && destino !== limpia(v.parado)
+                ? { nombre: destino, clase: 'destino' } : null
+        ]);
 
-        const pie = [];
+        const chips = [];
         // Sin dato de retraso no se afirma «en hora»: simplemente no se dice.
         if (v.red === 'renfe') {
-            if (v.retraso > 0) pie.push(`<b class="vp-mal">+${v.retraso} min</b>`);
-            else if (v.retraso != null) pie.push(T('en hora'));
-        } else if (v.enHora != null) pie.push(v.enHora ? T('en hora') : T('con retraso'));
-        if (v.via) pie.push(T('vía') + ' ' + esc(v.via));
-        if (v.ocupacion != null) pie.push(`👥 ${v.ocupacion}%`);
-        if (v.accesible) pie.push('♿');
+            if (v.retraso > 0) chips.push(`<span class="vp-chip vp-chip-mal">+${v.retraso} min</span>`);
+            else if (v.retraso != null) chips.push(`<span class="vp-chip vp-chip-ok">${esc(T('en hora'))}</span>`);
+        } else if (v.enHora != null) {
+            chips.push(v.enHora
+                ? `<span class="vp-chip vp-chip-ok">${esc(T('en hora'))}</span>`
+                : `<span class="vp-chip vp-chip-mal">${esc(T('con retraso'))}</span>`);
+        }
+        if (v.via) chips.push(`<span class="vp-chip">${esc(T('vía'))} ${esc(v.via)}</span>`);
+        if (v.ocupacion != null) chips.push(`<span class="vp-chip">👥 ${v.ocupacion}%</span>`);
+        if (v.accesible) chips.push('<span class="vp-chip" title="♿">♿</span>');
+        if (chips.length) h += `<div class="vp-chips">${chips.join('')}</div>`;
+
         const id = String(v.id || '').replace(/^[a-z]+:/, '');
-        pie.push((v.red === 'fgc' ? 'FGC' : 'Renfe') + (id.length <= 8 ? ' ' + esc(id) : ''));
-        h += `<div class="vp-pie">${pie.join(' · ')}</div>`;
-        return `<div class="veh-pop" style="--c:${c};--ct:${tinta(c)};--cg:${sobreBlanco(c)}">${h}</div>`;
+        h += `<div class="vp-pie">${v.red === 'fgc' ? 'FGC' : 'Renfe'}${id.length <= 8 ? ' · ' + esc(id) : ''}</div>`;
+        return `<div class="veh-pop" role="dialog" aria-label="${esc(v.linea)} ${esc(destino)}" style="--c:${c};--ct:${tinta(c)};--cg:${sobreBlanco(c)}">${h}</div>`;
     }
 
     // --- lectura de los dos orígenes ---------------------------------------
@@ -425,6 +437,7 @@
     }
 
     function coloca(v) {
+        v._visto = Date.now();
         const vivo = vivos.get(v.id);
         const ahora = performance.now();
         if (vivo) {
@@ -461,7 +474,7 @@
             return;
         }
         const marker = L.marker([v.lat, v.lon], { icon: icono(v), zIndexOffset: 400, interactive: true })
-            .bindPopup(ficha(v), { className: 'veh-popup', closeButton: false, autoPan: false, maxWidth: 250, offset: [0, -4] });
+            .bindPopup(ficha(v), { className: 'veh-popup', closeButton: true, autoPan: false, maxWidth: 300, offset: [0, -4] });
         enganchaTapa(marker);
         marker.addTo(capa);
         vivos.set(v.id, { marker, de: [v.lat, v.lon], a: [v.lat, v.lon], t0: ahora - DESLIZA, llegado: true, visto: Date.now(), datos: v });
