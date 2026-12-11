@@ -493,7 +493,15 @@
                 showError(t("Error al cargar el mapa. Intenta refrescar la página."));
             }
             if ('serviceWorker' in navigator) {
-                navigator.serviceWorker.register('./sw.js').catch(() => {});
+                navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' })
+                    .then(reg => {
+                        // Instal·lada a l'escriptori, l'app pot passar dies
+                        // sense recarregar: comprova si hi ha versió nova en
+                        // tornar a primer pla, no només en obrir.
+                        const comprova = () => { if (!document.hidden) reg.update().catch(() => {}); };
+                        document.addEventListener('visibilitychange', comprova);
+                        setInterval(comprova, 60 * 60 * 1000);
+                    }).catch(() => {});
                 // Con una versión nueva, el sw entra al momento (skipWaiting +
                 // clients.claim), pero la pestaña abierta se queda con el
                 // código viejo hasta que se recarga: por eso se seguían viendo

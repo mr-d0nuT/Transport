@@ -3,17 +3,21 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <meta name="theme-color" content="#da291c">
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#da291c">
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0c0f13">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="format-detection" content="telephone=no">
     <!-- CSP: scripts solo propios y de unpkg; nada de objetos ni base
          secuestrada. unsafe-inline sigue por los onclick y el tema inline. -->
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com 'unsafe-inline'; style-src 'self' https://unpkg.com 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https:; worker-src 'self' blob:; font-src 'self' data: https:; object-src 'none'; base-uri 'self'">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Som-hi!">
     <meta name="description" content="Consulta en temps real els pròxims busos, metros i trams de la parada més propera a la teva ubicació.">
     <title>Som-hi! Amb transport públic</title>
     <link rel="icon" href="favicon-64.png" type="image/png" sizes="64x64">
     <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
-    <link rel="apple-touch-icon" href="apple-touch-icon.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
     <link rel="manifest" href="manifest.webmanifest">
 
     <!-- El tema, ANTES de que se pinte nada: si no, al arrancar de noche se
@@ -153,6 +157,11 @@
             <circle cx="12" cy="12" r="1.25" fill="currentColor" stroke="none"/>
         </svg>
     </button>
+    <button type="button" id="installFab" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11m0 0 4.2-4.2M12 14 7.8 9.8"/><path d="M4 17v2.2A1.8 1.8 0 0 0 5.8 21h12.4A1.8 1.8 0 0 0 20 19.2V17"/></svg>
+        <span class="install-text">Instal·la Som-hi!</span>
+        <span class="install-tanca" role="button" aria-label="Tanca">✕</span>
+    </button>
     <div class="map-hint-pill"><span data-i18n="Mantén pulsado el mapa para explorar">Mantén pulsado el mapa para explorar</span></div>
 
     <!-- Intro: las líneas convergen en el dónut mientras el mapa carga
@@ -189,7 +198,7 @@
         <div>
             <div class="topbar-title-row">
                 <h1 data-i18n="¡Vamos!">Som-hi!</h1>
-                <span class="app-ver" id="appVer">v158</span>
+                <span class="app-ver" id="appVer">v159</span>
             </div>
             <div class="subtitle" data-i18n="en transporte público">amb transport públic</div>
         </div>
@@ -373,6 +382,7 @@
     <script src="viaje.js"></script>
     <script src="trayecto.js"></script>
     <script src="intro.js"></script>
+    <script src="./pwa.js"></script>
     <script src="app.js"></script>
 <!-- ===== dOnuT badge · mr_d0nuT ===== -->
 <script>

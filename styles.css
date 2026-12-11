@@ -2419,3 +2419,55 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
     border: 1px solid var(--border-strong); background: var(--bg-deep);
     color: var(--text); font: 600 .72rem/1.2 system-ui, sans-serif; }
 .nap-panel .nap-nota { color: var(--text-faint); }
+
+/* ---------- PWA: Android instal·lable, iPhone perfecte ---------- */
+/* Alçada real del viewport mòbil: 100vh a iOS compta la barra de Safari i
+   amaga el peu; dvh segueix la barra en mostrar-se/amagar-se. */
+html, body { height: 100%; height: 100dvh; }
+#map { height: 100vh !important; height: 100dvh !important; }
+#hudLayer { height: 100vh; height: 100dvh; }
+.bottom-sheet { height: 92vh; height: 92dvh; }
+.bottom-sheet[data-lado="dreta"] {
+    top: calc(56px + 8px + env(safe-area-inset-top));
+    right: env(safe-area-inset-right);
+    max-height: calc(100dvh - 80px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    padding-bottom: calc(12px + env(safe-area-inset-bottom));
+}
+@media (min-width: 700px) {
+    .bottom-sheet { max-height: calc(100dvh - 100px); }
+}
+/* Rail fora del notch i de l'indicador d'inici, també en horitzontal */
+.map-fab, #tripRecenter { right: calc(20px + env(safe-area-inset-right)) !important; }
+.map-fab.gps { top: calc(80px + env(safe-area-inset-top)) !important; }
+.map-fab.ar { top: calc(130px + env(safe-area-inset-top)) !important; }
+.map-fab.capas-mapa { top: calc(180px + env(safe-area-inset-top)) !important; }
+.map-fab.lupa { top: calc(230px + env(safe-area-inset-top)) !important; }
+.map-fab.casa { top: calc(280px + env(safe-area-inset-top)) !important; }
+#tripRecenter { top: calc(330px + env(safe-area-inset-top)) !important; }
+.map-hint-pill { top: calc(20px + env(safe-area-inset-top)) !important; }
+.topbar { padding-left: calc(16px + env(safe-area-inset-left)); padding-right: calc(16px + env(safe-area-inset-right)); }
+#splash-screen { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+/* iOS fa zoom automàtic en enfocar camps <16px: cap camp per sota */
+input, select, textarea { font-size: max(16px, 1rem); }
+.nap-panel select { font-size: 16px; }
+.dest-suggestions { max-height: min(340px, calc(100dvh - 150px)); }
+/* Botó d'instal·lació: discret, sobre la fulla, fora de les safe areas */
+#installFab {
+    position: fixed; z-index: 60;
+    left: calc(14px + env(safe-area-inset-left));
+    bottom: calc(14px + env(safe-area-inset-bottom) + var(--sheet-visible, 0px));
+    display: flex; align-items: center; gap: 8px;
+    min-height: 44px; padding: 0 8px 0 14px;
+    border: 1px solid var(--border-strong); border-radius: 999px;
+    background: var(--card); color: var(--text);
+    font: 700 .88rem/1 system-ui, sans-serif;
+    box-shadow: var(--shadow-lg); cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+#installFab[hidden] { display: none; }
+#installFab svg { width: 20px; height: 20px; color: var(--primary); flex: 0 0 auto; }
+#installFab .install-tanca {
+    display: grid; place-items: center; width: 32px; height: 32px;
+    border-radius: 999px; color: var(--text-faint); font-size: .8rem;
+}
+@media (display-mode: standalone) { #installFab { display: none !important; } }

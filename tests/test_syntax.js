@@ -12,7 +12,7 @@ const ROOT = path.resolve(__dirname, '..');
 const BROWSER_SCRIPTS = [
     'app.js', 'sw.js', 'db.js',
     'bottom_sheet.js', 'capas.js', 'network.js', 'nap.js', 'paradas.js',
-    'nap-rt.js', 'vehicles.js', 'estimados.js', 'encuadre.js', 'logos.js', 'timeline.js', 'fichas.js', 'linea.js', 'viaje.js', 'trayecto.js', 'intro.js'
+    'nap-rt.js', 'vehicles.js', 'estimados.js', 'encuadre.js', 'logos.js', 'timeline.js', 'fichas.js', 'linea.js', 'viaje.js', 'trayecto.js', 'intro.js', 'pwa.js'
 ];
 
 // 1. Validar sintaxis de todos los scripts del cliente y Service Worker
@@ -143,7 +143,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v158'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v159'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -165,9 +165,9 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v158<') &&
-    swSrc.includes('transport-bcn-v158'),
-    'document, versió i caché en v158 amb lang=ca');
+assert(html.includes('<html lang="ca">') && html.includes('>v159<') &&
+    swSrc.includes('transport-bcn-v159'),
+    'document, versió i caché en v159 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
 
@@ -216,6 +216,51 @@ assert.strictEqual(introConIdiomaGuardado('xx').nombre, 'Som-hi! Amb transport p
     'valor guardat invàlid: torna al català per defecte');
 console.log('✓ Idioma verificat: català per defecte, elecció guardada respectada a app i intro');
 
+
+// 3F. PWA instal·lable a Android i perfecta a iPhone
+assert.strictEqual(manifest.display, 'standalone', 'manifest standalone');
+assert(manifest.id === './' && manifest.scope === './' && manifest.start_url.startsWith('./'),
+    'id/scope/start_url relatius: correctes sota /Transport/ a GitHub Pages');
+assert(manifest.name && manifest.short_name && manifest.theme_color && manifest.background_color,
+    'manifest amb nom, short_name i colors');
+function pngSize(rel) {
+    const b = fs.readFileSync(path.join(ROOT, rel));
+    assert.strictEqual(b.toString('ascii', 1, 4), 'PNG', `${rel} és PNG`);
+    return [b.readUInt32BE(16), b.readUInt32BE(20)];
+}
+for (const icon of manifest.icons) {
+    const [w, h] = pngSize(icon.src);
+    assert.strictEqual(`${w}x${h}`, icon.sizes, `${icon.src} fa ${icon.sizes} de veritat`);
+}
+for (const [sizes, purpose] of [['192x192', 'any'], ['512x512', 'any'], ['192x192', 'maskable'], ['512x512', 'maskable']]) {
+    assert(manifest.icons.some(i => i.sizes === sizes && i.purpose === purpose),
+        `icona ${sizes} ${purpose} al manifest`);
+}
+for (const shot of manifest.screenshots || []) {
+    const [w, h] = pngSize(shot.src);
+    assert.strictEqual(`${w}x${h}`, shot.sizes, `${shot.src} fa ${shot.sizes}`);
+}
+assert.deepStrictEqual(pngSize('apple-touch-icon.png'), [180, 180], 'apple-touch-icon 180x180 real');
+for (const meta of ['apple-mobile-web-app-capable', 'apple-mobile-web-app-status-bar-style',
+    'apple-mobile-web-app-title', 'mobile-web-app-capable', 'viewport-fit=cover',
+    'rel="manifest"', 'sizes="180x180"']) {
+    assert(html.includes(meta), `index.html porta ${meta}`);
+}
+const pwaSrc = fs.readFileSync(path.join(ROOT, 'pwa.js'), 'utf8');
+assert(pwaSrc.includes('beforeinstallprompt') && pwaSrc.includes('appinstalled') &&
+    pwaSrc.includes('display-mode: standalone') && pwaSrc.includes('somhi_instal_descartada'),
+    'prompt d’instal·lació propi, estat instal·lada i descart no molest');
+assert(html.includes('id="installFab"') && html.includes('pwa.js') && swSrc.includes('pwa.js'),
+    'botó d’instal·lació a la carcasa offline');
+assert(appSrc.includes("updateViaCache: 'none'") && appSrc.includes('reg.update()'),
+    'el SW comprova versió nova en tornar a primer pla');
+const cssSrc = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8');
+assert(cssSrc.includes('100dvh') && cssSrc.includes('env(safe-area-inset-top)') &&
+    cssSrc.includes('env(safe-area-inset-bottom)') && cssSrc.includes('env(safe-area-inset-right)'),
+    'dvh i safe areas a mapa, rail, fitxes i intro');
+assert(/input, select, textarea \{ font-size: max\(16px/.test(cssSrc),
+    'cap camp <16px: iOS no fa zoom en enfocar');
+console.log('✓ PWA verificada: manifest, icones reals, instal·lació Android i meta/safe-area iOS');
 
 // 4. Pruebas unitarias del Cloudflare Worker (relay/worker.js)
 (async () => {
