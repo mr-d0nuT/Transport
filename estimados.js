@@ -633,12 +633,14 @@
 
     function arrancaDesliza() {
         if (!encendido || cuadro || document.hidden || !vivos.size) return;
+        if (window.Capas && window.Capas.verTransportes && !window.Capas.verTransportes()) return;
         cuadro = requestAnimationFrame(desliza);
     }
 
     function desliza() {
         cuadro = null;
         if (!encendido || document.hidden) return;
+        if (window.Capas && window.Capas.verTransportes && !window.Capas.verTransportes()) return;
         const ahora = Date.now();
         let moviendo = false;
         vivos.forEach(x => {
@@ -950,6 +952,9 @@
     async function refresca() {
         const m = elMapa();
         if (!m || pidiendo) return;
+        // v191 «solo paradas»: ni sondas ni borrado; ocultos y al volver
+        // capaschange refresca con la misma identidad.
+        if (window.Capas && window.Capas.verTransportes && !window.Capas.verTransportes()) { aplicaCapas(); return; }
         if (m.getZoom() < ZOOM_MIN) { limpia(); return; }
         if (!(await cargaHorario())) return;
         pidiendo = true;
@@ -1046,7 +1051,8 @@
         vivos.forEach(x => {
             const el = x.marker.getElement && x.marker.getElement();
             if (!el || !window.Capas) return;
-            const ver = window.Capas.on(x.datos.modo)
+            const ver = (!window.Capas.verTransportes || window.Capas.verTransportes())
+                && window.Capas.on(x.datos.modo)
                 && (!window.Capas.lineaOn || window.Capas.lineaOn(x.datos.modo, x.datos.linea));
             el.style.display = ver ? '' : 'none';
         });

@@ -108,6 +108,22 @@
             'llega a las {t}': 'arrives at {t}'
         });
 
+        // v191 (botón de tres posiciones: transportes / paradas / todo)
+        Object.assign(I18N.ca, {
+            'Qué ver en el mapa': 'Què veure al mapa',
+            'Ver solo transportes': 'Veure només transports',
+            'Ver solo paradas': 'Veure només parades',
+            'Ver transportes y paradas': 'Veure transports i parades',
+            'Paradas': 'Parades', 'Todo': 'Tot'
+        });
+        Object.assign(I18N.en, {
+            'Qué ver en el mapa': 'What to show on the map',
+            'Ver solo transportes': 'Show transport only',
+            'Ver solo paradas': 'Show stops only',
+            'Ver transportes y paradas': 'Show transport and stops',
+            'Paradas': 'Stops', 'Todo': 'Both'
+        });
+
         function renderLangUI() {
             const btn = document.getElementById('langBtn');
             if (!btn) return;

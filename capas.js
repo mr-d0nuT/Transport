@@ -50,6 +50,22 @@
     // v2: antes 'tren' era un único botón para Renfe y FGC.
     const LLAVE = 'somhi_capas_v2';
     const LLAVE_L = 'somhi_lineas_v2';
+    // v191: botón de tres posiciones, ortogonal a operador/línea:
+    // transportes = vehículos + trazados; paradas = solo señales;
+    // ambos = todo. Persistente; un valor corrupto vuelve a «ambos».
+    const LLAVE_VISTA = 'somhi_vista_mapa_v1';
+    const VISTAS = ['transportes', 'paradas', 'ambos'];
+    let vista = 'ambos';
+    try {
+        const g = localStorage.getItem(LLAVE_VISTA);
+        if (VISTAS.includes(g)) vista = g;
+    } catch { /* primera vez / modo privado */ }
+    const verTransportes = () => vista !== 'paradas';
+    const verParadas = () => vista !== 'transportes';
+    function marcaVistaEnBody() {
+        if (document.body && document.body.dataset) document.body.dataset.vistaMapa = vista;
+    }
+    marcaVistaEnBody();
 
     // v169: los vehículos en vivo se ven al abrir, sin tocar nada. Bus y
     // AMB arrancaban apagados y en el móvil no se veía ni un transporte en
@@ -184,9 +200,9 @@
         MODOS.forEach(m => m.paradas.forEach(t => { visible[t] = on(m.id); }));
         Object.entries(marcas).forEach(([clave, marca]) => {
             const modo = marca._modoCapa || null;
-            let quiero = modo
+            let quiero = verParadas() && (modo
                 ? on(modo)
-                : visible[clave.split(':')[0]] !== false;
+                : visible[clave.split(':')[0]] !== false);
             if (quiero && modo && filtrando(modo) && marca._stop) {
                 const raw = marca._stop.lines;
                 const ls = Array.isArray(raw) ? raw : String(raw || '').split(/[^A-Za-z0-9.]+/).filter(Boolean);
@@ -201,7 +217,28 @@
     function avisa() {
         guarda();
         aplicaParadas();
-        window.dispatchEvent(new CustomEvent('capaschange', { detail: { ...estado } }));
+        window.dispatchEvent(new CustomEvent('capaschange', { detail: { ...estado, vista } }));
+    }
+
+    function refrescaVista() {
+        marcaVistaEnBody();
+        if (!document.querySelectorAll) return;
+        document.querySelectorAll('.vista-btn').forEach(b => {
+            const activa = b.dataset.vista === vista;
+            b.classList.toggle('on', activa);
+            b.setAttribute('aria-checked', String(activa));
+            b.tabIndex = activa ? 0 : -1;
+        });
+    }
+    function setVista(nueva) {
+        if (!VISTAS.includes(nueva) || nueva === vista) { refrescaVista(); return vista; }
+        vista = nueva;
+        try { localStorage.setItem(LLAVE_VISTA, vista); } catch { /* modo privado */ }
+        refrescaVista();
+        const m = elMapa();
+        if (m && m.closePopup) m.closePopup();
+        avisa();
+        return vista;
     }
 
     // --- el desplegable de líneas, a la derecha del botón --------------------
@@ -422,6 +459,55 @@
             });
             caja.appendChild(b);
         });
+        pintaVista(caja);
+    }
+
+    const VISTA_UI = [
+        { id: 'transportes', corto: 'Transp.', largo: 'Ver solo transportes',
+          ico: '<rect x="4" y="3.5" width="16" height="13" rx="3"/><path d="M4 10h16M8 20l1.5-3.5M16 20l-1.5-3.5"/><circle cx="8" cy="13.5" r="1" fill="currentColor" stroke="none"/><circle cx="16" cy="13.5" r="1" fill="currentColor" stroke="none"/>' },
+        { id: 'paradas', corto: 'Paradas', largo: 'Ver solo paradas',
+          ico: '<path d="M12 21s6.5-5.6 6.5-11A6.5 6.5 0 1 0 5.5 10C5.5 15.4 12 21 12 21z"/><circle cx="12" cy="10" r="2.4" fill="currentColor" stroke="none"/>' },
+        { id: 'ambos', corto: 'Todo', largo: 'Ver transportes y paradas',
+          ico: '<rect x="2.5" y="7" width="12" height="9.5" rx="2.4"/><path d="M2.5 11.5h12M5.5 19.5 6.7 16.5M11.5 19.5l-1.2-3"/><path d="M18.8 21s3.7-3.2 3.7-6.2a3.7 3.7 0 1 0-7.4 0c0 3 3.7 6.2 3.7 6.2z"/><circle cx="18.8" cy="14.8" r="1.3" fill="currentColor" stroke="none"/>' }
+    ];
+    function pintaVista(caja) {
+        const T = (s, v) => (typeof window.t === 'function' ? window.t(s, v) : (v ? s.replace(/\{(\w+)\}/g, (m,k)=>v[k]!=null?v[k]:m) : s));
+        const grupo = document.createElement('div');
+        grupo.className = 'vista-ctl';
+        grupo.setAttribute('role', 'radiogroup');
+        grupo.setAttribute('aria-label', T('Qué ver en el mapa'));
+        grupo.dataset.i18nLabel = 'Qué ver en el mapa';
+        VISTA_UI.forEach(v => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'vista-btn' + (vista === v.id ? ' on' : '');
+            b.dataset.vista = v.id;
+            b.setAttribute('role', 'radio');
+            b.setAttribute('aria-checked', String(vista === v.id));
+            b.setAttribute('aria-label', T(v.largo));
+            b.dataset.i18nLabel = v.largo;
+            b.title = T(v.largo);
+            b.tabIndex = vista === v.id ? 0 : -1;
+            b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">'
+                + v.ico + '</svg><span data-i18n="' + v.corto + '">' + T(v.corto) + '</span>';
+            b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); cierra(); setVista(v.id); });
+            b.addEventListener('keydown', e => {
+                const i = VISTAS.indexOf(vista);
+                let j = null;
+                if (e.key === 'ArrowDown' || e.key === 'ArrowRight') j = (i + 1) % VISTAS.length;
+                else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') j = (i + VISTAS.length - 1) % VISTAS.length;
+                else if (e.key === 'Home') j = 0;
+                else if (e.key === 'End') j = VISTAS.length - 1;
+                if (j == null) return;
+                e.preventDefault(); e.stopPropagation();
+                cierra(); setVista(VISTAS[j]);
+                const siguiente = document.querySelector('.vista-btn[data-vista="' + VISTAS[j] + '"]');
+                if (siguiente) siguiente.focus();
+            });
+            grupo.appendChild(b);
+        });
+        caja.appendChild(grupo);
+        refrescaVista();
     }
 
     function monta() {
@@ -447,6 +533,10 @@
         on,
         lineaOn,
         filtrando,
+        verTransportes,
+        verParadas,
+        get vista() { return vista; },
+        setVista,
         lineasDe,
         aplicaParadas,
         get estado() { return { ...estado }; },
