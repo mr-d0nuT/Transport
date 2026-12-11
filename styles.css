@@ -1677,7 +1677,7 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
 .veh-l {
     position: relative; z-index: 2; margin-bottom: -5px;
     background: var(--c); color: var(--ct, #fff);
-    font-weight: 900; font-size: 12.5px; line-height: 1.32;
+    font-weight: 900; font-size: 13.5px; line-height: 1.32;
     border-radius: 8px; padding: 1.5px 8px; min-width: 26px;
     border: 1.6px solid rgba(255,255,255,.94);
     box-shadow: 0 2px 6px rgba(0,0,0,.45);
@@ -2139,7 +2139,7 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
 .veh-lejos .veh-stop { display: none; }
 /* v168: de lejos la pastilla de línea ES el vehículo: legible y por
    encima de las señales de parada, que no se confunda con una más. */
-.veh-lejos .veh-l { font-size: 12.5px; padding: 2px 8px; min-width: 28px; }
+.veh-lejos .veh-l { font-size: 13px; padding: 2px 8px; min-width: 30px; }
 .veh-icon { z-index: 650 !important; }
 @media (prefers-reduced-motion: reduce) { .veh-parado { animation: none; } }
 
