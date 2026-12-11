@@ -115,8 +115,10 @@ la fuente del operador/ayuntamiento fuera del NAP.
 ## Fases
 
 1. ✅ Auditoría y manifiesto del catálogo.
-2. Build `build_nap.py`: descarga, deduplicación y celdas; validación
-   semántica (paradas por comunidad, sin celdas vacías, fechas vivas).
+2. 🛠️ Build `build_nap.py` + workflow `nap.yml` implementados con tests
+   sintéticos (`tests/test_nap.py`); pendiente la primera ejecución real en
+   CI con los 160 feeds que quedan tras exclusiones y la validación de
+   memoria/tiempo/tamaño de `nap/` que salga de ahí.
 3. Cliente: carga por viewport + caché + selector de región.
 4. Relé GTFS-RT/SIRI por conjuntos y pintado en vivo.
 5. Cobertura honesta en la app: qué hay en la zona que miras y qué falta.

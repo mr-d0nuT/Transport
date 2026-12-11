@@ -1,0 +1,517 @@
+#!/usr/bin/env python3
+"""España entera desde el NAP: descarga, deduplicación y celdas.
+
+Lee el manifiesto de scripts/nap_catalog.py (nap-catalog.json), descarga los
+GTFS-ZIP activos vía downloadLink, descarta lo que la app ya tiene con fuente
+propia y en vivo (TMB, FGC, Renfe Cercanías, TRAM, AMB) y la versión
+simplificada de Catalunya, fusiona el resto prefijando cada ID con su
+conjunto, deduplica paradas (proximidad <30 m + nombre normalizado) y rutas
+(operador + nombre corto + nombre largo, con prioridad urbano > autonómico >
+nacional de empresa) y compila nap/ por celdas geográficas de 0,2° con
+gtfs_shards.build(index_cells=True). El teléfono solo baja las celdas que
+mira; ver docs/nap-espana.md.
+
+Uso: NAP_API_KEY=... PYTHONPATH=scripts python3 scripts/build_nap.py
+     [--catalog nap-catalog.json] [--out nap] [--cache-dir /tmp/nap-cache]
+     [--only 932,1677] [--days-ahead 10] [--jobs 4]
+"""
+import argparse
+import collections
+import concurrent.futures
+import csv
+import io
+import json
+import math
+import os
+import re
+import sys
+import time
+import unicodedata
+import urllib.error
+import urllib.request
+import zipfile
+
+import gtfs_shards
+
+NAP = "https://nap.transportes.gob.es/api"
+
+# Conjuntos que no entran: la simplificada duplica la completa de Catalunya;
+# TMB/FGC/Cercanías/TRAM/AMB ya tienen fuente propia y en vivo en la app;
+# el urbano de Madrid del CRTM duplica el de la EMT (operador local manda).
+CONJUNTOS_EXCLUIDOS = {
+    1535: "Catalunya simplificada, duplicada de la completa (1536)",
+    1127: "TMB, fuente propia en vivo",
+    1373: "FGC, fuente propia en vivo",
+    929: "Renfe Cercanías, fuente propia en vivo",
+    1128: "TRAM Baix, fuente propia",
+    1129: "TRAM Besòs, fuente propia",
+    1295: "AMB metropolitano, fuente propia en vivo",
+    934: "urbano de Madrid del CRTM, duplicado del de la EMT (896)",
+}
+
+# Agencias ya cubiertas dentro de feeds mixtos (p. ej. la Catalunya completa
+# trae TMB/FGC/Renfe/TRAM dentro). Renfe Operadora (media/larga distancia) NO
+# está cubierta por la flota en vivo de Cercanías y se queda.
+AGENCIAS_CUBIERTAS = (
+    "tmb", "transports metropolitans de barcelona",
+    "fgc", "ferrocarrils de la generalitat",
+    "trambaix", "trambesos", "tram barcelona",
+    "renfe cercanias", "rodalies",
+    "amb", "area metropolitana de barcelona",
+)
+
+
+def normaliza(txt):
+    """Minúsculas sin acentos ni puntuación, para comparar nombres."""
+    txt = unicodedata.normalize("NFKD", (txt or "").lower())
+    txt = "".join(c for c in txt if not unicodedata.combining(c))
+    txt = re.sub(r"[^a-z0-9]+", " ", txt)
+    return re.sub(r"\s+", " ", txt).strip()
+
+
+def agencia_cubierta(nombre):
+    n = normaliza(nombre)
+    return any(n == c or n.startswith(c + " ") for c in AGENCIAS_CUBIERTAS)
+
+
+def prioridad(conjunto, fichero):
+    """Urbano local > autonómico > nacional de empresa; a igualdad, el
+    conjunto más pequeño (más específico) gana la deduplicación."""
+    nombre = normaliza(conjunto.get("nombre"))
+    org = normaliza(conjunto.get("organizacion"))
+    comunidades = {r.get("nombre") for r in conjunto.get("regiones") or []
+                   if r.get("tipo") == "ComunidadAutonoma"}
+    provincias = {r.get("nombre") for r in conjunto.get("regiones") or []
+                  if r.get("tipo") == "Provincia"}
+    urbano = any(p in nombre for p in
+                 ("urbano", "urbana", "municipal", "metropolitano",
+                  "metropolitana", "comarca", "isla", "ciudad"))
+    autonomico = any(p in org for p in
+                     ("generalitat", "gobierno", "xunta", "junta", "consorcio",
+                      "diputacion", "cabildo", "consell"))
+    if urbano and len(comunidades) <= 2:
+        categoria = 3
+    elif len(comunidades) > 2:
+        categoria = 1
+    elif autonomico or len(comunidades) <= 2:
+        categoria = 2
+    else:
+        categoria = 1
+    return (-categoria, len(comunidades), len(provincias),
+            fichero.get("paradas") or 0, conjunto.get("id") or 0)
+
+
+def seleccionar(manifiesto, only=None):
+    """[(conjunto, fichero)] GTFS-ZIP activos a descargar, por prioridad."""
+    elegidos = []
+    for c in manifiesto.get("conjuntos") or []:
+        if c.get("obsoleto") or c.get("id") in CONJUNTOS_EXCLUIDOS:
+            continue
+        if only and c.get("id") not in only:
+            continue
+        for f in c.get("ficheros") or []:
+            if f.get("tipo") == "GTFS-ZIP" and f.get("id"):
+                elegidos.append((c, f))
+    elegidos.sort(key=lambda cf: prioridad(cf[0], cf[1]))
+    return elegidos
+
+
+def _busca_url(obj):
+    if isinstance(obj, str) and obj.startswith("http"):
+        return obj
+    if isinstance(obj, dict):
+        for clave in ("url", "enlaceDescarga", "downloadLink", "link", "href"):
+            if isinstance(obj.get(clave), str) and obj[clave].startswith("http"):
+                return obj[clave]
+        for v in obj.values():
+            u = _busca_url(v)
+            if u:
+                return u
+    if isinstance(obj, list):
+        for v in obj:
+            u = _busca_url(v)
+            if u:
+                return u
+    return None
+
+
+def descargar(fichero_id, clave, cache_dir, reintentos=3):
+    """Descarga un GTFS-ZIP a disco (nunca entero en RAM) y devuelve la ruta."""
+    os.makedirs(cache_dir, exist_ok=True)
+    destino = os.path.join(cache_dir, f"{fichero_id}.zip")
+    if os.path.exists(destino) and zipfile.is_zipfile(destino):
+        return destino
+    ultimo = None
+    for intento in range(reintentos):
+        try:
+            cabeceras = {"User-Agent": "transport-bcn-build/1.0"}
+            try:
+                req = urllib.request.Request(
+                    f"{NAP}/Fichero/downloadLink/{fichero_id}",
+                    headers={"ApiKey": clave, "accept": "application/json",
+                             **cabeceras})
+                with urllib.request.urlopen(req, timeout=120) as r:
+                    cuerpo = r.read().decode("utf-8", "replace").strip()
+                try:
+                    url = _busca_url(json.loads(cuerpo))
+                except json.JSONDecodeError:
+                    url = cuerpo if cuerpo.startswith("http") else None
+                if not url:
+                    raise ValueError(f"downloadLink sin URL: {cuerpo[:120]}")
+            except Exception:
+                # Respaldo: el download directo (obsoleto pero vivo, es el que
+                # usa build_catgtfs.py) con la clave en cabecera.
+                url = f"{NAP}/Fichero/download/{fichero_id}"
+                cabeceras["ApiKey"] = clave
+                cabeceras["accept"] = "application/octet-stream"
+            # El enlace temporal caduca: se descarga acto seguido, en streaming.
+            req = urllib.request.Request(url, headers=cabeceras)
+            parcial = destino + ".part"
+            with urllib.request.urlopen(req, timeout=600) as r, \
+                    open(parcial, "wb") as f:
+                while True:
+                    trozo = r.read(1 << 20)
+                    if not trozo:
+                        break
+                    f.write(trozo)
+            if not zipfile.is_zipfile(parcial):
+                raise ValueError("lo descargado no es un ZIP")
+            os.replace(parcial, destino)
+            return destino
+        except Exception as e:  # red, enlace caducado, ZIP corrupto…
+            ultimo = e
+            time.sleep(5 * (intento + 1))
+    raise RuntimeError(f"fichero {fichero_id}: {ultimo}")
+
+
+def filas(zf, nombre):
+    nombres = {}
+    for n in zf.namelist():
+        base = n.rsplit("/", 1)[-1].lower()
+        if base not in nombres or "/" not in n:
+            nombres[base] = n
+    real = nombres.get(nombre.lower())
+    if not real:
+        return
+    with zf.open(real) as f:
+        for r in csv.DictReader(io.TextIOWrapper(f, "utf-8-sig")):
+            yield {(k or "").strip(): (v or "").strip() for k, v in r.items() if k}
+
+
+def _distancia_m(lat1, lon1, lat2, lon2):
+    dy = (lat1 - lat2) * 111_320
+    dx = (lon1 - lon2) * 111_320 * math.cos(math.radians((lat1 + lat2) / 2))
+    return math.hypot(dx, dy)
+
+
+class Fusion:
+    """Plan de fusión: qué rutas/paradas sobreviven y a qué ID canónico va
+    cada ID de cada feed. Se construye en orden de prioridad."""
+
+    def __init__(self):
+        self.rutas_ok = {}          # (conjunto, route_id) -> route_id prefijado
+        self.rutas_vistas = {}      # clave dedupe -> (conjunto, route_id)
+        self.paradas_ok = {}        # (conjunto, stop_id) -> stop_id canónico
+        self.paradas_canon = {}     # canónico -> (nombre, lat, lon)
+        self._rejilla = collections.defaultdict(list)  # celda -> canónicos
+        self.agencias = {}          # (conjunto, agency_id) -> nombre
+        self.stats = collections.Counter()
+
+    def _celda(self, lat, lon):
+        return (math.floor(lat / 0.0005), math.floor(lon / 0.0005))
+
+    def planificar(self, conjunto, ruta_zip):
+        cid = conjunto["id"]
+        with zipfile.ZipFile(ruta_zip) as zf:
+            agencias = {}
+            for a in filas(zf, "agency.txt"):
+                if a.get("agency_name"):
+                    agencias[a.get("agency_id", "")] = a["agency_name"]
+                    self.agencias[(cid, a.get("agency_id", ""))] = a["agency_name"]
+            unica = next(iter(agencias.values()), "") if len(agencias) == 1 else ""
+            for r in filas(zf, "routes.txt"):
+                rid = r.get("route_id", "")
+                if not rid:
+                    continue
+                operador = agencias.get(r.get("agency_id", ""), "") or unica \
+                    or conjunto.get("organizacion") or ""
+                if agencia_cubierta(operador):
+                    self.stats["rutas_cubiertas"] += 1
+                    continue
+                corto = normaliza(r.get("route_short_name"))
+                largo = normaliza(r.get("route_long_name"))
+                clave = (normaliza(operador), corto, largo)
+                if corto and clave in self.rutas_vistas:
+                    self.stats["rutas_duplicadas"] += 1
+                    continue
+                if corto:
+                    self.rutas_vistas[clave] = (cid, rid)
+                self.rutas_ok[(cid, rid)] = f"{cid}:{rid}"
+                self.stats["rutas"] += 1
+            for s in filas(zf, "stops.txt"):
+                if s.get("location_type") not in ("", "0", None):
+                    continue
+                sid = s.get("stop_id", "")
+                if not sid:
+                    continue
+                try:
+                    lat, lon = float(s["stop_lat"]), float(s["stop_lon"])
+                except (TypeError, ValueError, KeyError):
+                    continue
+                if not (-90 <= lat <= 90 and -180 <= lon <= 180) or (lat == 0 and lon == 0):
+                    continue
+                nombre = (s.get("stop_name") or "").strip()
+                canon = None
+                cx, cy = self._celda(lat, lon)
+                for dx in (-1, 0, 1):
+                    for dy in (-1, 0, 1):
+                        for otro in self._rejilla.get((cx + dx, cy + dy), ()):
+                            onombre, olat, olon = self.paradas_canon[otro]
+                            if normaliza(onombre) == normaliza(nombre) and \
+                                    _distancia_m(lat, lon, olat, olon) < 30:
+                                canon = otro
+                                break
+                        if canon:
+                            break
+                    if canon:
+                        break
+                if canon is None:
+                    canon = f"{cid}:{sid}"
+                    self.paradas_canon[canon] = (nombre, lat, lon)
+                    self._rejilla[(cx, cy)].append(canon)
+                    self.stats["paradas"] += 1
+                else:
+                    self.stats["paradas_duplicadas"] += 1
+                self.paradas_ok[(cid, sid)] = canon
+
+
+def _escribe_csv(zout, nombre, cabecera, filas_iter):
+    with zout.open(nombre, "w") as f:
+        texto = io.TextIOWrapper(f, encoding="utf-8", newline="")
+        w = csv.writer(texto)
+        w.writerow(cabecera)
+        for fila in filas_iter:
+            w.writerow(fila)
+        texto.flush()
+        texto.detach()
+
+
+def fusionar(feeds, fusion, ruta_merged):
+    """Escribe el GTFS fusionado en streaming y recoge stop_extra.
+
+    feeds: [(conjunto, ruta_zip)] ya en orden de prioridad.
+    Devuelve {stop_id canónico: {operadores, modos, comunidades}}.
+    """
+    extra = {}
+
+    def toca(sid, operador=None, modo=None, comunidades=()):
+        e = extra.setdefault(sid, {"operadores": set(), "modos": set(),
+                                   "comunidades": set()})
+        if operador:
+            e["operadores"].add(operador)
+        if modo:
+            e["modos"].add(modo)
+        e["comunidades"].update(comunidades)
+
+    with zipfile.ZipFile(ruta_merged, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zout:
+        def agencias():
+            for conjunto, ruta in feeds:
+                cid = conjunto["id"]
+                with zipfile.ZipFile(ruta) as zf:
+                    for a in filas(zf, "agency.txt"):
+                        yield [f"{cid}:{a.get('agency_id','')}",
+                               a.get("agency_name", ""), a.get("agency_url", ""),
+                               a.get("agency_timezone", "Europe/Madrid"),
+                               a.get("agency_lang", "es")]
+        _escribe_csv(zout, "agency.txt",
+                     ["agency_id", "agency_name", "agency_url",
+                      "agency_timezone", "agency_lang"], agencias())
+
+        def paradas():
+            for sid, (nombre, lat, lon) in sorted(fusion.paradas_canon.items()):
+                yield [sid, nombre, f"{lat:.6f}", f"{lon:.6f}", "0"]
+        _escribe_csv(zout, "stops.txt",
+                     ["stop_id", "stop_name", "stop_lat", "stop_lon",
+                      "location_type"], paradas())
+
+        rutas_meta = {}   # route_id prefijado -> (operador, modo)
+        def rutas():
+            for conjunto, ruta in feeds:
+                cid = conjunto["id"]
+                with zipfile.ZipFile(ruta) as zf:
+                    agencias_feed = {a.get("agency_id", ""): a.get("agency_name", "")
+                                     for a in filas(zf, "agency.txt")}
+                    unica = next(iter(agencias_feed.values()), "") \
+                        if len(agencias_feed) == 1 else ""
+                    for r in filas(zf, "routes.txt"):
+                        prefijada = fusion.rutas_ok.get((cid, r.get("route_id", "")))
+                        if not prefijada:
+                            continue
+                        operador = agencias_feed.get(r.get("agency_id", ""), "") \
+                            or unica or conjunto.get("organizacion") or ""
+                        rutas_meta[prefijada] = (operador, r.get("route_type", ""))
+                        yield [prefijada, f"{cid}:{r.get('agency_id','')}",
+                               r.get("route_short_name", ""),
+                               r.get("route_long_name", ""),
+                               r.get("route_type", "3"),
+                               r.get("route_color", ""), r.get("route_text_color", "")]
+        _escribe_csv(zout, "routes.txt",
+                     ["route_id", "agency_id", "route_short_name",
+                      "route_long_name", "route_type", "route_color",
+                      "route_text_color"], rutas())
+
+        # Viajes vivos por feed: hacen falta para filtrar stop_times y
+        # frequencies sin guardar todos los viajes de España en RAM a la vez
+        # más allá de un conjunto de IDs prefijados por feed.
+        viajes_ok = {}
+        def viajes():
+            for conjunto, ruta in feeds:
+                cid = conjunto["id"]
+                vivos = set()
+                with zipfile.ZipFile(ruta) as zf:
+                    for t in filas(zf, "trips.txt"):
+                        prefijada = fusion.rutas_ok.get((cid, t.get("route_id", "")))
+                        if not prefijada or not t.get("trip_id"):
+                            continue
+                        vivos.add(t["trip_id"])
+                        yield [prefijada, f"{cid}:{t.get('service_id','')}",
+                               f"{cid}:{t['trip_id']}", t.get("trip_headsign", ""),
+                               t.get("direction_id", "")]
+                viajes_ok[cid] = vivos
+        _escribe_csv(zout, "trips.txt",
+                     ["route_id", "service_id", "trip_id", "trip_headsign",
+                      "direction_id"], viajes())
+
+        def calendario(nombre, cabecera, campos):
+            def gen():
+                for conjunto, ruta in feeds:
+                    cid = conjunto["id"]
+                    with zipfile.ZipFile(ruta) as zf:
+                        for c in filas(zf, nombre):
+                            if not c.get("service_id"):
+                                continue
+                            yield [f"{cid}:{c['service_id']}"] + \
+                                  [c.get(campo, "") for campo in campos]
+            _escribe_csv(zout, nombre, cabecera, gen())
+        calendario("calendar.txt",
+                   ["service_id", "monday", "tuesday", "wednesday", "thursday",
+                    "friday", "saturday", "sunday", "start_date", "end_date"],
+                   ["monday", "tuesday", "wednesday", "thursday", "friday",
+                    "saturday", "sunday", "start_date", "end_date"])
+        calendario("calendar_dates.txt",
+                   ["service_id", "date", "exception_type"],
+                   ["date", "exception_type"])
+
+        def frecuencias():
+            for conjunto, ruta in feeds:
+                cid = conjunto["id"]
+                with zipfile.ZipFile(ruta) as zf:
+                    for f in filas(zf, "frequencies.txt"):
+                        if f.get("trip_id") in viajes_ok.get(cid, ()):
+                            yield [f"{cid}:{f['trip_id']}", f.get("start_time", ""),
+                                   f.get("end_time", ""), f.get("headway_secs", ""),
+                                   f.get("exact_times", "")]
+        _escribe_csv(zout, "frequencies.txt",
+                     ["trip_id", "start_time", "end_time", "headway_secs",
+                      "exact_times"], frecuencias())
+
+        def horarios():
+            for conjunto, ruta in feeds:
+                cid = conjunto["id"]
+                comunidades = sorted({r["nombre"] for r in conjunto.get("regiones") or []
+                                      if r.get("tipo") == "ComunidadAutonoma"})
+                # Solo si el conjunto es de una comunidad se puede atribuir:
+                # un feed nacional toca todas y contaminaría cada celda.
+                comunidades = comunidades if len(comunidades) == 1 else []
+                ruta_de_viaje = {}
+                with zipfile.ZipFile(ruta) as zf:
+                    for t in filas(zf, "trips.txt"):
+                        if t.get("trip_id") in viajes_ok.get(cid, ()):
+                            ruta_de_viaje[t["trip_id"]] = \
+                                fusion.rutas_ok.get((cid, t.get("route_id", "")))
+                    for st in filas(zf, "stop_times.txt"):
+                        if st.get("trip_id") not in viajes_ok.get(cid, ()):
+                            continue
+                        canon = fusion.paradas_ok.get((cid, st.get("stop_id", "")))
+                        if not canon:
+                            continue
+                        operador, modo = rutas_meta.get(
+                            ruta_de_viaje.get(st["trip_id"]), ("", ""))
+                        toca(canon, operador or None, modo or None, comunidades)
+                        yield [f"{cid}:{st['trip_id']}",
+                               st.get("arrival_time", ""),
+                               st.get("departure_time", ""), canon,
+                               st.get("stop_sequence", "")]
+        _escribe_csv(zout, "stop_times.txt",
+                     ["trip_id", "arrival_time", "departure_time", "stop_id",
+                      "stop_sequence"], horarios())
+
+    return {sid: {k: sorted(v) for k, v in e.items()} for sid, e in extra.items()}
+
+
+def construir(feeds, out_dir, days_ahead=10, merged_path=None):
+    """feeds [(conjunto, ruta_zip)] en orden de prioridad -> nap/ por celdas."""
+    fusion = Fusion()
+    for conjunto, ruta in feeds:
+        fusion.planificar(conjunto, ruta)
+    print(f"Fusión: {dict(fusion.stats)}", file=sys.stderr)
+    merged_path = merged_path or (out_dir.rstrip("/") + "-merged.zip")
+    extra = fusionar(feeds, fusion, merged_path)
+    with zipfile.ZipFile(merged_path) as zf:
+        resultado = gtfs_shards.build(
+            None, out_dir, color_default=("5B6B7B", "FFFFFF"), zf=zf,
+            cell=5, days_ahead=days_ahead, index_cells=True, stop_extra=extra)
+    resultado.update(fusion.stats)
+    return resultado
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--catalog", default="nap-catalog.json")
+    ap.add_argument("--out", default="nap")
+    ap.add_argument("--cache-dir", default=os.environ.get("NAP_CACHE", "/tmp/nap-cache"))
+    ap.add_argument("--only", default="", help="ids de conjunto separados por comas")
+    ap.add_argument("--days-ahead", type=int, default=10)
+    ap.add_argument("--jobs", type=int, default=4)
+    args = ap.parse_args()
+
+    clave = os.environ.get("NAP_API_KEY", "").strip()
+    if not clave:
+        sys.exit("Falta NAP_API_KEY: sin clave del NAP no se genera nada "
+                 "y el nap/ anterior se queda como estaba")
+    with open(args.catalog, encoding="utf-8") as f:
+        manifiesto = json.load(f)
+    only = {int(x) for x in args.only.split(",") if x.strip()} or None
+    elegidos = seleccionar(manifiesto, only)
+    print(f"{len(elegidos)} GTFS-ZIP activos a descargar "
+          f"(excluidos {len(CONJUNTOS_EXCLUIDOS)} conjuntos cubiertos/duplicados)",
+          file=sys.stderr)
+
+    rutas, fallos = {}, []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
+        futuros = {pool.submit(descargar, f["id"], clave, args.cache_dir): (c, f)
+                   for c, f in elegidos}
+        for futuro in concurrent.futures.as_completed(futuros):
+            c, f = futuros[futuro]
+            try:
+                rutas[c["id"]] = futuro.result()
+            except Exception as e:
+                fallos.append((c, f, str(e)))
+                print(f"  FALLO {c['id']} {c['nombre']}: {e}", file=sys.stderr)
+    if fallos:
+        grandes = [(c, f) for c, f, _ in fallos if (f.get("paradas") or 0) >= 10000]
+        if grandes or len(fallos) > max(2, len(elegidos) // 20):
+            sys.exit(f"{len(fallos)} descargas fallidas "
+                     f"({len(grandes)} de conjuntos grandes): no se publica "
+                     "una España a medias, el nap/ anterior se queda")
+        print(f"Aviso: {len(fallos)} feeds pequeños sin descargar; se sigue",
+              file=sys.stderr)
+
+    feeds = [(c, rutas[c["id"]]) for c, _f in elegidos if c["id"] in rutas]
+    resultado = construir(feeds, args.out, days_ahead=args.days_ahead,
+                          merged_path=os.path.join(args.cache_dir, "merged.zip"))
+    print(f"nap/: {resultado}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()
