@@ -1,11 +1,9 @@
-// --- 1. SPLASH (se cierra sí o sí, aunque falle el resto) ---
+// --- 1. INTRO: la gobierna intro.js (saltable, una vez por sesión).
+        // Red de seguridad: si intro.js fallara, el splash no tapa la app.
         setTimeout(() => {
             const splash = document.getElementById('splash-screen');
-            if (splash) {
-                splash.style.opacity = '0';
-                setTimeout(() => splash.style.display = 'none', 500);
-            }
-        }, 1600);
+            if (splash && !window.IntroVamos) splash.remove();
+        }, 2500);
 
         
         // --- 1B. IDIOMAS ---

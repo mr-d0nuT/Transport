@@ -69,16 +69,64 @@
         .bus-time, .jcard-mins, .jcard-times, .trip-stat-val, .chip-dist, .refresh-text { font-variant-numeric: tabular-nums; }
         :focus-visible { outline: none; box-shadow: var(--ring); border-radius: 8px; }
 
-        /* ---------- SPLASH ---------- */
+        /* ---------- INTRO / SPLASH ----------
+           Las líneas se dibujan hacia el dónut y los puntos viajan por
+           ellas; el mapa carga detrás y la intro se va sola en 1,75 s. */
         #splash-screen {
             position: fixed; inset: 0; background: var(--bg);
             display: flex; flex-direction: column; justify-content: center; align-items: center;
-            z-index: 9999; transition: opacity .45s ease-out; gap: 34px;
+            z-index: 9999; transition: opacity .38s ease-out, transform .38s ease-out; gap: 20px;
+            overflow: hidden; cursor: pointer;
         }
-        #splash-screen { gap: 20px; }
-        .img-donut { width: 128px; border-radius: 30px; box-shadow: var(--shadow-lg); animation: pulse 1.8s infinite; }
-        .splash-name { font-size: 1.05rem; font-weight: 800; letter-spacing: -.3px; color: var(--text-soft); }
-        @keyframes pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.05); } }
+        #splash-screen.intro-fuera { opacity: 0; transform: scale(1.04); pointer-events: none; }
+        .intro-lineas {
+            position: absolute; left: 50%; top: 50%; width: min(92vmin, 560px); height: auto;
+            transform: translate(-50%, -54%); opacity: .9; pointer-events: none;
+        }
+        .intro-trazo {
+            stroke-width: 5; stroke-dasharray: 420; stroke-dashoffset: 420;
+            animation: intro-dibuja 1.15s cubic-bezier(.6,.05,.25,1) var(--d, 0s) forwards;
+        }
+        .intro-punto { opacity: 0; animation: intro-punto .2s ease-out .12s forwards; }
+        @keyframes intro-dibuja { to { stroke-dashoffset: 0; } }
+        @keyframes intro-punto { to { opacity: 1; } }
+        .img-donut {
+            position: relative; width: 128px; border-radius: 30px; box-shadow: var(--shadow-lg);
+            animation: intro-donut 1.5s cubic-bezier(.2,.9,.3,1.25) both;
+        }
+        @keyframes intro-donut {
+            0% { transform: scale(.72) rotate(-7deg); opacity: 0; }
+            55% { transform: scale(1.06) rotate(2deg); opacity: 1; }
+            100% { transform: scale(1) rotate(0); opacity: 1; }
+        }
+        .splash-name {
+            position: relative; font-size: 1.15rem; font-weight: 800; letter-spacing: -.3px;
+            color: var(--text); animation: intro-nombre .7s ease-out .55s both;
+        }
+        @keyframes intro-nombre { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+        .intro-acciones {
+            position: absolute; right: calc(14px + env(safe-area-inset-right));
+            bottom: calc(14px + env(safe-area-inset-bottom));
+            display: flex; gap: 8px; align-items: center;
+        }
+        .intro-saltar, .intro-sonido {
+            border: 1px solid var(--border-strong); background: var(--card); color: var(--text-soft);
+            border-radius: 999px; min-height: 40px; padding: 0 16px; font: inherit;
+            font-size: .9rem; font-weight: 700; cursor: pointer; box-shadow: var(--shadow-sm);
+        }
+        .intro-sonido { width: 40px; padding: 0; display: grid; place-items: center; }
+        .intro-sonido svg { width: 20px; height: 20px; }
+        .intro-sonido .intro-ondas { display: none; }
+        .intro-sonido-on { color: var(--primary); border-color: var(--primary); }
+        .intro-sonido-on .intro-ondas { display: block; }
+        .intro-sonido-on .intro-tacha { display: none; }
+        .intro-saltar:hover, .intro-sonido:hover { color: var(--text); }
+        @media (prefers-reduced-motion: reduce) {
+            .intro-trazo, .intro-punto, .img-donut, .splash-name { animation: none; }
+            .intro-trazo { stroke-dashoffset: 0; }
+            .intro-punto { opacity: 1; }
+            #splash-screen { transition: none; }
+        }
 
         /* ---------- HEADER ---------- */
         .topbar {

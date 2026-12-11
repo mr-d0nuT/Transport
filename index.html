@@ -155,9 +155,33 @@
     </button>
     <div class="map-hint-pill"><span data-i18n="Mantén pulsado el mapa para explorar">Mantén pulsado el mapa para explorar</span></div>
 
+    <!-- Intro: las líneas convergen en el dónut mientras el mapa carga
+         detrás. Saltable, una vez por sesión; la gobierna intro.js. -->
     <div id="splash-screen">
+        <svg class="intro-lineas" viewBox="0 0 360 360" aria-hidden="true" focusable="false" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <path class="intro-trazo" style="--d:.05s" stroke="#da291c" d="M-10 300 C90 300 110 210 180 180"/>
+            <path class="intro-trazo" style="--d:.14s" stroke="#1a73e8" d="M-10 70 C80 80 120 140 180 180"/>
+            <path class="intro-trazo" style="--d:.23s" stroke="#008e78" d="M370 250 C280 240 240 205 180 180"/>
+            <path class="intro-trazo" style="--d:.32s" stroke="#c77700" d="M370 60 C290 90 235 140 180 180"/>
+            <path class="intro-trazo" style="--d:.41s" stroke="#7b3fa0" d="M180 370 C180 300 180 240 180 180"/>
+            <circle class="intro-punto" r="6" fill="#da291c"><animateMotion dur="1.15s" begin=".1s" fill="freeze" path="M-10 300 C90 300 110 210 180 180"/></circle>
+            <circle class="intro-punto" r="6" fill="#1a73e8"><animateMotion dur="1.15s" begin=".19s" fill="freeze" path="M-10 70 C80 80 120 140 180 180"/></circle>
+            <circle class="intro-punto" r="6" fill="#008e78"><animateMotion dur="1.15s" begin=".28s" fill="freeze" path="M370 250 C280 240 240 205 180 180"/></circle>
+            <circle class="intro-punto" r="6" fill="#c77700"><animateMotion dur="1.15s" begin=".37s" fill="freeze" path="M370 60 C290 90 235 140 180 180"/></circle>
+            <circle class="intro-punto" r="6" fill="#7b3fa0"><animateMotion dur="1.15s" begin=".46s" fill="freeze" path="M180 370 C180 300 180 240 180 180"/></circle>
+        </svg>
         <img src="./icon-512.png" alt="" class="img-donut" onerror="this.style.display='none'">
         <div class="splash-name" data-i18n="¡Vamos! En transporte público">¡Vamos! En transporte público</div>
+        <div class="intro-acciones">
+            <button type="button" class="intro-sonido" aria-pressed="false" aria-label="Activar sonido de la intro">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" fill="currentColor" stroke="none"/>
+                    <path class="intro-ondas" d="M15 9.2a4 4 0 0 1 0 5.6M17.6 6.8a7.4 7.4 0 0 1 0 10.4"/>
+                    <path class="intro-tacha" d="M15.5 9.5l5 5M20.5 9.5l-5 5"/>
+                </svg>
+            </button>
+            <button type="button" class="intro-saltar">Saltar</button>
+        </div>
     </div>
 
     <header class="topbar">
@@ -165,7 +189,7 @@
         <div>
             <div class="topbar-title-row">
                 <h1 data-i18n="¡Vamos!">¡Vamos!</h1>
-                <span class="app-ver" id="appVer">v156</span>
+                <span class="app-ver" id="appVer">v157</span>
             </div>
             <div class="subtitle" data-i18n="en transporte público">en transporte público</div>
         </div>
@@ -348,6 +372,7 @@
     <script src="fichas.js"></script>
     <script src="viaje.js"></script>
     <script src="trayecto.js"></script>
+    <script src="intro.js"></script>
     <script src="app.js"></script>
 <!-- ===== dOnuT badge · mr_d0nuT ===== -->
 <script>

@@ -12,7 +12,7 @@ const ROOT = path.resolve(__dirname, '..');
 const BROWSER_SCRIPTS = [
     'app.js', 'sw.js', 'db.js',
     'bottom_sheet.js', 'capas.js', 'network.js', 'nap.js', 'paradas.js',
-    'nap-rt.js', 'vehicles.js', 'estimados.js', 'encuadre.js', 'logos.js', 'timeline.js', 'fichas.js', 'linea.js', 'viaje.js', 'trayecto.js'
+    'nap-rt.js', 'vehicles.js', 'estimados.js', 'encuadre.js', 'logos.js', 'timeline.js', 'fichas.js', 'linea.js', 'viaje.js', 'trayecto.js', 'intro.js'
 ];
 
 // 1. Validar sintaxis de todos los scripts del cliente y Service Worker
@@ -137,6 +137,23 @@ assert(swSrc.includes('fichas.js'), 'el SW debe cachear fichas.js en la carcasa'
 assert(html.includes('trayecto.js'), 'index.html debe cargar trayecto.js');
 assert(swSrc.includes('trayecto.js'), 'el SW debe cachear trayecto.js en la carcasa');
 console.log('✓ Fichas verificadas: cuenta atrás viva, edad, estado honesto y héroe de parada');
+
+// 3D. Intro: breve, saltable, una vez por sesión y sonido sin autoplay
+const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
+assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
+    'la intro se dibuja en index.html y se puede saltar');
+assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v157'),
+    'la intro sale una vez por sesión');
+assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
+    'firma sonora WebAudio con mute persistente');
+assert(!introSrc.includes('firmaSonora();\n        temporizador') && introSrc.includes('suenaSiToca'),
+    'nada de sonido forzado sin gesto del usuario');
+assert(introSrc.includes('prefers-reduced-motion'), 'la intro respeta prefers-reduced-motion');
+const durIntro = Number((introSrc.match(/DURACION_MS = (\d+)/) || [])[1]);
+assert(durIntro > 0 && durIntro <= 1800, `la intro dura como mucho 1,8 s (${durIntro} ms)`);
+console.log('✓ Intro verificada: líneas al dónut, saltable, sonido con gesto y mute');
+
 
 // 4. Pruebas unitarias del Cloudflare Worker (relay/worker.js)
 (async () => {
