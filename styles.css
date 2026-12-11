@@ -1642,13 +1642,13 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
    no hay manera de confundirlos. */
 .veh {
     position: absolute; left: 0; top: 0;
-    transform: translate(calc(-50% + var(--vdx, 0px)), calc(-100% - 11px + var(--vdy, 0px)));
+    transform: translate(-50%, calc(-100% - 11px)); /* v181: ancla siempre sobre la línea, sin desplazamiento */
     display: flex; flex-direction: column; align-items: center;
     font: 800 11px/1.22 system-ui, -apple-system, sans-serif; letter-spacing: .01em;
     white-space: nowrap;
-    /* Sin transición de transform: al cambiar el tamaño de la cápsula
-       parecía que el vehículo se movía solo. */
-    transition: opacity .25s ease, filter .25s ease;
+    /* v182: siempre opaco y legible. Sin transición de transform: al
+       cambiar el tamaño de la cápsula parecía que se movía solo. */
+    opacity: 1; filter: none;
 }
 /* La punta, que baja desde la chapa hasta el punto exacto */
 .veh::after {
@@ -1685,20 +1685,13 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
     max-width: 108px; overflow: hidden; text-overflow: ellipsis;
 }
 .veh.veh-apinado .veh-r2 { display: none; }
-/* Desplazada por antisolape, la cápsula se aparta para leerse pero el ancla
-   se queda sobre la línea: el punto se contra-desplaza hasta el sitio real
-   y una guía une cápsula y ancla. Apartada sí; volando sin referencia, no. */
-.veh.veh-apinado::before {
-    transform: translate(calc(-50% - var(--vdx, 0px)), calc(-1 * var(--vdy, 0px)));
-}
-.veh.veh-apinado::after {
-    left: 50%; bottom: -12px; width: var(--vlen, 0px); height: 2px;
-    border: none; border-radius: 2px;
-    background: var(--cg, var(--c)); opacity: .75;
-    transform-origin: 0 50%;
-    transform: rotate(var(--vang, 0deg));
-    filter: none;
-}
+/* v181: antisolape sin desplazar fuera de la línea. La cápsula no se
+   aparta ni un píxel (antes flotaba y al tocarla saltaba a su sitio);
+   solo se compacta para que los vecinos se lean. Punta y punto quedan
+   sobre la línea siempre. */
+.veh.veh-apinado .veh-chapa { width: 26px; height: 26px; border-width: 1.9px; }
+.veh.veh-apinado .veh-ico { width: 16px; height: 16px; }
+.veh.veh-apinado .veh-l { font-size: 12px; padding: 1px 6px; }
 /* Posición calculada: aro discontinuo en la chapa. La píldora del mapa
    lleva solo la línea, sin símbolo ≈; el detalle (ficha) dice
    «Posición calculada». El GPS real lleva aro continuo. */
@@ -1717,7 +1710,7 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
 .veh-l { text-shadow: 0 1px 1px rgba(0,0,0,.28); }
 /* La denominación: a dónde va ese vehículo. Separada del número por una raya
    fina, para que se lean como dos cosas distintas. */
-.veh-d { max-width: 126px; overflow: hidden; text-overflow: ellipsis; opacity: .96; }
+.veh-d { max-width: 126px; overflow: hidden; text-overflow: ellipsis; opacity: 1; }
 /* El tiempo, en su cajita, para que se lea de un vistazo sin confundirlo
    con el nombre que tiene al lado. */
 .veh-t {
@@ -1737,15 +1730,15 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
     70%  { transform: scale(1.25); opacity: 0; }
     100% { transform: scale(1.25); opacity: 0; }
 }
-/* Con una parada abierta, los trenes de otras líneas se apagan */
-.veh-off { opacity: .28; filter: saturate(.3); }
-/* Atenuado no roba toques a paradas ni al mapa. */
-.veh-icon.veh-off { pointer-events: none !important; }
-.veh-off .veh-pulse { display: none; }
-/* Dato obsoleto: sin pulso y desaturado. El pulso significa «acaba de
-   llegar»; si el origen lleva casi un minuto sin dar noticias, el icono
-   no puede seguir fingiendo que es en vivo. */
-.veh-obsoleto { opacity: .5; filter: grayscale(.75); }
+/* v182: ningún vehículo se atenúa. Con una parada abierta, los de otras
+   líneas siguen opacos, con su color entero y tocables; nada de fantasmas
+   semitransparentes como el L1 de la captura de Josep. */
+.veh-icon, .veh, .veh-off, .veh-obsoleto, .veh.veh-apinado {
+    opacity: 1 !important; filter: none !important;
+}
+.veh-icon.veh-off { pointer-events: auto !important; }
+/* Dato obsoleto: solo pierde el pulso (que significa «acaba de llegar»);
+   la ficha declara la antigüedad. El icono no se desatura ni se aclara. */
 .veh-obsoleto .veh-pulse { display: none; }
 .veh-obsoleto.veh-parado { animation: none; }
 /* Ficha de un vehículo: desplazada arriba y a la derecha del icono para no
@@ -2125,7 +2118,7 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
    para llegar a la parada. Se dice con el borde punteado de la chapa y en
    la ficha («Posición calculada»); la píldora lleva solo la línea, sin ≈. */
 .veh-est .veh-chapa { border-style: dashed; }
-.veh-est .veh-l { background: color-mix(in srgb, var(--c) 88%, #fff); }
+.veh-est .veh-l { background: var(--c); } /* v182: color entero, sin aclarar */
 /* De lejos, solo la chapa y su línea: el destino y el tiempo estorban */
 .veh-lejos .veh-r2 { display: none; }
 .veh-lejos .veh-chapa { width: 24px; height: 24px; border-width: 1.8px; }
@@ -2157,7 +2150,7 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
     box-shadow: 0 0 0 3px rgba(255,255,255,.92), 0 3px 10px rgba(0,0,0,.55);
 }
 .veh-icon.veh-seleccionado .veh { opacity: 1; filter: none; }
-.veh-icon { transition: opacity .14s ease; }
+/* v182: sin transición de opacidad; el vehículo nunca se desvanece. */
 
 /* ---------- LA PARADA ELEGIDA: UNA AUREOLA, NO OTRO ICONO ----------
    Antes se clavaba un segundo cartel detrás del que el mapa ya tenía puesto

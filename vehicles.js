@@ -530,23 +530,14 @@
     // Si hay una parada abierta, sus líneas mandan: el resto de trenes se
     // apaga para que se vea el que te interesa sin perder el contexto.
     function destaca() {
-        const sel = (typeof currentStop !== 'undefined' && currentStop) ? currentStop : null;
-        const suyas = new Set();
-        if (sel) {
-            String(sel.lines || '').split(/[^A-Za-z0-9]+/).filter(Boolean).forEach(x => suyas.add(x.toUpperCase()));
-            ((sel.dirs) || []).forEach(d => d && d[0] && suyas.add(String(d[0]).toUpperCase()));
-            if (typeof window._departures !== 'undefined' && Array.isArray(window._departures)) {
-                window._departures.forEach(d => d && d.line && suyas.add(String(d.line).toUpperCase()));
-            }
-        }
+        // v182: abrir una parada ya no atenúa los trenes de otras líneas.
+        // Todos opacos y legibles; solo se limpia la clase heredada
+        // veh-off si un icono viejo la trajera puesta.
         vivos.forEach(v => {
-            const el = v.marker.getElement();
-            if (!el) return;
-            el.classList.toggle('veh-off', suyas.size > 0 && !suyas.has(String(v.datos.lineaFiltro || v.datos.linea).toUpperCase()));
+            const el = v.marker.getElement && v.marker.getElement();
+            if (el) el.classList.remove('veh-off');
         });
     }
-
-    // --- ciclo --------------------------------------------------------------
     async function tira() {
         const m = elMapa();
         if (pidiendo || !m || document.hidden) return;
@@ -627,11 +618,15 @@
         return out;
     }
 
-    // --- Antisolape en pantalla de todos los vehículos ----------------------
-    // En intercambiadores como La Sagrera o Catalunya coinciden varios trenes y
-    // metros encima del rombo de la estación. Aquí los proyectamos a píxeles y,
-    // cuando caen a menos de 40 px entre sí o a menos de 28 px de una estación,
-    // los abrimos en abanico alrededor para que se lean todos sin hacer zoom.
+    // --- Antisolape SIN salir de la línea (v181) ---------------------------
+    // Antes la cápsula se apartaba hasta 42 px en abanico (--vdx/--vdy) y
+    // la guía que debía unirla con su ancla nunca se dibujaba (--vlen/--vang
+    // no se asignaban): el vehículo parecía flotar fuera de su línea y, al
+    // tocarlo, popupopen quitaba el desplazamiento y saltaba a su sitio.
+    // Orden de Josep: siempre sobre su línea, sin tocarlo. Ahora el
+    // antisolape NUNCA desplaza la cápsula: solo la compacta (sin destino,
+    // chapa menor) cuando hay vecinos o pisa una estación. El ancla —punta
+    // y punto— queda sobre la línea antes y después de abrir la ficha.
     function reparteVehiculos() {
         const m = elMapa();
         if (!m || !m.latLngToContainerPoint) return;
@@ -642,12 +637,10 @@
         if (!todos.length) return;
         const estaciones = (window.Paradas && window.Paradas.puntosPantalla)
             ? window.Paradas.puntosPantalla() : [];
-
         const pts = todos.map(item => {
             const p = m.latLngToContainerPoint(item.marker.getLatLng());
             return { ...item, x: p.x, y: p.y };
         });
-
         const RADIO = 42;
         const usado = new Uint8Array(pts.length);
         for (let i = 0; i < pts.length; i++) {
@@ -664,50 +657,19 @@
                     }
                 }
             }
-            const cx = grupo.reduce((s, p) => s + p.x, 0) / grupo.length;
-            const cy = grupo.reduce((s, p) => s + p.y, 0) / grupo.length;
+            const cx = grupo.reduce((s2, p) => s2 + p.x, 0) / grupo.length;
+            const cy = grupo.reduce((s2, p) => s2 + p.y, 0) / grupo.length;
             const pisaEstacion = estaciones.some(e => Math.hypot(e.x - cx, e.y - cy) <= 30);
-
-            if (grupo.length === 1 && !pisaEstacion) {
-                const veh = grupo[0].el.querySelector('.veh');
-                if (veh) {
-                    veh.classList.remove('veh-apinado');
-                    veh.style.removeProperty('--vdx');
-                    veh.style.removeProperty('--vdy');
-                }
-                continue;
-            }
-
-            // Orden estable por clave para que los iconos no bailen entre sí
-            grupo.sort((a, b) => a.clave.localeCompare(b.clave));
-            const n = grupo.length;
-            grupo.forEach((item, idx) => {
+            const apinado = grupo.length > 1 || pisaEstacion;
+            grupo.forEach(item => {
                 const veh = item.el.querySelector('.veh');
                 if (!veh) return;
-                if (item.marker.isPopupOpen && item.marker.isPopupOpen()) {
-                    veh.classList.remove('veh-apinado');
-                    veh.style.removeProperty('--vdx');
-                    veh.style.removeProperty('--vdy');
-                    return;
-                }
-                let dx = 0, dy = 0;
-                if (n === 1 && pisaEstacion) {
-                    // Un solo vehículo sobre la estación: lo desplazamos arriba-derecha
-                    dx = 26; dy = -16;
-                } else if (n === 2 && !pisaEstacion) {
-                    dx = idx === 0 ? -21 : 21; dy = 0;
-                } else {
-                    // Arco superior / corona alrededor de la estación para no taparla
-                    const radio = pisaEstacion ? (n <= 3 ? 34 : 42) : (n <= 3 ? 26 : 34);
-                    const ang = n <= 4
-                        ? (-Math.PI + (Math.PI * (idx + 0.5)) / n) // semicírculo superior
-                        : (-Math.PI / 2 + (2 * Math.PI * idx) / n);
-                    dx = Math.round(Math.cos(ang) * radio);
-                    dy = Math.round(Math.sin(ang) * radio) - (pisaEstacion ? 8 : 0);
-                }
-                veh.classList.toggle('veh-apinado', n > 1 || pisaEstacion);
-                veh.style.setProperty('--vdx', dx + 'px');
-                veh.style.setProperty('--vdy', dy + 'px');
+                veh.classList.toggle('veh-apinado', apinado);
+                // Limpia cualquier desplazamiento heredado: cero píxeles fuera.
+                veh.style.removeProperty('--vdx');
+                veh.style.removeProperty('--vdy');
+                veh.style.removeProperty('--vlen');
+                veh.style.removeProperty('--vang');
             });
         }
     }

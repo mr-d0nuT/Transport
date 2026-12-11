@@ -124,7 +124,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v180'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v182'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -148,9 +148,9 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v180<') &&
-    swSrc.includes('transport-bcn-v180') && swSrc.includes("const VER = 'v=180'"),
-    'document, versió i caché en v180 amb lang=ca');
+assert(html.includes('<html lang="ca">') && html.includes('>v182<') &&
+    swSrc.includes('transport-bcn-v182') && swSrc.includes("const VER = 'v=182'"),
+    'document, versió i caché en v182 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
 
@@ -607,3 +607,43 @@ assert(nap180.includes('pastillaLegible') && nap180.includes("AVE: '6C1D7A'") &&
     css180.includes('.hero-linea,.bus-line,.dep-badge'),
     'v180: pastillas Intercity/AVE/AVLO con contraste, nada gris sobre gris');
 console.log('✓ v180: select NAP, líneas, botones, aturat, Altafulla, contraste, sonido');
+
+// v181: vehículo siempre sobre su línea sin tocarlo. El antisolape ya no
+// desplaza la cápsula (antes --vdx/--vdy hasta 42 px, guía --vlen/--vang
+// nunca asignada, y al abrir la ficha saltaba a su sitio).
+const veh181 = fs.readFileSync(path.join(ROOT, 'vehicles.js'), 'utf8');
+const css181 = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8');
+assert(!veh181.includes("setProperty('--vdx'") && !veh181.includes("setProperty('--vdy'") &&
+    veh181.includes("removeProperty('--vdx')") && veh181.includes('veh-apinado'),
+    'v181: antisolape sin desplazamiento, solo compacta');
+assert(css181.includes('transform: translate(-50%, calc(-100% - 11px))') &&
+    !css181.includes('var(--vdx') && !css181.includes('var(--vdy') &&
+    !css181.includes('var(--vlen') && !css181.includes('var(--vang'),
+    'v181: cápsula anclada sobre la línea, sin variables de desplazamiento');
+assert(css181.includes('.veh.veh-apinado .veh-chapa'),
+    'v181: apinado compacto, punta y punto sobre la línea');
+console.log('✓ v181: vehículos sobre su línea sin tocar, sin salto al abrir ficha');
+
+// v182: ningún vehículo fantasma. El L1 semitransparente de la captura
+// venía de .veh-off (opacity .28) al abrir una parada de otra línea, y
+// el estimado además aclaraba su píldora mezclando el color con blanco.
+const css182 = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8');
+const est182 = fs.readFileSync(path.join(ROOT, 'estimados.js'), 'utf8');
+const veh182 = fs.readFileSync(path.join(ROOT, 'vehicles.js'), 'utf8');
+assert(css182.includes('.veh-icon, .veh, .veh-off, .veh-obsoleto, .veh.veh-apinado') &&
+    css182.includes('opacity: 1 !important; filter: none !important;'),
+    'v182: vehículos opacos en todo estado (off/obsoleto/apinado)');
+assert(!css182.includes('.veh-off { opacity: .28') &&
+    !css182.includes('.veh-obsoleto { opacity: .5') &&
+    !css182.includes('filter: saturate(.3)') &&
+    !css182.includes('filter: grayscale(.75)'),
+    'v182: fuera atenuación y desaturación de vehículos');
+assert(css182.includes('.veh-est .veh-l { background: var(--c); }') &&
+    !css182.includes('color-mix(in srgb, var(--c) 88%, #fff)'),
+    'v182: píldora estimada con color entero, sin aclarar');
+assert(est182.includes("el.classList.remove('veh-off')") &&
+    veh182.includes("el.classList.remove('veh-off')") &&
+    !est182.includes("classList.toggle('veh-off'") &&
+    !veh182.includes("classList.toggle('veh-off'"),
+    'v182: destaca() ya no atenúa vehículos de otras líneas');
+console.log('✓ v182: vehículos siempre opacos y legibles, sin fantasmas');
