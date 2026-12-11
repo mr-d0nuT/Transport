@@ -198,7 +198,7 @@
         <div>
             <div class="topbar-title-row">
                 <h1 data-i18n="¡Vamos!">Som-hi!</h1>
-                <span class="app-ver" id="appVer">v159</span>
+                <span class="app-ver" id="appVer">v160</span>
             </div>
             <div class="subtitle" data-i18n="en transporte público">amb transport públic</div>
         </div>
@@ -333,8 +333,12 @@
     <!-- Recorrido completo de una línea (se abre desde las correspondencias) -->
     <div id="lineSheet" onclick="closeLineSheet()"></div>
 
+    <!-- Pantalla interior: en horizontal durante un trayecto guiado, como la
+         pantalla del bus. Solo aparece girando el móvil; en vertical, el mapa. -->
+    <div id="pantallaInterior" role="dialog" aria-modal="false" aria-label="Vista interior del trayecto" data-i18n-label="Vista interior del trayecto" style="display:none"></div>
+
     <!-- Overlay de realidad aumentada -->
-    <div id="arOverlay">
+    <div id="arOverlay" role="dialog" aria-modal="true" aria-label="Paradas alrededor" data-i18n-label="Paradas alrededor">
         <video id="arVideo" autoplay playsinline muted></video>
         <div id="arScene"></div>
         <div class="ar-reticle" id="arReticle"></div>
@@ -371,7 +375,7 @@
         <div class="ar-topbar">
             <div class="ar-title" data-i18n="Paradas alrededor">Paradas alrededor</div>
             <span class="ar-tier" id="arTier">…</span>
-            <button class="ar-close" onclick="closeAR()" data-i18n-label="Cerrar realidad aumentada">✕</button>
+            <button class="ar-close" onclick="closeAR()" data-i18n-label="Cerrar realidad aumentada">✕ <span data-i18n="Salir">Salir</span></button>
         </div>
         <div class="ar-hint" id="arHint" data-i18n="Mueve el móvil para calibrar la brújula 🔄">Mueve el móvil para calibrar la brújula 🔄</div>
     </div>

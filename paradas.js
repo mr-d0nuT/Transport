@@ -44,7 +44,7 @@
     const activo = m => !window.Capas || window.Capas.on(m);
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
         ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    const T = s => (typeof window.t === 'function' ? window.t(s) : s);
+    const T = (s, v) => (typeof window.t === 'function' ? window.t(s, v) : (v ? s.replace(/\{(\w+)\}/g, (m,k)=>v[k]!=null?v[k]:m) : s));
 
     // --- qué líneas pasan por cada parada ----------------------------------
     // Para que el punto lleve el color de SU línea y no un color de relleno.

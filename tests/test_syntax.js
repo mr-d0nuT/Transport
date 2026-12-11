@@ -143,7 +143,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v159'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v160'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -165,9 +165,9 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v159<') &&
-    swSrc.includes('transport-bcn-v159'),
-    'document, versió i caché en v159 amb lang=ca');
+assert(html.includes('<html lang="ca">') && html.includes('>v160<') &&
+    swSrc.includes('transport-bcn-v160'),
+    'document, versió i caché en v160 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
 
@@ -254,7 +254,7 @@ assert(html.includes('id="installFab"') && html.includes('pwa.js') && swSrc.incl
     'botó d’instal·lació a la carcasa offline');
 assert(appSrc.includes("updateViaCache: 'none'") && appSrc.includes('reg.update()'),
     'el SW comprova versió nova en tornar a primer pla');
-const cssSrc = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8');
+const cssSrc = fs.readFileSync(path.join(ROOT, "styles.css"), "utf8");
 assert(cssSrc.includes('100dvh') && cssSrc.includes('env(safe-area-inset-top)') &&
     cssSrc.includes('env(safe-area-inset-bottom)') && cssSrc.includes('env(safe-area-inset-right)'),
     'dvh i safe areas a mapa, rail, fitxes i intro');
@@ -342,3 +342,43 @@ assert(appSrc.includes('Viaje.crea') && appSrc.includes('Viaje.actualiza'),
 assert(html.includes('viaje.js'), 'index.html debe cargar viaje.js');
 assert(swSrc.includes('viaje.js'), 'el SW debe cachear viaje.js en la carcasa');
 console.log('✓ Viaje guiado: máquina de estados cargada y cacheada');
+
+// v160 A: AR solo al apretar su icono — nada de tilt, permisos tras el toque
+assert(!appSrc.includes('TILT-TO-AR') && !/tilt > 70/.test(appSrc),
+    'la AR no se activa al levantar/inclinar el móvil');
+assert(html.includes('onclick="openAR()"'), 'la AR se abre desde su icono');
+assert(appSrc.indexOf('async function openAR()') < appSrc.indexOf('getUserMedia({ video:'),
+    'cámara solo dentro de openAR (tras el toque)');
+assert(appSrc.includes("e.key === 'Escape' && arState.open") && html.includes('ar-close'),
+    'salida fácil de AR: botón Salir y Escape');
+assert(cssSrc.includes('prefers-reduced-motion') && cssSrc.includes('.ar-arrow-anim'),
+    'AR respeta reduced-motion');
+// v160 B: placeholders, buscador España, capas, raíl, ficha En directe
+for (const f of ['nap.js', 'capas.js', 'paradas.js', 'timeline.js']) {
+    const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
+    assert(!/window\.t\(s\)|window\.t\(s\)/.test(src.replace(/window\.t\(s, v\)/g, '')),
+        f + ': el envoltorio de traducción pasa las variables ({f}/{t} no quedan literales)');
+}
+assert(appSrc.includes('s.lat > 27.4') && appSrc.includes('buscaHecha'),
+    'buscador España entera y sin-resultados honesto');
+assert(appSrc.includes("Siguiente: {t} · en {m} min"),
+    'Següent con hora y minutos de ESE bus, no del primero');
+const capas160 = fs.readFileSync(path.join(ROOT, 'capas.js'), 'utf8');
+assert(capas160.includes('CATALOGO') && capas160.includes('cl-reintenta') && !capas160.includes("'<span class=\"cl-vacio\">—</span>'"),
+    'panel de líneas nunca vacío con un guion');
+assert(capas160.includes('estado[m.id] = true; ocultas[m.id].clear(); avisa(); pideGeometria(m.id);'),
+    'tocar Bus TMB apagado lo enciende y pide su geometría');
+assert(cssSrc.includes('env(safe-area-inset-right)') && cssSrc.includes('.map-fab.casa'),
+    'raíl con safe-areas, casa visible');
+assert(appSrc.includes('fichaTrenVivo') && appSrc.includes('<button type="button" class="lv-train'),
+    'insignias En directe: botón con ficha de vehículo');
+// v160 C: pantalla interior solo horizontal + trayecto activo, salida clara
+assert(html.includes('id="pantallaInterior"') && appSrc.includes('function pintaInterior()'),
+    'pantalla interior presente');
+assert(appSrc.includes('esHorizontal()') && appSrc.includes('!activeTrip || activeTrip.arrived || interiorOculta'),
+    'solo en horizontal durante trayecto activo; ✕ la oculta hasta volver a vertical');
+assert(appSrc.includes('correspAt({ code: p.code') && cssSrc.includes('.pi-badge.bus') && cssSrc.includes('.pi-badge.quad'),
+    'correspondencias reales: bus circular, metro/Rodalies cuadrado');
+assert(appSrc.includes("Prepárate para bajar en {x}") && appSrc.includes("Próxima parada: {x}"),
+    'banda inferior de estado del guiado');
+console.log('✓ v160: AR con icono, bugs de presentación y pantalla interior horizontal');
