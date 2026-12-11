@@ -10,7 +10,7 @@
     'use strict';
 
     var DURACION_MS = 3200; // v180 ventana larga para tocar y oír la firma
-    var CLAVE_SESION = 'somhi_intro_v188';
+    var CLAVE_SESION = 'somhi_intro_v189';
     var CLAVE_SONIDO = 'somhi_intro_sonido';
 
     var TEXTOS = {

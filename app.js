@@ -3245,6 +3245,13 @@
         }
 
         let homeCardDatos = null;
+        let homeCardSeq = 0;   // cerrar casa invalida cálculos que aún vuelan
+        function ocultaHomeCard() {
+            homeCardSeq++;
+            homeCardDatos = null;
+            const caja = document.getElementById('homeCard');
+            if (caja) caja.style.display = 'none';
+        }
         function pintarHomeCard() {
             const caja = document.getElementById('homeCard');
             if (!caja || !homeCardDatos) return;
@@ -3324,10 +3331,8 @@
             } catch { return false; }
         }
         function cierraCasa() {
-            const caja = document.getElementById('homeCard');
-            if (caja) caja.style.display = 'none';
+            ocultaHomeCard();
             cierraDialogoCasa();
-            homeCardDatos = null;
             try { localStorage.setItem(CASA_MUDA_KEY, String(Date.now())); } catch {}
             if (window.Sheet && window.Sheet.repasa) window.Sheet.repasa();
         }
@@ -3352,8 +3357,15 @@
             if (window.Sheet && window.Sheet.repasa) window.Sheet.repasa();
         }
         function cierraDialogoCasa() {
+            // Cerrar la ventana también cierra su tarjeta: si solo se mudaba
+            // de vuelta al panel, seguía visible allí y parecía que la ✕ (o
+            // «Mostra la ruta a casa») no había cerrado nada (foto v188).
+            ocultaHomeCard();
             const d = document.getElementById('casaDialog');
-            if (!d || d.style.display === 'none') return;
+            if (!d || d.style.display === 'none') {
+                if (window.Sheet && window.Sheet.repasa) window.Sheet.repasa();
+                return;
+            }
             d.style.display = 'none';
             // Se devuelve en orden inverso para que cada uno caiga donde estaba
             while (casaMudanza.length) {
@@ -3378,6 +3390,7 @@
         }
 
         async function renderHomeCard(aPeticion) {
+            const miTarjeta = ++homeCardSeq;
             const caja = document.getElementById('homeCard');
             const home = getHome();
             if (!caja) return;
@@ -3395,6 +3408,7 @@
             // Pedida a mano, callarse es el peor desenlace: el botón parece
             // roto. Si no se puede, se dice por qué en el aviso (que se cierra).
             const rinde = motivo => {
+                if (miTarjeta !== homeCardSeq) return;   // ya se cerró: no resucitar
                 caja.style.display = 'none';
                 if (aPeticion) { cierraDialogoCasa(); showError(esc(t(motivo))); }
                 if (window.Sheet && window.Sheet.repasa) window.Sheet.repasa();
@@ -3402,7 +3416,9 @@
             let origin;
             try { origin = await ensureOrigin(); }
             catch { rinde('No sé dónde estás: revisa el permiso de ubicación.'); return; }
+            if (miTarjeta !== homeCardSeq) return;
             const datos = await homeInfo(origin, home).catch(() => null);
+            if (miTarjeta !== homeCardSeq) return;
             // sin planner (o sin red) no hay nada que contar: mejor no dejar una
             // tarjeta vacía ocupando la mitad de la pantalla
             if (!datos || (!datos.ahora && datos.rapido === null)) {
@@ -3699,8 +3715,9 @@
             });
         }
 
-        let liveTimer = null, liveLine = null;
+        let liveTimer = null, liveLine = null, lineSheetSeq = 0;
         async function openLiveLine(line, color) {
+            const miHoja = ++lineSheetSeq;
             liveLine = { line, color };
             const sheet = document.getElementById('lineSheet');
             sheet.classList.add('open');
@@ -3717,6 +3734,7 @@
                     </div>
                 </div>`;
             await pintarLiveLine();
+            if (miHoja !== lineSheetSeq || !liveLine) return;   // se cerró cargando
             clearInterval(liveTimer);
             liveTimer = setInterval(pintarLiveLine, 30000);   // los trenes se mueven solos
         }
@@ -3805,6 +3823,7 @@
 
         let sheetStops = [];
         async function openLineSheet(name, color, kind) {
+            const miHoja = ++lineSheetSeq;
             const sheet = document.getElementById('lineSheet');
             const col = color.startsWith('#') ? color : '#' + color;
             sheet.classList.add('open');
@@ -3823,8 +3842,8 @@
                 </div>`;
             try {
                 const stops = await lineStops(name, kind);
+                if (miHoja !== lineSheetSeq || !sheet.classList.contains('open')) return;
                 sheetStops = stops;
-                if (!sheet.classList.contains('open')) return;
                 document.getElementById('sheetSub').innerText = t('{n} paradas', { n: stops.length }) +
                     (stops.parcial ? ' · ' + t('según los trenes de hoy') : '');
                 document.getElementById('sheetBody').innerHTML = stops.map((s, i) => `
@@ -3834,13 +3853,14 @@
                         <div class="node-name ${i === 0 || i === stops.length - 1 ? 'hl' : ''}">${esc(s.name)}</div>
                     </div>`).join('');
             } catch (err) {
-                if (!sheet.classList.contains('open')) return;
+                if (miHoja !== lineSheetSeq || !sheet.classList.contains('open')) return;
                 document.getElementById('sheetSub').innerText = '';
                 document.getElementById('sheetBody').innerHTML = `<div class="sheet-empty">😕 ${esc(err.message)}</div>`;
             }
         }
 
         function closeLineSheet() {
+            lineSheetSeq++;   // lo que aún cargaba no pinta sobre el cierre
             document.getElementById('lineSheet').classList.remove('open');
             sheetStops = [];
         }
@@ -5124,6 +5144,11 @@
         let planSeq = 0;
         async function planTo(lat, lon, name) {
             const miPlan = ++planSeq;
+            // «Mostra la ruta a casa» enseña la ruta, no la deja calculándose
+            // detrás del panel de casa: fuera ventana y tarjeta al instante,
+            // para que se vean el mapa, el faro y después la ruta (v189).
+            cierraDialogoCasa();
+            fetchSeq++;   // llegadas de la parada anterior no tapan la ruta
             hideError();
             stopCountdown();
             muestraParada(false);
@@ -7282,6 +7307,8 @@ window.PENA_CLIMA = function(it) {
         }
 
         function closeJourney() {
+            planSeq++;   // una ruta aún calculándose no reabre lo que cerraste
+            setLoading(null);
             document.getElementById('journeySection').style.display = 'none';
             journeyDest = null;
             journeyItins = [];
@@ -7699,6 +7726,7 @@ window.PENA_CLIMA = function(it) {
         // Cerrar lo que estuviera abierto: sin parada elegida, del panel solo
         // queda el buscador y el mapa se ve entero.
         function cierraFicha() {
+            fetchSeq++;   // llegadas aún en vuelo no resucitan la ficha cerrada
             const seccion = document.getElementById('stopSection');
             if (!currentStop && document.getElementById('stopCard').style.display === 'none'
                 && !(seccion && seccion.classList.contains('on'))) return;
