@@ -295,7 +295,9 @@
         function pintaBotonCapaMapa() {
             const b = document.getElementById('mapLayerFab');
             if (!b) return;
-            b.textContent = mapaBase === 'satelite' ? '🛰️' : (mapaBase === 'callejero' ? '🏙️' : '🗺️');
+            // El icono es SVG con una variante por capa: se cambia el estado,
+            // no se reescribe el botón con un emoji.
+            b.dataset.capa = mapaBase;
         }
 
         function applyMapTheme() {

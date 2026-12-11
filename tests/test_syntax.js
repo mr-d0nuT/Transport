@@ -90,6 +90,19 @@ const sheetSrc = fs.readFileSync(path.join(ROOT, 'bottom_sheet.js'), 'utf8');
 assert(!sheetSrc.includes('offsetParent'), 'bottom_sheet.js no debe depender de offsetParent bajo .vacia');
 assert(html.includes('cierraFicha()'), 'index.html debe incluir botón para cerrar la parada seleccionada');
 assert(html.includes('cambiaCapaMapa()'), 'index.html debe incluir botón para cambiar la capa del mapa');
+// Rail de iconos del mapa: SVG propios, sin emojis; la casa no se toca.
+for (const emoji of ['>📍</button>', '>📷</button>', '>🗺️</button>', '>🔍</button>', '>🧭</button>']) {
+    assert(!html.includes(emoji), `el rail no debe usar el emoji ${emoji} como icono`);
+}
+assert((html.match(/class="fab-ico"/g) || []).length >= 5,
+    'GPS, AR, capas, lupa y recentrado llevan SVG del mismo sistema');
+for (const capa of ['capa-transporte', 'capa-callejero', 'capa-satelite']) {
+    assert(html.includes(capa), `el botón de capas debe tener variante ${capa}`);
+}
+assert(appSrc.includes('b.dataset.capa = mapaBase'),
+    'pintaBotonCapaMapa cambia el estado data-capa, no reescribe el botón');
+assert(html.includes('class="map-fab casa"') && html.includes('hb-casa'),
+    'el icono de casa sigue presente tal cual');
 const swSrc = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 assert(swSrc.includes('nap-rt.js'), 'el SW debe cachear nap-rt.js en la carcasa');
 const swVer = (swSrc.match(/transport-bcn-(v\d+)/) || [])[1];

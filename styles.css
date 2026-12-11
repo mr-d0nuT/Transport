@@ -179,6 +179,42 @@
             transition: transform .15s, background .15s;
         }
         .map-fab:active { transform: scale(.92); }
+        /* Rail de iconos: un solo sistema SVG (trazo 1.9, esquinas redondas)
+           con acento de color por botón; la casa va por libre, es el botón. */
+        .map-fab, #tripRecenter { --fab-acento: var(--blue); -webkit-tap-highlight-color: transparent; }
+        .map-fab.gps { --fab-acento: var(--blue); }
+        .map-fab.ar { --fab-acento: #7c4dff; }
+        .map-fab.capas-mapa { --fab-acento: var(--tram); }
+        .map-fab.lupa { --fab-acento: var(--primary); }
+        #tripRecenter { --fab-acento: var(--primary); }
+        .map-fab .fab-ico, #tripRecenter .fab-ico {
+            width: 27px; height: 27px; display: block; flex-shrink: 0;
+            transition: transform .18s cubic-bezier(.2,.8,.3,1.4);
+        }
+        .map-fab:hover, #tripRecenter:hover {
+            border-color: color-mix(in srgb, var(--fab-acento) 55%, var(--border));
+            box-shadow: var(--shadow-lg), 0 0 0 3px color-mix(in srgb, var(--fab-acento) 16%, transparent);
+        }
+        .map-fab:hover .fab-ico, #tripRecenter:hover .fab-ico { transform: scale(1.1) rotate(-2deg); }
+        .map-fab:focus-visible, #tripRecenter:focus-visible {
+            outline: none;
+            box-shadow: var(--shadow-lg), 0 0 0 3px color-mix(in srgb, var(--fab-acento) 45%, transparent);
+        }
+        /* El pulso de «cerca de mí»: respira, no parpadea. La regla global de
+           prefers-reduced-motion lo deja quieto. */
+        .map-fab.gps .ico-pulso {
+            transform-box: fill-box; transform-origin: center;
+            animation: fabPulso 2.6s ease-in-out infinite;
+        }
+        @keyframes fabPulso {
+            0%, 100% { transform: scale(.82); opacity: .18; }
+            50% { transform: scale(1.04); opacity: .55; }
+        }
+        /* Capas: un icono por estado, sin reescribir el botón */
+        .map-fab.capas-mapa .capa-ico { display: none; }
+        .map-fab.capas-mapa[data-capa="transporte"] .capa-transporte,
+        .map-fab.capas-mapa[data-capa="callejero"] .capa-callejero,
+        .map-fab.capas-mapa[data-capa="satelite"] .capa-satelite { display: block; }
         /* el aviso del mapa, dentro del mapa: ocupaba una línea entera de la pantalla */
         .map-hint-pill {
             position: absolute; left: 12px; bottom: 32px; z-index: 1000; max-width: calc(100% - 90px);
@@ -1072,10 +1108,15 @@
         /* FAB de recentrar durante navegación */
         #tripRecenter {
             position: absolute; left: 12px; bottom: 12px; z-index: 1001; display: none;
-            width: 48px; height: 48px; border-radius: 50%; background: #0a84ff; color: #fff;
-            border: none; box-shadow: var(--shadow-lg); font-size: 22px; cursor: pointer;
+            width: 46px; height: 46px; border-radius: 14px; cursor: pointer;
+            background: color-mix(in srgb, var(--card) 92%, transparent);
+            -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+            color: var(--text); border: 1px solid var(--border);
+            box-shadow: var(--shadow-lg);
             align-items: center; justify-content: center;
+            transition: transform .15s, background .15s, border-color .15s, box-shadow .15s;
         }
+        #tripRecenter:active { transform: scale(.92); }
 
         /* ---- Panel de navegación en vivo ---- */
         #tripPanel {
