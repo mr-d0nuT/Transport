@@ -1,0 +1,32 @@
+name: Audita el catálogo completo del NAP
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: datos-main
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Pedir el catálogo entero del NAP
+        env:
+          NAP_API_KEY: ${{ secrets.NAP_API_KEY }}
+        run: python3 scripts/nap_catalog.py
+      - name: Guardar el resumen en la rama
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add nap-catalog-summary.json
+          git diff --cached --quiet && echo "Sin cambios" || git commit -m "Auditoría del catálogo del NAP"
+          git push origin HEAD:${{ github.ref_name }}
