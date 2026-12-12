@@ -257,7 +257,7 @@
         var dist = 0;
         for (var i = 1; i < tramo.length; i++)
             dist += distM(tramo[i - 1].lat, tramo[i - 1].lon, tramo[i].lat, tramo[i].lon);
-        var velocidad = op.mode === 'RAIL' ? 13 : op.mode === 'SUBWAY' ? 9 : 5; // m/s, estimación honesta
+        var velocidad = op.mode === 'RAIL' ? 13 : op.mode === 'SUBWAY' ? 9 : op.mode === 'TRAM' ? 7 : 5; // m/s, estimación honesta
         var rideMs = Math.max(60000, dist / velocidad * 1000 + (tramo.length - 1) * 20000);
         var ahora = op.ahora != null ? op.ahora : Date.now();
         var dep = op.arriveAt != null && op.arriveAt > ahora - 3 * 3600000 ? op.arriveAt : ahora; // v200: tren ya en marcha

@@ -260,6 +260,18 @@
             lineas.some(l => /^[RC]\d/i.test(String(l)) || /regional/i.test(String(l)))) return 'train';
         return 'nap';
     }
+    // Tipo de vehículo de una salida, para que a bordo tu marca sea
+    // ese vehículo (v201) y no una persona ni un bus genérico.
+    function vehiculoDeLinea(linea, stop) {
+        const tipo = String((linea || [])[5] || '');
+        if (tipo === '1') return 'metro';
+        if (tipo === '0' || tipo.startsWith('90')) return 'tram';
+        if (ES_RAIL[tipo]) return 'tren';
+        if (tipo === '4') return 'ferry';
+        if (stop && stop.modoIcono && stop.modoIcono !== 'nap')
+            return stop.modoIcono === 'train' ? 'tren' : stop.modoIcono;
+        return 'bus';
+    }
     function aParada(x) {
         const modos = x[7] || [];
         const modoIcono = modoIconoDe(x);
@@ -403,6 +415,7 @@
                             head: (datos.heads || [])[hi] || '', pi, k,
                             code: stop.code, name: stop.name,
                             lat: stop.lat, lon: stop.lon, salidaMin,
+                            vehiculo: vehiculoDeLinea(linea, stop),
                             op: linea[4] || '' }
                 });
                 });
@@ -478,6 +491,7 @@
                             head: (datos.heads || [])[hi] || '', pi, k,
                             code: stop.code, name: stop.name,
                             lat: stop.lat, lon: stop.lon, salidaMin,
+                            vehiculo: vehiculoDeLinea(linea, stop),
                             op: linea[4] || '' }
                 });
                 });
