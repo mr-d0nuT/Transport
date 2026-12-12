@@ -2,7 +2,7 @@
 // convergen en el dónut mientras el mapa carga detrás. Breve (1,75 s),
 // saltable con toque o tecla y una vez por sesión: es una firma, no un peaje.
 //
-// v208/v209: la intro pide tocar la pantalla. Ese toque es el gesto que
+// v208/v210: la intro pide tocar la pantalla. Ese toque es el gesto que
 // los navegadores exigen para conceder a la vez la pantalla completa y
 // el audio. Se escucha al soltar/clicar (pointerup/touchend/click), no
 // en pointerdown: Chrome puede denegar fullscreen y dejar el audio
@@ -16,7 +16,7 @@
     'use strict';
 
     var DURACION_MS = 3200; // v180 ventana larga para tocar y oír la firma
-    var CLAVE_SESION = 'somhi_intro_v209';
+    var CLAVE_SESION = 'somhi_intro_v210';
     var CLAVE_SONIDO = 'somhi_intro_sonido';
 
     var TEXTOS = {
@@ -46,7 +46,7 @@
         if (!AC) return;
         try {
             var ctx = new AC();
-            // v209: programar las notas solo con el contexto ya en
+            // v210: programar las notas solo con el contexto ya en
             // marcha. Si se programaban suspendido (pointerdown), el
             // reloj quedaba congelado y la melodía no se oía.
             if (ctx.state === 'suspended' && ctx.resume) {

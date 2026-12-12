@@ -1,5 +1,5 @@
 'use strict';
-// v209: Josep apretaba la intro y solo parpadeaba en azul. Causa: el
+// v210: Josep apretaba la intro y solo parpadeaba en azul. Causa: el
 // gesto se consumía en pointerdown (fullscreen denegado/audio suspendido
 // y bandera compartida que impedía reintentar en el click) y faltaba
 // quitar el tap highlight. Ahora el toque real completo
@@ -16,10 +16,10 @@ const css = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8');
 const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 const appSrc = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
 
-assert(html.includes('>v209<') && html.includes('app.js?v=209') &&
-       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v209') &&
-       introSrc.includes('somhi_intro_v209'),
-    'v209 coherente');
+assert(html.includes('>v210<') && html.includes('app.js?v=210') &&
+       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v210') &&
+       introSrc.includes('somhi_intro_v210'),
+    'v210 coherente');
 const splashCss = css.slice(css.indexOf('#splash-screen {'),
                             css.indexOf('#splash-screen.intro-fuera'));
 assert(splashCss.includes('-webkit-tap-highlight-color: transparent') &&
@@ -196,5 +196,5 @@ async function escenarioIntro() {
     assert.strictEqual(ventana.__somhiPantallaCompletaPedida, false,
         'denegada fuera de la intro también libera la bandera');
 
-    console.log('✓ v209: toque real sin fogonazo azul, fullscreen con reintento, melodía y Entrant…');
+    console.log('✓ v210: toque real sin fogonazo azul, fullscreen con reintento, melodía y Entrant…');
 })().catch(e => { console.error(e); process.exit(1); });

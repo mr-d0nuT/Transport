@@ -215,8 +215,8 @@
             seleccionado === undefined ? mk.isPopupOpen() : !!seleccionado);
     }
     function enganchaTapa(mk) {
-        mk.on('popupopen', () => { tapa(mk, true); reparteVehiculos(); });
-        mk.on('popupclose', () => { tapa(mk, false); reparteVehiculos(); });
+        mk.on('popupopen', () => { document.body.classList.add('ficha-vehiculo'); tapa(mk, true); reparteVehiculos(); });
+        mk.on('popupclose', () => { document.body.classList.remove('ficha-vehiculo'); tapa(mk, false); reparteVehiculos(); });
     }
 
     function icono(v) {
@@ -979,7 +979,7 @@
             crudoDesde: nacimiento, datoDesde: nacimiento,
             datos: v, paradoEn: '', paradoDesde: null, ultimoParadoVisto: null, salida: null };
         registraSalida(vivo0, v);
-        marker.bindPopup(ficha(v, vivo0), { className: 'veh-popup', closeButton: false, autoPan: true, keepInView: true, autoPanPaddingTopLeft: [58, 76], autoPanPaddingBottomRight: [58, 64], maxWidth: 308, offset: [0, -4] });
+        marker.bindPopup(ficha(v, vivo0), { className: 'veh-popup', closeButton: false, autoPan: true, keepInView: true, autoPanPaddingTopLeft: [54, 82], autoPanPaddingBottomRight: [54, 72], maxWidth: 292, offset: [0, -4] });
         vivos.set(v.id, vivo0);
     }
 
