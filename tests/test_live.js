@@ -143,16 +143,19 @@ const espera = () => new Promise(r => setImmediate(r));
     intervalos[0].fn();
     for (let i = 0; i < 10; i++) await espera();
 
-    assert.deepStrictEqual(llamadasFgc, [0], 'v172: FGC original, una petición como antes');
-    // 101 FGC válidos (duplicado y sin-id fuera) + 2 Renfe válidos.
-    assert.strictEqual(sandbox.Vehiculos.cuantos, 103,
-        `marcadores esperados 103, hay ${sandbox.Vehiculos.cuantos}`);
+    assert.deepStrictEqual(llamadasFgc, [0, 100],
+        'FGC pagina: la página 2 (tren 101) no desaparece');
+    // FGC: 100 + 1 de la página 2 (duplicado fuera) + 1 sin id con
+    // identidad estable = 102. Renfe: id 1 (duplicado fuera), sin id con
+    // identidad estable e id 2 = 3; coordenada rota y 0,0 fuera.
+    assert.strictEqual(sandbox.Vehiculos.cuantos, 105,
+        `marcadores esperados 105, hay ${sandbox.Vehiculos.cuantos}`);
 
     // Flota obsoleta del relé: no se repinta como fresca ni rompe el ciclo.
     renfeRespuesta = { obsoleto: true, hora: '', trenes: renfeRespuesta.trenes };
     await sandbox.Vehiculos.refresca();
     for (let i = 0; i < 5; i++) await espera();
-    assert.strictEqual(sandbox.Vehiculos.cuantos, 103, 'la flota obsoleta no debe crear ni borrar de golpe');
+    assert.strictEqual(sandbox.Vehiculos.cuantos, 105, 'la flota obsoleta no debe crear ni borrar de golpe');
 
     console.log('✓ vehicles.js conductual: paginación FGC, IDs/coordenadas validados, duplicados fuera, obsoleto tratado');
 })().catch(e => { console.error('FALLO EN TESTS:', e); process.exit(1); });

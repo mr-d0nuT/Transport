@@ -43,7 +43,7 @@ assert.strictEqual(estaParado({ dist: 200, esSiguiente: false, diceAqui: true, v
     'fuera del andén: no aturat');
 
 // --- cableado ------------------------------------------------------------
-assert(veh.includes('situacion(t, previoDe(t.id))') && veh.includes('velocidadEntre'),
+assert(veh.includes('situacion(t, previoDeId(id))') && veh.includes('velocidadEntre'),
     'Renfe: velocidad entre lecturas para decidir la parada');
 assert(veh.includes('paradoFgc') && veh.includes('> 160'),
     'FGC: estacionat a validado contra el GPS');
