@@ -7,9 +7,9 @@
 const fs = require('fs'), path = require('path'), assert = require('assert'), vm = require('vm');
 const ROOT = path.join(__dirname, '..'), rd = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const html = rd('index.html'), app = rd('app.js'), est = rd('estimados.js');
-assert(html.includes('>v211<') && html.includes('app.js?v=211') &&
-    rd('sw.js').includes('transport-bcn-v211') && rd('intro.js').includes('somhi_intro_v211'),
-    'v211 coherente');
+assert(html.includes('>v213<') && html.includes('app.js?v=213') &&
+    rd('sw.js').includes('transport-bcn-v213') && rd('intro.js').includes('somhi_intro_v213'),
+    'v213 coherente');
 
 // --- fusión ficha: función real extraída de app.js ---
 const ini = app.indexOf('function fusionaBusVivoHorario');

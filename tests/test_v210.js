@@ -2,8 +2,8 @@
 // tapándola. Con menú plegado medía 100vw-76; + autoPan no cabía.
 const fs=require('fs'),path=require('path'),assert=require('assert');
 const ROOT=path.join(__dirname,'..'),rd=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
-const html=rd('index.html'),css=rd('styles.css'),est=rd('estimados.js'),veh=rd('vehicles.js');
-assert(html.includes('>v211<')&&html.includes('app.js?v=211')&&rd('sw.js').includes('transport-bcn-v211')&&rd('intro.js').includes('somhi_intro_v211'),'v211 coherente');
+const html=rd('index.html'),css=rd('styles.css'),est=rd('estimados.js'),veh=rd('vehicles.js'),fichas=rd('fichas.js');
+assert(html.includes('>v213<')&&html.includes('app.js?v=213')&&rd('sw.js').includes('transport-bcn-v213')&&rd('intro.js').includes('somhi_intro_v213'),'v213 coherente');
 // Aritmética 390px: ficha 278 + márgenes 54+54 = 386 <= 390.
 const ancho=Math.min(292,390-112); assert.strictEqual(ancho,278);
 assert(ancho+54+54<=390,'ficha+márgenes cabe a 390px');
@@ -13,8 +13,9 @@ assert(css.includes('max-width: calc(100vw - 108px)'),'wrapper contenido');
 assert(css.includes('overflow-wrap: break-word'),'nombres wrap completos');
 assert(css.includes('body.ficha-vehiculo .map-fab')&&css.includes('translateX(64px)'),'raíl se aparta');
 for(const src of [est,veh]){
- assert(src.includes("classList.add('ficha-vehiculo')")&&src.includes("classList.remove('ficha-vehiculo')"),'clase abre/cierra');
- assert(src.includes('autoPanPaddingTopLeft: [54, 82]')&&src.includes('autoPanPaddingBottomRight: [54, 72]'),'autoPan raíles');
- assert(src.includes('maxWidth: 292'),'maxWidth coherente');
+ assert(src.includes('enganchaVehiculo')&&src.includes('fichaAbierta'),'enganche sheet/popup');
 }
+assert(fichas.includes("classList.add('ficha-vehiculo')")&&fichas.includes("classList.remove('ficha-vehiculo')"),'clase abre/cierra');
+assert(fichas.includes('autoPanPaddingTopLeft: [54, 82]')&&fichas.includes('autoPanPaddingBottomRight: [54, 72]'),'autoPan escritorio');
+assert(fichas.includes('maxWidth: 292'),'maxWidth escritorio');
 console.log('✓ v211: ficha H10 contenida a 390px, raíl apartado, nombres completos');

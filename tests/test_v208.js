@@ -13,10 +13,10 @@ const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const css = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8');
 const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 
-assert(html.includes('>v211<') && html.includes('app.js?v=211') &&
-       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v211') &&
-       introSrc.includes('somhi_intro_v211'),
-    'v211 coherente');
+assert(html.includes('>v213<') && html.includes('app.js?v=213') &&
+       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v213') &&
+       introSrc.includes('somhi_intro_v213'),
+    'v213 coherente');
 assert(html.includes('class="intro-toca"') &&
        html.includes('Toca la pantalla per començar'),
     'aviso de tocar en la intro, catalán por defecto en el HTML');
