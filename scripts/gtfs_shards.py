@@ -12,6 +12,10 @@ Salida en <out_dir>/:
   <tros>.json -> {"v", "lines": [[curt, llarg, color, color_text]], "heads": [...],
                   "dates": {"YYYYMMDD": [svcIdx]},
                   "stops": {codi: [[lineIdx, headIdx, svcIdx, [minut, ...]], ...]}}
+Con index_cells, cada grupo lleva además [patrón, posición] y el recorrido
+EXACTO de esa expedición vive una sola vez en p/<patrón>.json (nodos con
+nombre/coordenadas/minutos desde cabecera): desplegar una salida NAP ya no
+depende de adivinar la variante por línea+destino.
 
 El nombre del trozo va escrito en cada parada de stops.json: la app no necesita
 saber cómo se ha troceado, mira la parada y pide su fichero.
@@ -558,6 +562,7 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
     grouped = {}
     lines_at = collections.defaultdict(set)
     patterns = {}
+    patrones_nap = {}   # id -> (línea, destino, secuencia, offsets)
     seg_times = collections.defaultdict(collections.Counter)
 
     def volcar(trip_id, filas):
@@ -615,20 +620,32 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
             base = filas[0][2]
             repeticiones = [(salida - base) for ini, fin, cada in freqs[trip_id]
                             for salida in range(ini, fin + 1, cada)]
-        for _, sid, when in filas:
+        pi_nap = ""
+        if index_cells:
+            # Patrón exacto de ESTA expedición (variantes de una misma
+            # línea+destino paran en sitios distintos: Altafulla R15
+            # 10:05 no es el patrón largo de las 09:35). Se guarda una
+            # vez por patrón en p/<id>.json, no repetido por celda.
+            seq = tuple(f[1] for f in filas)
+            offsets = tuple(f[2] - filas[0][2] for f in filas)
+            clave_pat = (li, hi, seq, offsets)
+            pi_nap = hashlib.sha1(repr(clave_pat).encode()).hexdigest()[:16]
+            previo = patrones_nap.get(pi_nap)
+            if previo is not None and previo != clave_pat:
+                raise RuntimeError(f"colisión de patrón NAP {pi_nap}")
+            patrones_nap[pi_nap] = clave_pat
+        for k, (_, sid, when) in enumerate(filas):
             por_parada = grouped.setdefault(sid, {})
-            destino = por_parada.get((li, hi, svc))
+            clave_grupo = (li, hi, svc, pi_nap, k if index_cells else 0)
+            destino = por_parada.get(clave_grupo)
             if destino is None:
-                destino = por_parada[(li, hi, svc)] = set()
+                destino = por_parada[clave_grupo] = set()
                 lines_at[sid].add(lines[li][0])
             if repeticiones is None:
                 destino.add(when)
             else:
                 destino.update(when + delta for delta in repeticiones)
         if index_cells:
-            # El modo celdas no publica recorridos ni tiempos entre
-            # paradas: calcularlos para España entera era trabajo (y
-            # RAM) tirado, una de las causas de pasar de 11 a 42 min.
             return
         # Solo se conserva el recorrido más largo por línea+destino, no la
         # secuencia de cada viaje (millones de listas en el build nacional).
@@ -684,8 +701,8 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
 
     # De conjuntos a listas ordenadas, parada a parada para no duplicar RAM.
     for sid in list(grouped):
-        grouped[sid] = [[li, hi, svc, sorted(mins)]
-                        for (li, hi, svc), mins in sorted(grouped[sid].items())]
+        grouped[sid] = [[li, hi, svc, sorted(mins)] + ([pi, k] if index_cells else [])
+                        for (li, hi, svc, pi, k), mins in sorted(grouped[sid].items())]
 
     nombre_celda = cell_floor if index_cells else cell_of
     raw_cells = collections.defaultdict(list)
@@ -705,7 +722,7 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
                 shards[name][s2] = grouped[s2]
 
         for sid in sids:
-            weight = sum(12 + 5 * len(g[3]) for g in grouped[sid])
+            weight = sum(28 + 5 * len(g[3]) for g in grouped[sid])
             if chunk and size + weight > MAX_CELL_BYTES:
                 flush(chunk, part, True)
                 chunk, size, part = [], 0, part + 1
@@ -791,7 +808,7 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
     for trozo, stops in shards.items():
         usa_l, usa_h, usa_s = set(), set(), set()
         for deps in stops.values():
-            for li, hi, svc, _mins in deps:
+            for li, hi, svc, _mins, *_pat in deps:
                 usa_l.add(li); usa_h.add(hi); usa_s.add(svc)
         ml = {v: i for i, v in enumerate(sorted(usa_l))}
         mh = {v: i for i, v in enumerate(sorted(usa_h))}
@@ -808,18 +825,31 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
             "lines": [lines[v] for v in sorted(usa_l)],
             "heads": [heads[v] for v in sorted(usa_h)],
             "dates": {d: sorted(v) for d, v in sorted(fechas_trozo.items())},
-            "stops": {sid: [[ml[li], mh[hi], ms[svc], mins] for li, hi, svc, mins in deps]
+            "stops": {sid: [[ml[li], mh[hi], ms[svc], mins] + list(pat)
+                            for li, hi, svc, mins, *pat in deps]
                       for sid, deps in stops.items()},
         }
-        # Sin recorridos ("r") en el modo celdas: repetir el patrón de cada
-        # línea en cada celda que atraviesa multiplicaría el tamaño nacional.
-        # El recorrido por línea se resolverá en la fase del cliente.
+        # Sin recorridos ("r") repetidos en cada celda: el patrón exacto
+        # de cada expedición va una sola vez en p/<id>.json (abajo) y el
+        # grupo de la parada solo lleva su id y la posición en él.
         path = (os.path.join(out_dir, "h", f"{trozo}.json") if index_cells
                 else os.path.join(out_dir, f"{trozo}.json"))
         with open(path, "w", encoding="utf-8") as f:
             json.dump(payload, f, ensure_ascii=False, separators=(",", ":"))
         total += os.path.getsize(path)
 
+    if index_cells:
+        os.makedirs(os.path.join(out_dir, "p"), exist_ok=True)
+        for pi, (li, hi, seq, offsets) in patrones_nap.items():
+            nodos = []
+            for sid, offset in zip(seq, offsets):
+                nombre, lat, lon = stops_meta[sid]
+                nodos.append([sid, nombre, lat, lon, offset])
+            with open(os.path.join(out_dir, "p", f"{pi}.json"), "w",
+                      encoding="utf-8") as f:
+                json.dump({"v": version, "line": lines[li][0],
+                           "head": heads[hi], "nodes": nodos}, f,
+                          ensure_ascii=False, separators=(",", ":"))
     sizes = []
     for raiz, _dirs, ficheros in os.walk(out_dir):
         sizes += [os.path.getsize(os.path.join(raiz, f)) for f in ficheros]
@@ -835,7 +865,7 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
         # feed vigente se ha quedado a cero en silencio.
         vivas = collections.Counter()
         for li in {li for stops in shards.values() for deps in stops.values()
-                   for li, _hi, _svc, _mins in deps}:
+                   for li, _hi, _svc, _mins, *_pat in deps}:
             rid = lines[li][6] if len(lines[li]) > 6 else ""
             vivas[rid.split(":")[0]] += 1
         resultado["lineas_vivas_por_conjunto"] = dict(vivas)
