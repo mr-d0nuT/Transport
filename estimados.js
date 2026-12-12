@@ -583,22 +583,33 @@
 
     const T = (s, v) => (typeof window.t === 'function' ? window.t(s, v) : s);
 
+    function fichaAbierta(mk) {
+        return !!((window.Fichas && window.Fichas.vehiculoAbierto && window.Fichas.vehiculoAbierto(mk))
+            || (mk.isPopupOpen && mk.isPopupOpen()));
+    }
+    function actualizaFicha(mk, html) {
+        if (window.Fichas && window.Fichas.actualizaVehiculo
+            && window.Fichas.actualizaVehiculo(mk, html)) return;
+        if (mk.setPopupContent) mk.setPopupContent(html);
+    }
     function tapa(mk, seleccionado) {
         const el = mk.getElement();
         if (el) el.classList.toggle('veh-seleccionado',
-            seleccionado === undefined ? mk.isPopupOpen() : !!seleccionado);
+            seleccionado === undefined ? fichaAbierta(mk) : !!seleccionado);
     }
-    function enganchaTapa(mk) {
-        mk.on('popupopen', () => {
-            document.body.classList.add('ficha-vehiculo');
+    // v212: móvil bottom sheet fija (fichas.js), escritorio popup normal.
+    function enganchaTapa(mk, getHTML) {
+        const abre = () => {
             tapa(mk, true);
             if (typeof window.reparteVehiculos === 'function') window.reparteVehiculos();
-        });
-        mk.on('popupclose', () => {
-            document.body.classList.remove('ficha-vehiculo');
+        };
+        const cierra = () => {
             tapa(mk, false);
             if (typeof window.reparteVehiculos === 'function') window.reparteVehiculos();
-        });
+        };
+        if (window.Fichas && window.Fichas.enganchaVehiculo)
+            window.Fichas.enganchaVehiculo(mk, getHTML, abre, cierra);
+        else if (mk.bindPopup) mk.bindPopup(getHTML(), { className: 'veh-popup', closeButton: false });
     }
 
     const relojPill = min => !Number.isFinite(min) ? ''
@@ -685,9 +696,11 @@
         if (!capa) capa = L.layerGroup().addTo(m);
         const ya = vivos.get(v.clave);
         if (!ya) {
-            const mk = L.marker(v.pos, { icon: icono(v), zIndexOffset: 400, riseOnHover: true })
-                .bindPopup(ficha(v), { className: 'veh-popup', closeButton: false, autoPan: true, keepInView: true, autoPanPaddingTopLeft: [54, 82], autoPanPaddingBottomRight: [54, 72], maxWidth: 292, offset: [0, -4] });
-            enganchaTapa(mk);
+            const mk = L.marker(v.pos, { icon: icono(v), zIndexOffset: 400, riseOnHover: true });
+            enganchaTapa(mk, () => {
+                const vivo = vivos.get(v.clave);
+                return ficha(vivo && vivo.datos ? vivo.datos : v);
+            });
             mk.addTo(capa);
             // v192: también el recién aparecido desliza desde el primer
             // instante hacia dónde estará en 29,5 s; antes se quedaba
@@ -715,7 +728,7 @@
         ya.red = v.red;
         ya.u = v.u;
         ya.uSello = Date.now();
-        ya.marker.setPopupContent(ficha(v));
+        actualizaFicha(ya.marker, ficha(v));
         const firma = firmaIcono(v);
         if (eraParado !== !!v.parado || ya.firma !== firma) {
             ya.marker.setIcon(icono(v)); tapa(ya.marker); ya.firma = firma;
@@ -792,7 +805,7 @@
         vivos.forEach((x, clave) => {
             if (vistos.has(clave)) { x.visto = ahora; return; }
             if (!x.visto) x.visto = ahora;
-            if (x.marker.isPopupOpen && x.marker.isPopupOpen()) { x.visto = ahora; return; }
+            if (fichaAbierta(x.marker)) { x.visto = ahora; return; }
             // v185: nunca borrar al instante por «sustituido». Al cambiar
             // las sondas con el zoom, un fresco cercano de la misma línea
             // podía ser OTRO de los tres vehículos juntos y este desaparecía
@@ -1269,6 +1282,9 @@
 
     function limpia() {
         if (!capa) return;
+        if (window.Fichas && window.Fichas.cierraVehiculo) {
+            vivos.forEach(x => window.Fichas.cierraVehiculo(x.marker));
+        }
         vivos.forEach(x => capa.removeLayer(x.marker));
         vivos.clear();
     }
@@ -1290,6 +1306,8 @@
                 && window.Capas.on(x.datos.modo)
                 && (!window.Capas.lineaOn || window.Capas.lineaOn(x.datos.modo, x.datos.linea));
             el.style.display = ver ? '' : 'none';
+            if (!ver && window.Fichas && window.Fichas.cierraVehiculo)
+                window.Fichas.cierraVehiculo(x.marker);
         });
         if (typeof window.reparteVehiculos === 'function') window.reparteVehiculos();
     }

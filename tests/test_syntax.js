@@ -110,21 +110,22 @@ assert(Fichas.cuentaHTML(Date.now() + 60000).includes('data-ficha-cuenta'),
     'la cuenta atrás debe poder avanzar cada segundo sin reabrir la ficha');
 assert(Fichas.recorridoHTML([{ nombre: '<b>x</b>' }, { nombre: 'Destino' }]).includes('&lt;b&gt;'),
     'la tira de recorrido escapa nombres');
-assert(appSrc.includes('heroParadaHTML'), 'la parada debe abrir con el siguiente paso en grande');
-assert(appSrc.includes('hero-grupos') || appSrc.includes('Próximos por línea'),
-    'la parada debe agrupar próximos por línea');
+assert(!appSrc.includes('heroParadaHTML') && !appSrc.includes('hero-grupos'),
+    'v213: sin listado inicial duplicado en la ficha de parada');
+assert(appSrc.includes('container.innerHTML = avisoCon + linea + html;'),
+    'v213: tarjetas expandibles directamente tras la cabecera');
 assert(html.includes('fichas.js'), 'index.html debe cargar fichas.js');
 assert(swSrc.includes('fichas.js'), 'el SW debe cachear fichas.js en la carcasa');
 assert(html.includes('trayecto.js'), 'index.html debe cargar trayecto.js');
 assert(swSrc.includes('trayecto.js'), 'el SW debe cachear trayecto.js en la carcasa');
-console.log('✓ Fichas verificadas: cuenta atrás viva, edad, estado honesto y héroe de parada');
+console.log('✓ Fichas verificadas: cuenta atrás viva, edad, estado honesto y tarjetas directas');
 
 // 3D. Intro: breve, saltable, una vez por sesión y sonido sin autoplay
 const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v211'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v213'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -148,9 +149,9 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v211<') &&
-    swSrc.includes('transport-bcn-v211') && swSrc.includes("const VER = 'v=211'"),
-    'document, versió i caché en v211 amb lang=ca');
+assert(html.includes('<html lang="ca">') && html.includes('>v213<') &&
+    swSrc.includes('transport-bcn-v213') && swSrc.includes("const VER = 'v=213'"),
+    'document, versió i caché en v213 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
 
@@ -740,9 +741,11 @@ console.log('✓ v186: ruta a casa con tren y ficha coherente');
 
 // v188: móvil curioso y cuidado (foto v185): ficha dentro de pantalla,
 // sin solapes y bloques de iconos más pequeños con la misma calidad.
-assert(veh185.includes('autoPan: true') && veh185.includes('keepInView: true') &&
-    est185.includes('autoPan: true') && est185.includes('autoPanPaddingTopLeft: [54, 82]'),
-    'v188: ficha de vehículo con autoPan y hueco para raíles');
+const fichas212 = fs.readFileSync(path.join(ROOT, 'fichas.js'), 'utf8');
+assert(fichas212.includes('autoPan: true') && fichas212.includes('keepInView: true') &&
+    fichas212.includes('autoPanPaddingTopLeft: [54, 82]') &&
+    veh185.includes('enganchaVehiculo') && est185.includes('enganchaVehiculo'),
+    'v212: escritorio popup con autoPan, móvil bottom sheet');
 assert(cssSrc.includes('width: min(300px, calc(100vw - 116px))') &&
     cssSrc.includes('.veh-pop .ficha-estado { order: 3;') &&
     cssSrc.includes('max-height: calc(100dvh - 150px)'),

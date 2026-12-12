@@ -209,14 +209,27 @@
     // Dentro del propio 'popupclose', Leaflet todavía contesta que la ficha
     // está abierta (la quita del mapa después de avisar), así que el evento
     // dice lo que pasa y isPopupOpen() solo se consulta fuera de él.
+    function fichaAbierta(mk) {
+        return !!((window.Fichas && window.Fichas.vehiculoAbierto && window.Fichas.vehiculoAbierto(mk))
+            || (mk.isPopupOpen && mk.isPopupOpen()));
+    }
+    function actualizaFicha(mk, html) {
+        if (window.Fichas && window.Fichas.actualizaVehiculo
+            && window.Fichas.actualizaVehiculo(mk, html)) return;
+        if (mk.setPopupContent) mk.setPopupContent(html);
+    }
     function tapa(mk, seleccionado) {
         const el = mk.getElement();
         if (el) el.classList.toggle('veh-seleccionado',
-            seleccionado === undefined ? mk.isPopupOpen() : !!seleccionado);
+            seleccionado === undefined ? fichaAbierta(mk) : !!seleccionado);
     }
-    function enganchaTapa(mk) {
-        mk.on('popupopen', () => { document.body.classList.add('ficha-vehiculo'); tapa(mk, true); reparteVehiculos(); });
-        mk.on('popupclose', () => { document.body.classList.remove('ficha-vehiculo'); tapa(mk, false); reparteVehiculos(); });
+    // v212: móvil bottom sheet fija (fichas.js), escritorio popup normal.
+    function enganchaTapa(mk, getHTML) {
+        const abre = () => { tapa(mk, true); reparteVehiculos(); };
+        const cierra = () => { tapa(mk, false); reparteVehiculos(); };
+        if (window.Fichas && window.Fichas.enganchaVehiculo)
+            window.Fichas.enganchaVehiculo(mk, getHTML, abre, cierra);
+        else if (mk.bindPopup) mk.bindPopup(getHTML(), { className: 'veh-popup', closeButton: false });
     }
 
     function icono(v) {
@@ -820,8 +833,8 @@
             // se queda donde estaba, la ficha envejece («Dato obsoleto»)
             // y barreLosIdos lo retira si nunca vuelve el dato fresco.
             if (v.obsoleto) {
-                if (vivo.marker.isPopupOpen())
-                    vivo.marker.setPopupContent(ficha(vivo.datos, vivo));
+                if (fichaAbierta(vivo.marker))
+                    actualizaFicha(vivo.marker, ficha(vivo.datos, vivo));
                 return;
             }
             vivo.vistoAntes = vivo.visto;
@@ -842,8 +855,8 @@
                 if (!confirma) {
                     vivo.sospechosa = { lat: v.lat, lon: v.lon, cuando: ahoraMs };
                     vivo.visto = ahoraMs;
-                    if (vivo.marker.isPopupOpen())
-                        vivo.marker.setPopupContent(ficha(vivo.datos, vivo));
+                    if (fichaAbierta(vivo.marker))
+                        actualizaFicha(vivo.marker, ficha(vivo.datos, vivo));
                     return;
                 }
                 saltoConfirmado = true;
@@ -861,7 +874,7 @@
                 if (iconoCambia(vivo.datos, v)) { vivo.marker.setIcon(icono(v)); tapa(vivo.marker); }
                 registraSalida(vivo, v);
                 vivo.datos = v;
-                if (vivo.marker.isPopupOpen()) vivo.marker.setPopupContent(ficha(v, vivo));
+                if (fichaAbierta(vivo.marker)) actualizaFicha(vivo.marker, ficha(v, vivo));
                 return;
             }
             // Mismo id, otra línea y lejos: servicio nuevo reutilizando el
@@ -889,7 +902,7 @@
                 vivo.crudo = [v.lat, v.lon];
                 vivo.crudoDesde = ahoraMs;
                 vivo.datoDesde = ahoraMs;
-                if (vivo.marker.isPopupOpen()) vivo.marker.setPopupContent(ficha(v, vivo));
+                if (fichaAbierta(vivo.marker)) actualizaFicha(vivo.marker, ficha(v, vivo));
                 return;
             }
             const camino = (!saltoConfirmado && proyA)
@@ -960,13 +973,16 @@
             vivo.crudo = [v.lat, v.lon];
             vivo.crudoDesde = ahoraMs;
             vivo.datoDesde = ahoraMs;
-            if (vivo.marker.isPopupOpen()) vivo.marker.setPopupContent(ficha(v, vivo));
+            if (fichaAbierta(vivo.marker)) actualizaFicha(vivo.marker, ficha(v, vivo));
             return;
         }
         const proy0 = proyectaGPS(v, v.lat, v.lon);
         const pos0 = proy0 ? [proy0.lat, proy0.lon] : [v.lat, v.lon];
         const marker = L.marker(pos0, { icon: icono(v), zIndexOffset: v.red === 'fgc' ? 950 : 900, interactive: true });
-        enganchaTapa(marker);
+        enganchaTapa(marker, () => {
+            const vivo = vivos.get(v.id);
+            return ficha(vivo && vivo.datos ? vivo.datos : v, vivo);
+        });
         marker.addTo(capa);
         // Primera aparición desde flota obsoleta: se pinta (ante la duda,
         // pintar), pero nace ya viejo en la ficha y caduca si no llega
@@ -979,7 +995,6 @@
             crudoDesde: nacimiento, datoDesde: nacimiento,
             datos: v, paradoEn: '', paradoDesde: null, ultimoParadoVisto: null, salida: null };
         registraSalida(vivo0, v);
-        marker.bindPopup(ficha(v, vivo0), { className: 'veh-popup', closeButton: false, autoPan: true, keepInView: true, autoPanPaddingTopLeft: [54, 82], autoPanPaddingBottomRight: [54, 72], maxWidth: 292, offset: [0, -4] });
         vivos.set(v.id, vivo0);
     }
 
@@ -1034,7 +1049,7 @@
             // tampoco se rejuvenece su visto: antes un tren desaparecido
             // con la ficha abierta era inmortal y su ficha decía «GPS en
             // vivo · ahora mismo» para siempre.
-            if (v.marker.isPopupOpen && v.marker.isPopupOpen()) return;
+            if (fichaAbierta(v.marker)) return;
             if (v.visto < limite) {
                 if (capa) capa.removeLayer(v.marker);
                 vivos.delete(id);
@@ -1060,6 +1075,8 @@
                 && (!window.Capas || !window.Capas.lineaOn || window.Capas.lineaOn(modo, v.datos.lineaFiltro || v.datos.linea));
             const el = v.marker.getElement();
             if (el) el.style.display = ver ? '' : 'none';
+            if (!ver && window.Fichas && window.Fichas.cierraVehiculo)
+                window.Fichas.cierraVehiculo(v.marker);
         });
         reparteVehiculos();
     }

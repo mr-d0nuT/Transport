@@ -10,9 +10,9 @@ const html = rd('index.html'), app = rd('app.js'), css = rd('styles.css');
 const net = rd('network.js'), ci = rd('.github/workflows/ci.yml');
 
 // Versión coherente
-assert(html.includes('>v211<') && html.includes('styles.css?v=211') && html.includes('app.js?v=211'),
+assert(html.includes('>v213<') && html.includes('styles.css?v=213') && html.includes('app.js?v=213'),
     'v201 en HTML y assets');
-assert(rd('sw.js').includes('transport-bcn-v211') && rd('intro.js').includes('somhi_intro_v211'),
+assert(rd('sw.js').includes('transport-bcn-v213') && rd('intro.js').includes('somhi_intro_v213'),
     'v201 en SW e intro');
 
 // Conexión: pastilla, eventos y refresco al volver la red

@@ -174,6 +174,152 @@
             + '</li>').join('') + '</ol>';
     }
 
+    /* v212: en móvil la ficha de vehículo ya no es un popup de Leaflet.
+       Josep (foto 47 en v210) la seguía viendo cortada por la derecha:
+       el globo depende de dónde caiga el marcador y del autoPan, y en
+       una pantalla estrecha eso no garantiza nada. Ahora es una bottom
+       sheet fija, anclada a left/right con safe-areas, alto acotado con
+       scroll propio y cierre claro; el banner de instalar se aparta
+       mientras está abierta. En escritorio se conserva el popup normal
+       junto al vehículo. */
+    let sheetEl = null, sheetContent = null, sheetOwner = null, sheetOnClose = null;
+
+    function esMovilVehiculo() {
+        if (typeof window === 'undefined') return false;
+        if (typeof window.matchMedia === 'function')
+            return window.matchMedia('(max-width: 699px)').matches;
+        return Number(window.innerWidth) > 0 && Number(window.innerWidth) <= 699;
+    }
+
+    function aseguraSheet() {
+        if (sheetEl || typeof document === 'undefined' || !document.body) return sheetEl;
+        sheetEl = document.createElement('section');
+        sheetEl.id = 'vehiculoSheet';
+        sheetEl.className = 'vehiculo-sheet';
+        sheetEl.hidden = true;
+        sheetEl.setAttribute('role', 'dialog');
+        sheetEl.setAttribute('aria-modal', 'false');
+        sheetEl.setAttribute('aria-label', T('Ficha del vehículo'));
+        sheetEl.innerHTML = '<div class="vehiculo-sheet-asa" aria-hidden="true"></div>'
+            + `<button type="button" class="vehiculo-sheet-cerrar" aria-label="${esc(T('Cerrar'))}">✕</button>`
+            + '<div class="vehiculo-sheet-contenido"></div>';
+        document.body.appendChild(sheetEl);
+        sheetContent = sheetEl.querySelector('.vehiculo-sheet-contenido');
+        const cerrar = sheetEl.querySelector('.vehiculo-sheet-cerrar');
+        if (cerrar) cerrar.addEventListener('click', () => cierraVehiculo());
+        // Tocar/scrollar la sheet no debe mover el mapa de debajo.
+        ['pointerdown', 'touchstart', 'mousedown', 'click', 'dblclick', 'wheel'].forEach(ev =>
+            sheetEl.addEventListener(ev, e => { if (e && e.stopPropagation) e.stopPropagation(); },
+                { passive: true }));
+        if (typeof document.addEventListener === 'function') {
+            document.addEventListener('keydown', e => {
+                if (e && e.key === 'Escape' && sheetOwner) cierraVehiculo();
+            });
+        }
+        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+            window.addEventListener('resize', () => {
+                if (sheetOwner && !esMovilVehiculo()) cierraVehiculo();
+            });
+        }
+        return sheetEl;
+    }
+
+    function muestraVehiculo(owner, html, onOpen, onClose) {
+        const el = aseguraSheet();
+        if (!el || !sheetContent) return false;
+        if (sheetOwner && sheetOwner !== owner && sheetOnClose) sheetOnClose();
+        sheetOwner = owner;
+        sheetOnClose = typeof onClose === 'function' ? onClose : null;
+        sheetContent.innerHTML = html || '';
+        sheetContent.scrollTop = 0;
+        el.hidden = false;
+        if (document.body && document.body.classList) {
+            document.body.classList.add('ficha-vehiculo');
+            document.body.classList.add('vehiculo-sheet-abierta');
+        }
+        if (typeof onOpen === 'function') onOpen();
+        const cerrar = el.querySelector('.vehiculo-sheet-cerrar');
+        if (cerrar && typeof cerrar.focus === 'function') {
+            try { cerrar.focus({ preventScroll: true }); } catch (e) { /* foco opcional */ }
+        }
+        return true;
+    }
+
+    function cierraVehiculo(owner) {
+        if (!sheetOwner || (owner && owner !== sheetOwner)) return false;
+        const cb = sheetOnClose;
+        sheetOwner = null;
+        sheetOnClose = null;
+        if (sheetEl) sheetEl.hidden = true;
+        if (sheetContent) sheetContent.innerHTML = '';
+        if (typeof document !== 'undefined' && document.body && document.body.classList) {
+            document.body.classList.remove('ficha-vehiculo');
+            document.body.classList.remove('vehiculo-sheet-abierta');
+        }
+        if (cb) cb();
+        return true;
+    }
+
+    function vehiculoAbierto(owner) {
+        return !!sheetOwner && (!owner || sheetOwner === owner);
+    }
+
+    function actualizaVehiculo(owner, html) {
+        if (!vehiculoAbierto(owner) || !sheetContent) return false;
+        const arriba = sheetContent.scrollTop || 0;
+        sheetContent.innerHTML = html || '';
+        sheetContent.scrollTop = arriba;
+        return true;
+    }
+
+    /* Engancha un marcador: móvil -> bottom sheet (sin bindPopup ni
+       autoPan); escritorio -> popup Leaflet normal junto al vehículo.
+       getHTML se pide al abrir y al refrescar el popup, así la ficha
+       nunca nace con datos de cuando apareció el marcador. */
+    function enganchaVehiculo(marker, getHTML, onOpen, onClose) {
+        if (!marker || typeof marker.on !== 'function') return false;
+        let popupAtado = false;
+        const opcionesPopup = { className: 'veh-popup', closeButton: false,
+            autoPan: true, keepInView: true,
+            autoPanPaddingTopLeft: [54, 82], autoPanPaddingBottomRight: [54, 72],
+            maxWidth: 292, offset: [0, -4] };
+        marker.on('popupopen', () => {
+            if (typeof document !== 'undefined' && document.body && document.body.classList)
+                document.body.classList.add('ficha-vehiculo');
+            if (marker.setPopupContent) marker.setPopupContent(getHTML());
+            if (typeof onOpen === 'function') onOpen();
+        });
+        marker.on('popupclose', () => {
+            if (typeof document !== 'undefined' && document.body && document.body.classList)
+                document.body.classList.remove('ficha-vehiculo');
+            if (typeof onClose === 'function') onClose();
+        });
+        marker.on('click', e => {
+            if (esMovilVehiculo()) {
+                if (e && e.originalEvent) {
+                    if (e.originalEvent.stopPropagation) e.originalEvent.stopPropagation();
+                    if (e.originalEvent.preventDefault) e.originalEvent.preventDefault();
+                }
+                if (popupAtado) {
+                    if (marker.closePopup) marker.closePopup();
+                    if (marker.unbindPopup) marker.unbindPopup();
+                    popupAtado = false;
+                }
+                if (vehiculoAbierto(marker)) cierraVehiculo(marker);
+                else muestraVehiculo(marker, getHTML(), onOpen, onClose);
+                return;
+            }
+            if (vehiculoAbierto(marker)) cierraVehiculo(marker);
+            if (!popupAtado && marker.bindPopup) {
+                marker.bindPopup(getHTML(), opcionesPopup);
+                popupAtado = true;
+                if (marker.openPopup) marker.openPopup();
+            }
+            // Ya atado: el click interno de Leaflet abre/cierra el popup.
+        });
+        return true;
+    }
+
     function tick() {
         if (typeof document === 'undefined' || document.hidden) return;
         const ahora = Date.now();
@@ -202,7 +348,9 @@
     }
 
     const api = { edadTexto, cuentaTexto, cuentaLargaTexto, horaTexto, horaSegTexto,
-        estadoPill, cuentaHTML, cuentaLargaHTML, vehiculoHTML, recorridoHTML, tick, esc };
+        estadoPill, cuentaHTML, cuentaLargaHTML, vehiculoHTML, recorridoHTML, tick, esc,
+        esMovilVehiculo, enganchaVehiculo, muestraVehiculo, cierraVehiculo,
+        vehiculoAbierto, actualizaVehiculo };
     if (typeof window !== 'undefined') window.Fichas = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();
