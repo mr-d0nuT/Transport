@@ -2548,7 +2548,7 @@
             const idxs = [];
             d.stops.forEach((s, i) => { if (String(s[0]).split(':').pop() === code) idxs.push(i); });
             if (!idxs.length) return [];
-            const todos = idxs.flatMap(idx => scheduleDepartures(d, idx, { color: '#EC0000', mode: 'rsched', horizon }))
+            const todos = idxs.flatMap(idx => scheduleDepartures(d, idx, { color: '#EC0000', mode: 'rsched', horizon, individuales: true }))
                 .sort((a, b) => a.arriveAt - b.arriveAt);
             // El mismo tren sale en los dos horarios con nombres distintos (R15 en
             // Rodalies, REG.EXP. en Media Distancia): uno solo, con el de Rodalies,
@@ -2560,13 +2560,12 @@
                 const y = porTren.get(k);
                 if (!y || (esR(x.line) && !esR(y.line))) porTren.set(k, x);
             });
-            // y una tarjeta por línea y destino
-            const best = new Map();
-            [...porTren.values()].sort((a, b) => a.arriveAt - b.arriveAt).forEach(x => {
-                const k = x.line + '|' + x.dest;
-                if (!best.has(k)) best.set(k, { ...x, color: renfeColor(x.line) });
-            });
-            return [...best.values()];
+            // v197: cada tren, su tarjeta. Antes se quedaba una por línea
+            // y destino y Altafulla escondía el R15 de las 10:05, 11:05 y
+            // 12:05 tras el de las 09:35, aunque el horario los traía.
+            return [...porTren.values()]
+                .sort((a, b) => a.arriveAt - b.arriveAt)
+                .map(x => ({ ...x, color: renfeColor(x.line) }));
         }
 
         // Cortacircuitos del directo de Renfe: si no contesta, cinco minutos sin
@@ -2609,26 +2608,27 @@
                     const sched = renfeTimeToEpoch(t.horaSalida);
                     const delayMin = (t.horaSalidaReal && sched) ? Math.round((dep - sched) / 60000) : 0;
                     const k = (t.linea || dir[0]) + '|' + dir[2];
-                    (groups.get(k) || groups.set(k, []).get(k)).push({ dep, delayMin, real: !!t.horaSalidaReal, line: t.linea || dir[0], destName: dir[2], termCode: dir[1] });
+                    (groups.get(k) || groups.set(k, []).get(k)).push({ dep, delayMin, real: !!t.horaSalidaReal, line: t.linea || dir[0], destName: dir[2], termCode: dir[1], tren: t.cdgoTren || '' });
                 });
             });
 
+            // v197: también en directo cada tren es una tarjeta; agrupar
+            // por línea+destino escondía trenes reales tras el primero.
             const departures = [];
             groups.forEach(items => {
                 items.sort((a, b) => a.dep - b.dep);
-                const f = items[0];
-                departures.push({
+                items.forEach(f => departures.push({
                     line: f.line, color: renfeColor(f.line), dest: f.destName,
                     mins: Math.max(0, Math.round((f.dep - now) / 60000)),
                     arriveAt: f.dep,
-                    next: items[1] ? t('Siguiente: {t}', { t: fmtTime(items[1].dep) }) : null,
+                    next: f.tren ? `Tren ${f.tren}` : null,
                     occ: f.delayMin >= 2 ? { label: `Retraso +${f.delayMin} min`, high: true }
                         : (f.real ? { label: t('En hora ✓'), high: false } : null),
-                    itinKey: `train:${f.line}:${f.termCode}`,
+                    itinKey: `train:${f.line}:${f.termCode}:${f.tren || f.dep}`,
                     itin: { mode: 'train', line: f.line, termCode: f.termCode, stopCode: stop.code }
-                });
+                }));
             });
-            return departures;
+            return departures.sort((a, b) => a.arriveAt - b.arriveAt);
         }
 
         // --- 10C. FGC (open data oficial con CORS: horario de hoy + trenes en vivo) ---
@@ -2956,7 +2956,7 @@
         // hoy y el de ayer a la vez: los nocturnos codifican la madrugada como
         // horas 24-31 del día anterior, pero también hay viajes escritos como 01:30
         // del día siguiente, y de madrugada conviven los dos.
-        function scheduleDepartures(d, idx, { color, mode, horizon = 480, lineFmt = (x => x) }) {
+        function scheduleDepartures(d, idx, { color, mode, horizon = 480, lineFmt = (x => x), individuales = false }) {
             const now = new Date();
             const nowMin = now.getHours() * 60 + now.getMinutes();
             const dayKey = dt => dt.getFullYear() + String(dt.getMonth() + 1).padStart(2, '0') + String(dt.getDate()).padStart(2, '0');
@@ -2989,7 +2989,10 @@
             const departures = [];
             groups.forEach(items => {
                 items.sort((a, b) => a.rel - b.rel);
-                const f = items[0];
+                // individuales (tren): una tarjeta por salida, no solo la
+                // primera de cada línea+destino con la siguiente en letra
+                // pequeña. El bus frecuente sigue agrupado por línea.
+                (individuales ? items : items.slice(0, 1)).forEach((f, fi) => {
                 departures.push({
                     line: lineFmt(d.lines[f.li][0]), color, dest: d.heads[f.hi],
                     // Quién lleva la línea. Fuera de Barcelona nadie dice «L268»:
@@ -2998,13 +3001,14 @@
                     op: (d.lines[f.li] || [])[2] || '',
                     mins: Math.max(0, f.rel - nowMin), arriveAt: f.at, sched: true,
                     next: t('Llegada a destino: {t}', { t: fmtSchedMin(f.arrEnd) }) +
-                        (items[1] ? ' · ' + t('Siguiente: {t}', { t: fmtSchedMin(items[1].dep) }) : ''),
+                        (!individuales && items[1] ? ' · ' + t('Siguiente: {t}', { t: fmtSchedMin(items[1].dep) }) : ''),
                     occ: null,
                     itinKey: `${mode}:${f.pi}:${f.k}:${f.dep}`,
                     itin: { mode, li: f.li, hi: f.hi, dep: f.dep, pi: f.pi, k: f.k, idx }
                 });
+                });
             });
-            return departures;
+            return departures.sort((a, b) => a.arriveAt - b.arriveAt);
         }
 
         async function fetchHbusArrivals(stop) {

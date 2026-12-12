@@ -360,28 +360,36 @@
             { inicio: hoy, off: 0, activos: new Set((datos.dates || {})[claveDia(hoy)] || []) },
             { inicio: ayer, off: 1440, activos: new Set((datos.dates || {})[claveDia(ayer)] || []) }
         ];
+        // v197: en una estación de tren cada salida es una tarjeta, como
+        // el panel de Adif. Agrupar por línea+destino escondía trenes
+        // reales (Altafulla 10:05/11:05/12:05 tras el de las 09:35).
+        // El bus frecuente sigue agrupado: ahí manda «próximo por línea».
+        const esTren = stop.modoIcono === 'train' ||
+            (stop.modos || []).map(String).some(m => ES_RAIL[m]);
         const encontradas = [];
         for (const [li, hi, svc, mins] of grupos) {
             for (const dia of dias) {
                 if (!dia.activos.has(svc)) continue;
-                const proximas = mins
-                    .filter(m => m - dia.off >= ahoraMin && m - dia.off <= ahoraMin + horizonteMin)
-                    .slice(0, 2);
+                const enHorizonte = mins
+                    .filter(m => m - dia.off >= ahoraMin && m - dia.off <= ahoraMin + horizonteMin);
+                const proximas = esTren ? enHorizonte : enHorizonte.slice(0, 2);
                 if (!proximas.length) continue;
                 const linea = datos.lines[li] || [];
+                (esTren ? proximas : proximas.slice(0, 1)).forEach((salidaMin, si) => {
                 encontradas.push({
                     line: linea[0] || '?',
                     ...pastillaLegible(linea),
                     op: linea[4] || (stop.operadores || [])[0] || '',
                     dest: (datos.heads || [])[hi] || '',
-                    mins: Math.max(0, proximas[0] - dia.off - ahoraMin),
-                    arriveAt: dia.inicio.getTime() + proximas[0] * 60000,
+                    mins: Math.max(0, salidaMin - dia.off - ahoraMin),
+                    arriveAt: dia.inicio.getTime() + salidaMin * 60000,
                     sched: true,
-                    next: proximas[1] != null
+                    next: !esTren && proximas[1] != null
                         ? T('Siguiente: {t}', { t: fmtMin(proximas[1]) }) : null,
                     occ: null,
-                    itinKey: `nap:${linea[6] || linea[0]}:${hi}:${proximas[0]}`,
+                    itinKey: `nap:${linea[6] || linea[0]}:${hi}:${salidaMin}`,
                     itin: { mode: 'nap', line: linea[0] || '', head: (datos.heads || [])[hi] || '' }
+                });
                 });
             }
         }
@@ -389,10 +397,13 @@
         // repetida en dos conjuntos no duplica la ficha.
         const mejores = new Map();
         encontradas.sort((a, b) => a.arriveAt - b.arriveAt).forEach(d => {
-            const k = d.line + '|' + d.dest;
+            // Tren: solo se deduplica el mismo tren exacto repetido en
+            // dos conjuntos (misma línea, destino y minuto).
+            const k = esTren ? d.line + '|' + d.dest + '|' + d.arriveAt
+                             : d.line + '|' + d.dest;
             if (!mejores.has(k)) mejores.set(k, d);
         });
-        const lista = [...mejores.values()];
+        const lista = [...mejores.values()].slice(0, esTren ? 40 : undefined);
         if (lista.length) return lista;
 
         // Sin salidas hoy: decir cuándo es el próximo servicio real, o que
@@ -417,32 +428,35 @@
             for (const [li, hi, svc, mins] of grupos) {
                 if (!activosRef.has(svc) || !mins.length) continue;
                 const linea = datos.lines[li] || [];
+                (esTren ? mins : mins.slice(0, 1)).forEach(salidaMin => {
                 deRef.push({
                     line: linea[0] || '?',
                     ...pastillaLegible(linea),
                     op: linea[4] || (stop.operadores || [])[0] || '',
                     dest: (datos.heads || [])[hi] || '',
-                    mins: Math.round((inicioRef + mins[0] * 60000 - ahora.getTime()) / 60000),
-                    arriveAt: inicioRef + mins[0] * 60000,
+                    mins: Math.round((inicioRef + salidaMin * 60000 - ahora.getTime()) / 60000),
+                    arriveAt: inicioRef + salidaMin * 60000,
                     sched: true,
                     caducado: !futura,
-                    next: mins[1] != null
+                    next: !esTren && mins[1] != null
                         ? T('Siguiente: {t}', { t: fmtMin(mins[1]) }) : null,
                     occ: null,
-                    itinKey: `nap:${linea[6] || linea[0]}:${hi}:${mins[0]}`,
+                    itinKey: `nap:${linea[6] || linea[0]}:${hi}:${salidaMin}`,
                     itin: { mode: 'nap', line: linea[0] || '', head: (datos.heads || [])[hi] || '' }
+                });
                 });
             }
             const porLinea = new Map();
             deRef.sort((a, b) => a.arriveAt - b.arriveAt).forEach(d => {
-                const k = d.line + '|' + d.dest;
+                const k = esTren ? d.line + '|' + d.dest + '|' + d.arriveAt
+                                 : d.line + '|' + d.dest;
                 if (!porLinea.has(k)) porLinea.set(k, d);
             });
             const aviso = futura
                 ? T('Sin salidas hoy. Próximo servicio: {f}.', { f: fmtFecha(futura) })
                 : T('Horario caducado el {f}: el operador no ha publicado uno nuevo en el NAP.',
                     { f: fmtFecha(ultima) });
-            return conAviso([...porLinea.values()], aviso);
+            return conAviso([...porLinea.values()].slice(0, esTren ? 40 : undefined), aviso);
         }
         return conAviso([], T('Sin salidas previstas hoy en esta parada.'));
     }

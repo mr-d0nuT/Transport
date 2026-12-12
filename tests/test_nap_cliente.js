@@ -103,7 +103,10 @@ const caja = (sur, norte, oeste, este) => ({
 
     // 2. Ficha con salida hoy: línea, destino, operador y cuenta atrás real.
     const salidas = await Nap.salidas(zobel);
-    assert.strictEqual(salidas.length, 1);
+    // v197: cada tren, su tarjeta (antes el segundo TGV quedaba escondido
+    // tras el primero por agrupar línea+destino).
+    assert.strictEqual(salidas.length, 2);
+    assert(salidas[1].mins >= 89 && salidas[1].mins <= 90);
     assert.strictEqual(salidas[0].line, 'TGV');
     assert.strictEqual(salidas[0].dest, 'Madrid');
     assert.strictEqual(salidas[0].op, 'OUIGO Espana');
