@@ -2590,7 +2590,7 @@ body.ar-abierta { overflow: hidden; }
 .lv-ficha-sub { font-size: .85rem; opacity: .85; margin-top: 2px; }
 
 /* Pantalla interior (horizontal, trayecto activo): como la del bus */
-#pantallaInterior { position: fixed; inset: 0; z-index: 3500; display: flex; flex-direction: column;
+#pantallaInterior { position: fixed; inset: 0; width: 100%; height: 100dvh; z-index: 3500; display: flex; flex-direction: column;
     background: linear-gradient(160deg, #14181f 0%, #0c0f13 70%); color: #fff; overflow: hidden;
     padding: calc(10px + env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) 0 max(20px, env(safe-area-inset-left)); }
 .pi-head { display: flex; align-items: center; gap: 16px; }
@@ -2623,7 +2623,14 @@ body.ar-abierta { overflow: hidden; }
 .pi-badge { color: #fff; font-weight: 800; font-size: .72rem; line-height: 1; padding: 5px 7px; min-width: 26px; text-align: center; }
 .pi-badge.bus { border-radius: 999px; }   /* bus: circular */
 .pi-badge.quad { border-radius: 5px; }    /* metro/Rodalies: cuadrado */
-.pi-hueco { align-self: flex-start; padding-top: 2px; font-weight: 900; opacity: .6; }
+.pi-hueco { align-self: flex-start; padding-top: 2px; font-weight: 900; opacity: .6;
+    display: flex; flex-direction: column; align-items: center; gap: 2px; }
+/* v206: hora estimada de llegada bajo el nombre, tabular y legible
+   sin tapar correspondencias (que siguen apoyadas abajo) ni la banda */
+.pi-time { font-weight: 900; font-size: clamp(.85rem, 3.8vh, 1.25rem); line-height: 1;
+    font-variant-numeric: tabular-nums; letter-spacing: .4px; opacity: .95; }
+.pi-stop.proxima .pi-time { font-size: clamp(1rem, 4.6vh, 1.5rem); opacity: 1; }
+.pi-hueco-hora { font-size: .72rem; font-weight: 800; font-variant-numeric: tabular-nums; }
 /* v205: tu vehículo sobre la línea interior, encima de la vía y sin
    tapar los nombres (que van debajo): icono del modo con pulse de
    colores, moviéndose suave entre fix y fix o estimación y estimación. */
@@ -2658,6 +2665,8 @@ body.ar-abierta { overflow: hidden; }
     #pantallaInterior .pi-rail { top: calc(clamp(42px, 6vh, 56px) + 11px); }
     #pantallaInterior .pi-vehiculo { top: calc(clamp(42px, 6vh, 56px) + 14px); }
     #pantallaInterior .pi-name { font-size: clamp(.68rem, 3.2vw, .95rem); }
+    #pantallaInterior .pi-time { font-size: clamp(.72rem, 3.4vw, 1rem); }
+    #pantallaInterior .pi-stop.proxima .pi-time { font-size: clamp(.85rem, 4vw, 1.15rem); }
     #pantallaInterior .pi-stop.proxima .pi-name { font-size: clamp(.82rem, 4vw, 1.15rem); }
     #pantallaInterior .pi-dest { font-size: clamp(1.35rem, 7vw, 2.2rem); white-space: normal; }
 }

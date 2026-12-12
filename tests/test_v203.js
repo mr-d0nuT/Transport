@@ -24,10 +24,10 @@ assert(css.includes('.trip-actions .trip-interior'), 'botón Interior con estilo
 assert(css.includes('@media (orientation: portrait)') &&
        css.includes('#pantallaInterior .pi-track'),
     'panel manual legible en vertical');
-assert(html.includes('>v205<') && html.includes('app.js?v=205') &&
-       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v205') &&
-       fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v205'),
-    'v205 coherente');
+assert(html.includes('>v206<') && html.includes('app.js?v=206') &&
+       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v206') &&
+       fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v206'),
+    'v206 coherente');
 
 // --- Comportamiento: portrait, botón abre, ✕ cierra, giro automático ---
 const iDesde = app.indexOf('let interiorOculta');
