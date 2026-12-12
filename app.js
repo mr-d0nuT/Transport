@@ -4138,11 +4138,32 @@
             const exacto = window.Nap && window.Nap.itinerario
                 ? await window.Nap.itinerario(itin).catch(() => null) : null;
             if (exacto && exacto.length >= 2) return exacto;
-            const codigo = String(itin.code || '').split(':').pop();
+            // v199: la misma estación llega con códigos distintos según
+            // el conjunto NAP que ganó la ficha. Captura 2026-12-12
+            // 10:01: «Altafulla - Tamarit» es 1536:reg_71502, mientras
+            // renfe-md la guarda como RNF:71502 / RCE:71502. Comparar
+            // el sufijo tal cual (reg_71502 ≠ 71502) dejaba el rescate
+            // sin candidatos y salía la degradación origen-destino,
+            // aunque la fuente sí publica todo el recorrido. Se
+            // normaliza el código (prefijos tipo reg_ fuera, quedan
+            // los dígitos de estación) y, por si el código no casa,
+            // también son candidatas las estaciones con el mismo
+            // nombre o a menos de 300 m: manda luego hora+destino+
+            // línea, así que no se inventa ningún recorrido.
+            const codigoEstacion = c => {
+                const sufijo = String(c || '').split(':').pop();
+                const digitos = sufijo.replace(/\D/g, '');
+                return digitos.length >= 4 ? digitos : sufijo;
+            };
+            const codigo = codigoEstacion(itin.code);
             const d = await ensureRenfeMD().catch(() => null);
-            if (d && codigo) {
+            if (d) {
+                const cerca = x => itin.lat != null && x[2] != null &&
+                    Math.abs(x[2] - itin.lat) < 0.003 &&
+                    Math.abs(x[3] - itin.lon) < 0.004;
                 const idxs = d.stops.map((x, i) => [x, i])
-                    .filter(([x]) => String(x[0]).split(':').pop() === codigo)
+                    .filter(([x]) => (codigo && codigoEstacion(x[0]) === codigo) ||
+                        mismoSitio(x[1], itin.name) || cerca(x))
                     .map(([, i]) => i);
                 let mejor = null;
                 idxs.forEach(idx => {
@@ -4154,8 +4175,12 @@
                         const salidasPat = pat[4] || [];
                         for (let e = 1; e < salidasPat.length; e += 2) {
                             const dep = salidasPat[e] + d._cum[pi][k];
-                            if (itin.salidaMin != null && dep !== itin.salidaMin) continue;
-                            let puntos = 0;
+                            // ±2 min de tolerancia: NAP y horario propio
+                            // redondean la misma salida a veces distinto.
+                            const difMin = itin.salidaMin == null ? 0
+                                : Math.abs(dep - itin.salidaMin);
+                            if (difMin > 2) continue;
+                            let puntos = 3 - difMin;
                             if (mismoSitio(destino, itin.head)) puntos += 4;
                             if (String(linea).toUpperCase() === String(itin.line || '').toUpperCase()) puntos += 2;
                             if (/renfe|rodalies/i.test(itin.op || '')) puntos += 1;
@@ -4163,7 +4188,7 @@
                         }
                     });
                 });
-                if (mejor && mejor.puntos >= 4) {
+                if (mejor && mejor.puntos >= 7) {
                     const pat = d.pats[mejor.pi];
                     const nodes = pat[2].slice(mejor.k).map((si, j, arr) => {
                         const x = d.stops[si];
