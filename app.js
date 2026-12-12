@@ -84,6 +84,9 @@
             'Espera en {x} el {l} hacia {d}. Cuando subas, pulsa OK.':
                 'Espera a {x} el {l} cap a {d}. Quan pugis, prem OK.',
             'OK · Ya he subido': 'OK · Ja he pujat',
+            'OK · Ya voy en este {l} hasta {x}': 'OK · Ja vaig en aquest {l} fins a {x}',
+            'Ya voy en él': 'Ja hi vaig',
+            'en marcha · salió hace {m} min': 'en marxa · va sortir fa {m} min',
             'OK · He subido al {l}': 'OK · He pujat al {l}',
             'Espera el {l} · pulsa OK al subir': 'Espera el {l} · prem OK en pujar'
         });
@@ -94,6 +97,9 @@
             'Espera en {x} el {l} hacia {d}. Cuando subas, pulsa OK.':
                 'Wait at {x} for the {l} towards {d}. When you board, tap OK.',
             'OK · Ya he subido': 'OK · I have boarded',
+            'OK · Ya voy en este {l} hasta {x}': 'OK · I am on this {l} to {x}',
+            'Ya voy en él': 'I am on it',
+            'en marcha · salió hace {m} min': 'under way · left {m} min ago',
             'OK · He subido al {l}': 'OK · I boarded the {l}',
             'Espera el {l} · pulsa OK al subir': 'Wait for the {l} · tap OK when boarding'
         });
@@ -1044,13 +1050,16 @@
 
         // Modelo unificado de salida:
         // { line, color, dest, mins, arriveAt (epoch ms), next, occ, itin }
-        function etaHTML(arriveAt, sched, caducado) {
+        function etaHTML(arriveAt, sched, caducado, enMarcha) {
             const secs = Math.round((arriveAt - Date.now()) / 1000);
             // Un horario no es tiempo real: manda la hora prevista. Antes salía
             // "LLEGANDO" en rojo parpadeando para un bus que quizá no venía.
             if (sched) {
                 const hora = new Date(arriveAt).toLocaleTimeString(lang === 'en' ? 'en-GB' : lang === 'ca' ? 'ca-ES' : 'es-ES', { hour: '2-digit', minute: '2-digit' });
                 if (caducado) return `<div class="bus-time sched">${hora}</div><div class="sched-tag">${t('Horario caducado')}</div>`;
+                // v200: tren ya salido pero aún en marcha (Josep dentro
+                // del R15 10:05 a las 10:12): su tarjeta no desaparece.
+                if (enMarcha || secs < -30) return `<div class="bus-time sched">${hora}</div><div class="sched-tag">${esc(t('en marcha · salió hace {m} min', { m: Math.max(1, Math.round(-secs / 60)) }))}</div>`;
                 return `<div class="bus-time sched">${hora}</div><div class="sched-tag">${Math.max(0, Math.ceil(secs / 60))} ${t('min')} · ${t('horario')}</div>`;
             }
             const tag = '';
@@ -1263,7 +1272,7 @@
             let html = '';
             departures.forEach((d, i) => {
                 const isExpanded = activeRoute && activeRoute.key === d.itinKey;
-                const tight = wSecs && (d.arriveAt - Date.now()) / 1000 < wSecs;
+                const tight = wSecs && !d.enMarcha && d.arriveAt > Date.now() && (d.arriveAt - Date.now()) / 1000 < wSecs;
                 html += `
                     <div class="bus-card ${isExpanded ? 'open' : ''}" style="--line:${d.color}; --i:${i}">
                         <div class="bus-card-content ${isSilent ? 'blink' : ''}" role="button" tabindex="0" aria-label="${esc(d.line)} ${esc(t('hacia'))} ${esc(d.dest)}" onclick="toggleItinerary(${i}, this.parentElement)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleItinerary(${i}, this.parentElement)}">
@@ -1276,7 +1285,7 @@
                                 ${d.occ ? `<div class="occ-badge ${d.occ.high ? 'occ-high' : ''}">${d.occ.icon || '👥'} ${esc(d.occ.label)}${barrasCoches(d.occ.coches)}</div>` : ''}
                                 ${d.alert ? `<div class="occ-badge occ-high" title="${esc(d.alert)}">⚠️ ${esc(d.alert.length > 64 ? d.alert.slice(0, 63) + '…' : d.alert)}</div>` : ''}
                             </div>
-                            <div class="bus-eta">${etaHTML(d.arriveAt, d.sched, d.caducado)}${tight ? '<span class="catch-warn" title="Justo de tiempo llegando andando">🏃</span>' : ''}</div>
+                            <div class="bus-eta">${etaHTML(d.arriveAt, d.sched, d.caducado, d.enMarcha)}${tight ? '<span class="catch-warn" title="Justo de tiempo llegando andando">🏃</span>' : ''}</div>
                             ${d.itin ? '<div class="bus-chevron">▼</div>' : ''}
                         </div>
                         <div class="bus-itinerary" style="display:${isExpanded ? 'block' : 'none'}" onclick="event.stopPropagation()">
@@ -2548,7 +2557,7 @@
             const idxs = [];
             d.stops.forEach((s, i) => { if (String(s[0]).split(':').pop() === code) idxs.push(i); });
             if (!idxs.length) return [];
-            const todos = idxs.flatMap(idx => scheduleDepartures(d, idx, { color: '#EC0000', mode: 'rsched', horizon, individuales: true }))
+            const todos = idxs.flatMap(idx => scheduleDepartures(d, idx, { color: '#EC0000', mode: 'rsched', horizon, individuales: true, recientesMin: 120 }))
                 .sort((a, b) => a.arriveAt - b.arriveAt);
             // El mismo tren sale en los dos horarios con nombres distintos (R15 en
             // Rodalies, REG.EXP. en Media Distancia): uno solo, con el de Rodalies,
@@ -2601,7 +2610,7 @@
             results.forEach(({ dir, data }) => {
                 ((data && data.horario) || []).forEach(t => {
                     const dep = renfeTimeToEpoch(t.horaSalidaReal || t.horaSalida);
-                    if (!dep || dep < now - 60000 || dep > now + 3 * 3600000) return;
+                    if (!dep || dep < now - 120 * 60000 || dep > now + 3 * 3600000) return; // v200: el tren en marcha sigue seleccionable
                     const trainKey = t.cdgoTren + '@' + t.horaSalida;
                     if (seenTrains.has(trainKey)) return;
                     seenTrains.add(trainKey);
@@ -2617,9 +2626,14 @@
             const departures = [];
             groups.forEach(items => {
                 items.sort((a, b) => a.dep - b.dep);
-                items.forEach(f => departures.push({
+                // Solo el último ya salido por línea+destino: el que
+                // puede llevarte dentro, sin llenar la ficha de pasado.
+                const pasados = items.filter(f => f.dep < now - 30000);
+                const elegidos = [...pasados.slice(-1), ...items.filter(f => f.dep >= now - 30000)];
+                elegidos.forEach(f => departures.push({
                     line: f.line, color: renfeColor(f.line), dest: f.destName,
-                    mins: Math.max(0, Math.round((f.dep - now) / 60000)),
+                    mins: Math.round((f.dep - now) / 60000),
+                    enMarcha: f.dep < now - 30000,
                     arriveAt: f.dep,
                     next: f.tren ? `Tren ${f.tren}` : null,
                     occ: f.delayMin >= 2 ? { label: `Retraso +${f.delayMin} min`, high: true }
@@ -2956,7 +2970,7 @@
         // hoy y el de ayer a la vez: los nocturnos codifican la madrugada como
         // horas 24-31 del día anterior, pero también hay viajes escritos como 01:30
         // del día siguiente, y de madrugada conviven los dos.
-        function scheduleDepartures(d, idx, { color, mode, horizon = 480, lineFmt = (x => x), individuales = false }) {
+        function scheduleDepartures(d, idx, { color, mode, horizon = 480, lineFmt = (x => x), individuales = false, recientesMin = 0 }) {
             const now = new Date();
             const nowMin = now.getHours() * 60 + now.getMinutes();
             const dayKey = dt => dt.getFullYear() + String(dt.getMonth() + 1).padStart(2, '0') + String(dt.getDate()).padStart(2, '0');
@@ -2977,7 +2991,7 @@
                     for (const day of days) {
                         if (!day.active.has(svc)) continue;
                         const rel = dep - day.off;      // minutos desde la medianoche de hoy
-                        if (rel < nowMin || rel > nowMin + horizon) continue;
+                        if (rel < nowMin - recientesMin || rel > nowMin + horizon) continue;
                         const clave = p[0] + '|' + p[1];
                         (groups.get(clave) || groups.set(clave, []).get(clave))
                             .push({ dep, rel, arrEnd: sal[e + 1] + hastaFinal, li: p[0], hi: p[1], pi, k,
@@ -2992,14 +3006,20 @@
                 // individuales (tren): una tarjeta por salida, no solo la
                 // primera de cada línea+destino con la siguiente en letra
                 // pequeña. El bus frecuente sigue agrupado por línea.
-                (individuales ? items : items.slice(0, 1)).forEach((f, fi) => {
+                const pasados = items.filter(f => f.rel < nowMin);
+                const futuros = items.filter(f => f.rel >= nowMin);
+                const elegidos = individuales
+                    ? [...pasados.slice(-1), ...futuros]
+                    : futuros.slice(0, 1);
+                elegidos.forEach((f, fi) => {
                 departures.push({
                     line: lineFmt(d.lines[f.li][0]), color, dest: d.heads[f.hi],
                     // Quién lleva la línea. Fuera de Barcelona nadie dice «L268»:
                     // dicen «la Hispano Igualadina». Viene en los horarios
                     // compilados (lines[2]) de FGC, Renfe y el bus de Catalunya.
                     op: (d.lines[f.li] || [])[2] || '',
-                    mins: Math.max(0, f.rel - nowMin), arriveAt: f.at, sched: true,
+                    mins: f.rel - nowMin, enMarcha: f.rel < nowMin,
+                    arriveAt: f.at, sched: true,
                     next: t('Llegada a destino: {t}', { t: fmtSchedMin(f.arrEnd) }) +
                         (!individuales && items[1] ? ' · ' + t('Siguiente: {t}', { t: fmtSchedMin(items[1].dep) }) : ''),
                     occ: null,
@@ -3986,9 +4006,16 @@
                 // parada (sin 📍), se dan por buenas todas menos la primera.
                 const iAqui = nodes.findIndex(n => n.hl);
                 window._itin = { key: d.itinKey, nodes, linea: d.line, dest: d.dest, color: d.color,
-                    modo: d.itin.mode, arriveAt: d.arriveAt, origenIdx: iAqui >= 0 ? iAqui : 0 };
+                    modo: d.itin.mode, arriveAt: d.arriveAt, enMarcha: !!d.enMarcha,
+                    origenIdx: iAqui >= 0 ? iAqui : 0 };
 
-                let html = '<div>' + (nodes.aviso
+                // v200: decir «voy en él» no depende de que exista
+                // marcador del vehículo ni de haber iniciado el viaje
+                // antes de salir. Desde el recorrido desplegado, un
+                // toque entra a bordo hacia el final de esta expedición;
+                // para bajar antes, se toca esa parada y «Ya voy en él».
+                let html = '<div><div class="node-ask itin-ya">' +
+                    `<button type="button" class="na-ya" onclick="confirmaBajada(${nodes.length - 1}, true)">${esc(t('OK · Ya voy en este {l} hasta {x}', { l: d.line, x: nodes[nodes.length - 1].name }))}</button></div>` + (nodes.aviso
                     ? `<div style="color:var(--text-soft); padding:8px 10px; font-weight:600;">${esc(nodes.aviso)}</div>` : '');
                 const latlngs = [];
                 nodes.forEach((n, i) => {
@@ -4060,6 +4087,7 @@
                 <div class="na-q">${esc(t('Cuando subas al {l}, pulsa OK y empieza tu trayecto hasta {x}. Sin recalcular ni cambiar de transporte.', { l: it.linea, x: n.name }))}</div>
                 <div class="na-b">
                     <button class="na-si" onclick="confirmaBajada(${i})">${esc(t('Sí, este mismo'))}</button>
+                    <button class="na-ya" onclick="confirmaBajada(${i}, true)">${esc(t('Ya voy en él'))}</button>
                     <button class="na-no" onclick="this.closest('.node-ask').remove()">${esc(t('No'))}</button>
                 </div>`;
             caja.addEventListener('click', e => e.stopPropagation());
@@ -4079,7 +4107,7 @@
             return !!p(a) && p(a) === p(b);
         };
 
-        function confirmaBajada(i) {
+        async function confirmaBajada(i, yaSubido) {
             const it = window._itin;
             const n = it && it.nodes[i];
             if (!n) return;
@@ -4097,7 +4125,14 @@
             journeyManana = false;
             marcaDestino(n.lat, n.lon, n.name);
             cierraPanelDerecho();            // fuera la ficha: la guía manda, sin taparla
-            startTrip(0);                    // guiado ya, en espera de tu OK al subir
+            await startTrip(0);              // guiado ya, en espera de tu OK al subir
+            // v200: si ya vas dentro (tren salido, marcador ausente o
+            // fuera de pantalla), tu palabra entra a bordo al momento;
+            // el GPS te sitúa donde estés (Torredembarra), no en origen.
+            if (yaSubido) {
+                confirmaEmbarqueOk();
+                if (userPos) map.panTo([userPos.lat, userPos.lon], { animate: true, duration: .5 });
+            }
         }
 
         // Recorrido de un tren de Renfe: no hay orden oficial de estaciones en los

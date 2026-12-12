@@ -371,8 +371,13 @@
         for (const [li, hi, svc, mins, pi, k] of grupos) {
             for (const dia of dias) {
                 if (!dia.activos.has(svc)) continue;
+                // v200: un tren salido hace minutos sigue en la ficha
+                // como «en marcha» (Josep dentro del R15 10:05 a las
+                // 10:12 en Torredembarra): si desaparece al salir, no
+                // puede decirle a la app que va en él.
                 const enHorizonte = mins
-                    .filter(m => m - dia.off >= ahoraMin && m - dia.off <= ahoraMin + horizonteMin);
+                    .filter(m => m - dia.off >= ahoraMin - (esTren ? 120 : 0) &&
+                                 m - dia.off <= ahoraMin + horizonteMin);
                 const proximas = esTren ? enHorizonte : enHorizonte.slice(0, 2);
                 if (!proximas.length) continue;
                 const linea = datos.lines[li] || [];
@@ -382,7 +387,8 @@
                     ...pastillaLegible(linea),
                     op: linea[4] || (stop.operadores || [])[0] || '',
                     dest: (datos.heads || [])[hi] || '',
-                    mins: Math.max(0, salidaMin - dia.off - ahoraMin),
+                    mins: salidaMin - dia.off - ahoraMin,
+                    enMarcha: salidaMin - dia.off < ahoraMin,
                     arriveAt: dia.inicio.getTime() + salidaMin * 60000,
                     sched: true,
                     next: !esTren && proximas[1] != null
@@ -412,7 +418,20 @@
                              : d.line + '|' + d.dest;
             if (!mejores.has(k)) mejores.set(k, d);
         });
-        const lista = [...mejores.values()].slice(0, esTren ? 40 : undefined);
+        const todas = [...mejores.values()];
+        let lista = todas;
+        if (esTren) {
+            // Futuros todos (tope 40); del pasado solo el último por
+            // línea+destino, que es el tren que puede llevarte dentro.
+            const pasadas = new Map();
+            todas.filter(d => d.enMarcha).forEach(d => {
+                const k = d.line + '|' + d.dest;
+                if (!pasadas.has(k) || d.arriveAt > pasadas.get(k).arriveAt) pasadas.set(k, d);
+            });
+            lista = [...pasadas.values(),
+                     ...todas.filter(d => !d.enMarcha).slice(0, 40)]
+                .sort((a, b) => a.arriveAt - b.arriveAt);
+        }
         if (lista.length) return lista;
 
         // Sin salidas hoy: decir cuándo es el próximo servicio real, o que

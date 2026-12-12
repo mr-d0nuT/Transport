@@ -56,8 +56,11 @@ vm.runInContext(codigo, ctx);
         { type: 'train', code: '71502', name: 'Altafulla-Tamarit' }, 240);
     const hora = x => new Date(x.arriveAt).toTimeString().slice(0, 5);
     const haciaFranca = salidas
-        .filter(x => x.dest === 'Barcelona Estació de França')
+        .filter(x => x.dest === 'Barcelona Estació de França' && !x.enMarcha)
         .map(x => `${hora(x)} ${x.line}`);
+    // v200: el último ya salido por línea sigue como «en marcha».
+    assert(salidas.some(x => x.enMarcha && x.dest === 'Barcelona Estació de França'),
+        'tren en marcha conservado en la ficha');
     // Los seis de Adif (Regional = R15 en Rodalies a las 11:05 y 12:05),
     // sin duplicar el mismo tren RNF/RCE.
     assert.deepStrictEqual([...haciaFranca.slice(0, 6)], [

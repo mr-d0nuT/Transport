@@ -22,7 +22,7 @@ const trozo = (desde, hasta) => {
     assert(a >= 0 && b > a, 'trozo ' + desde);
     return app.slice(a, b);
 };
-const codigo = trozo('const mismoSitio =', 'function confirmaBajada')
+const codigo = trozo('const mismoSitio =', 'async function confirmaBajada')
     + trozo('// Recorrido de una salida NAP.', 'async function renfeItinerary');
 const d = JSON.parse(fs.readFileSync(path.join(ROOT, 'renfe-md.json'), 'utf8'));
 d._cum = d.pats.map(p => { const c = [0]; p[3].forEach(m => c.push(c[c.length - 1] + m)); return c; });

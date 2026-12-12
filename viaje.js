@@ -260,7 +260,7 @@
         var velocidad = op.mode === 'RAIL' ? 13 : op.mode === 'SUBWAY' ? 9 : 5; // m/s, estimación honesta
         var rideMs = Math.max(60000, dist / velocidad * 1000 + (tramo.length - 1) * 20000);
         var ahora = op.ahora != null ? op.ahora : Date.now();
-        var dep = op.arriveAt != null && op.arriveAt > ahora - 60000 ? op.arriveAt : ahora;
+        var dep = op.arriveAt != null && op.arriveAt > ahora - 3 * 3600000 ? op.arriveAt : ahora; // v200: tren ya en marcha
         var leg = {
             transitLeg: true, mode: op.mode || 'BUS', _est: true, _directo: true,
             routeShortName: op.linea, routeColor: String(op.color || '').replace(/^#/, '') || null,
