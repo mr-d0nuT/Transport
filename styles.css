@@ -312,6 +312,49 @@
         }
         @keyframes halo { 0% { transform: translate(-50%,-50%) scale(1); opacity: .4; } 100% { transform: translate(-50%,-50%) scale(2.2); opacity: 0; } }
 
+        /* A bordo eres el vehículo: icono del modo actual y un pulse que
+           va ciclando de color. Los anillos son transparentes por dentro
+           y no tapan la línea que va debajo. */
+        .user-vehicle-wrap { position: relative; width: 38px; height: 38px; }
+        .user-vehicle-core {
+            width: 38px; height: 38px; border-radius: 13px; position: relative; z-index: 2;
+            background: linear-gradient(160deg, #174a86, #0b2c55);
+            border: 3px solid #fff; box-shadow: 0 3px 9px rgba(0,0,0,.5);
+            display: flex; align-items: center; justify-content: center; box-sizing: border-box;
+            animation: user-vehicle-color 3.6s linear infinite;
+        }
+        .user-vehicle-pulse {
+            position: absolute; top: 50%; left: 50%; width: 38px; height: 38px;
+            border-radius: 50%; border: 3px solid #0a84ff; background: transparent;
+            transform: translate(-50%,-50%); z-index: 1; pointer-events: none;
+            animation: user-vehicle-pulse 2.4s ease-out infinite,
+                       user-vehicle-ring 3.6s linear infinite;
+        }
+        .user-vehicle-pulse-2 { animation-delay: 1.2s, 0s; }
+        @keyframes user-vehicle-pulse {
+            0% { transform: translate(-50%,-50%) scale(.92); opacity: .95; }
+            70% { opacity: .45; }
+            100% { transform: translate(-50%,-50%) scale(2.15); opacity: 0; }
+        }
+        @keyframes user-vehicle-ring {
+            0% { border-color: #0a84ff; } 20% { border-color: #bf5af2; }
+            40% { border-color: #ff375f; } 60% { border-color: #ff9f0a; }
+            80% { border-color: #30d158; } 100% { border-color: #0a84ff; }
+        }
+        @keyframes user-vehicle-color {
+            0% { box-shadow: 0 3px 9px rgba(0,0,0,.5), 0 0 0 2px #0a84ff; }
+            20% { box-shadow: 0 3px 9px rgba(0,0,0,.5), 0 0 0 2px #bf5af2; }
+            40% { box-shadow: 0 3px 9px rgba(0,0,0,.5), 0 0 0 2px #ff375f; }
+            60% { box-shadow: 0 3px 9px rgba(0,0,0,.5), 0 0 0 2px #ff9f0a; }
+            80% { box-shadow: 0 3px 9px rgba(0,0,0,.5), 0 0 0 2px #30d158; }
+            100% { box-shadow: 0 3px 9px rgba(0,0,0,.5), 0 0 0 2px #0a84ff; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .user-vehicle-pulse, .user-vehicle-core { animation: none; }
+            .user-vehicle-pulse { opacity: .65; }
+            .user-vehicle-pulse-2 { display: none; }
+        }
+
         /* ---------- BUSCADOR ---------- */
         /* Una sola fila: el buscador (número = parada, texto = destino) y casa.
            Las pestañas, el botón "Buscar" y la tarjeta que los envolvía
