@@ -3,3 +3,11 @@
 .claude/
 .wrangler/
 __pycache__/
+
+# NAP fuera de git (v196): datos en la Release nap-data, sitio montado
+/nap/
+/nap-catalog.json
+/nap-catalog-summary.json
+/_site/
+/nap-data-*.tar.gz
+/nap-data-*.json
