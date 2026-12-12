@@ -1,9 +1,9 @@
-// v210: foto H10 de Josep a ~390px: ficha fuera por la derecha y raíl
+// v211: foto H10 de Josep a ~390px: ficha fuera por la derecha y raíl
 // tapándola. Con menú plegado medía 100vw-76; + autoPan no cabía.
 const fs=require('fs'),path=require('path'),assert=require('assert');
 const ROOT=path.join(__dirname,'..'),rd=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
 const html=rd('index.html'),css=rd('styles.css'),est=rd('estimados.js'),veh=rd('vehicles.js');
-assert(html.includes('>v210<')&&html.includes('app.js?v=210')&&rd('sw.js').includes('transport-bcn-v210')&&rd('intro.js').includes('somhi_intro_v210'),'v210 coherente');
+assert(html.includes('>v211<')&&html.includes('app.js?v=211')&&rd('sw.js').includes('transport-bcn-v211')&&rd('intro.js').includes('somhi_intro_v211'),'v211 coherente');
 // Aritmética 390px: ficha 278 + márgenes 54+54 = 386 <= 390.
 const ancho=Math.min(292,390-112); assert.strictEqual(ancho,278);
 assert(ancho+54+54<=390,'ficha+márgenes cabe a 390px');
@@ -17,4 +17,4 @@ for(const src of [est,veh]){
  assert(src.includes('autoPanPaddingTopLeft: [54, 82]')&&src.includes('autoPanPaddingBottomRight: [54, 72]'),'autoPan raíles');
  assert(src.includes('maxWidth: 292'),'maxWidth coherente');
 }
-console.log('✓ v210: ficha H10 contenida a 390px, raíl apartado, nombres completos');
+console.log('✓ v211: ficha H10 contenida a 390px, raíl apartado, nombres completos');

@@ -1050,6 +1050,13 @@
         async function fetchArrivals(stop, isSilent = false) {
             const seq = ++fetchSeq;
             currentStop = stop;
+            // v211: estimados.js necesita saber qué parada miras para
+            // sondear también las siguientes de sus líneas: el bus que
+            // está EN tu parada ya no sale en iTransit de esa parada
+            // (solo el siguiente, a 18:51 en la foto del 47), pero sí
+            // sale en la parada siguiente y se retrocede hasta ti.
+            window.paradaSeleccionada = stop;
+            if (!isSilent && window.Estimados && window.Estimados.refresca) window.Estimados.refresca();
 
             if (!isSilent) {
                 hideError();
@@ -2411,6 +2418,51 @@
         // sus líneas y horario de AMB para las metropolitanas y el NitBus. Los
         // códigos de TMB no pasan de cuatro cifras, así que con uno más largo ni
         // se pregunta a iBus.
+        // v211 (foto 47 en Pau Claris-Aragó, 15:45): el bus parado
+        // delante de Josep ya no salía en iTransit de su parada —solo
+        // el siguiente, a 18:51 de cuenta atrás— y como había directo
+        // de otras líneas, el horario compilado ni se consultaba: la
+        // ficha escondía la llegada inminente. Y el B24 salía dos
+        // veces (iTransit ya trae el namespace AMB y encima se sumaba
+        // ambArrivals). Fusión: directo manda, pero si el horario dice
+        // que un bus de esa línea llega ya (<=3 min o acaba de pasar)
+        // y el directo solo trae uno lejano (>10 min), la tarjeta es
+        // la inminente según horario y el directo queda como siguiente.
+        // Sin duplicados por línea+destino y nada en el pasado.
+        function fusionaBusVivoHorario(live, sched, amb, ahora) {
+            const clave = d => String(d.line || '').toUpperCase() + '|' +
+                String(d.dest || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+            const vigente = d => d && Number.isFinite(d.arriveAt) && d.arriveAt >= ahora - 90000;
+            let out = (live || []).filter(vigente).map(d => ({ ...d }));
+            for (const s of (sched || []).filter(vigente)) {
+                const i = out.findIndex(d => String(d.line).toUpperCase() === String(s.line).toUpperCase());
+                if (i < 0) { out.push({ ...s }); continue; }
+                const directo = out[i];
+                const inminente = s.arriveAt <= ahora + 3 * 60000;
+                const lejano = directo.arriveAt > ahora + 10 * 60000;
+                if (inminente && lejano) {
+                    out[i] = {
+                        ...s,
+                        arriveAt: Math.max(s.arriveAt, ahora),
+                        mins: Math.max(0, Math.round((Math.max(s.arriveAt, ahora) - ahora) / 60000)),
+                        next: t('Siguiente: {t} · en {m} min', {
+                            t: fmtTime(directo.arriveAt),
+                            m: Math.max(0, Math.round((directo.arriveAt - ahora) / 60000))
+                        })
+                    };
+                }
+            }
+            for (const a of (amb || []).filter(vigente)) {
+                const i = out.findIndex(d => clave(d) === clave(a)
+                    || String(d.line).toUpperCase() === String(a.line).toUpperCase());
+                if (i < 0) { out.push({ ...a }); continue; }
+                // mismo bus por dos fuentes: se queda la llegada antes,
+                // pero una sola tarjeta (B24 dos veces en la foto)
+                if (a.arriveAt < out[i].arriveAt - 2 * 60000) out[i] = { ...a };
+            }
+            return out.filter(vigente).sort((x, y) => x.arriveAt - y.arriveAt);
+        }
+
         async function fetchBusArrivals(stop) {
             const tmbCode = String(stop.code || '').length <= 4;
             const [liveRes, ambRes] = await Promise.allSettled([
@@ -2419,23 +2471,23 @@
             ]);
             const live = liveRes.status === 'fulfilled' ? liveRes.value : [];
             let amb = ambRes.status === 'fulfilled' ? ambRes.value : [];
-            // Sin tiempo real (iBus caído, sin cobertura o de madrugada) tiramos
-            // del horario oficial de TMB, que llevamos compilado
+            // Horario compilado siempre que la parada sea TMB: es local
+            // y barato, y v211 lo necesita para no esconder el bus que
+            // está en la parada cuando iTransit ya solo trae el
+            // siguiente lejano. La fusión decide qué manda por línea.
             let sched = [];
-            if (tmbCode && !live.length) {
+            if (tmbCode) {
                 sched = await tmbSchedArrivals(stop).catch(() => []);
-                if (!sched.length && !amb.length) {
+                if (!live.length && !sched.length && !amb.length) {
                     // ni en dos horas: al menos decimos cuándo vuelve a haber
                     sched = await tmbSchedArrivals(stop, 480).catch(() => []);
                     amb = await ambArrivals(stop, 480).catch(() => []);
                 }
-            } else if (live.length) {
-                prefetchTmbSched(stop);
             }
             if (!live.length && !amb.length && !sched.length && liveRes.status === 'rejected') throw liveRes.reason;
             // si TMB ha anulado la parada, su horario ya no vale
             await Promise.race([tmbAvisos(), new Promise(r => setTimeout(r, 800))]);
-            return quitaAnuladas(stop, [...live, ...sched, ...amb]);
+            return quitaAnuladas(stop, fusionaBusVivoHorario(live, sched, amb, Date.now()));
         }
 
         async function fetchMetroArrivals(stop) {
@@ -7901,6 +7953,7 @@ window.PENA_CLIMA = function(it) {
             document.getElementById('results').innerHTML = '';
             muestraParada(false);
             currentStop = null;
+            window.paradaSeleccionada = null;
             setLoading(t("📍 Buscando señal GPS..."));
             routeLayer.clearLayers();
 
@@ -8108,6 +8161,7 @@ window.PENA_CLIMA = function(it) {
                 && !(seccion && seccion.classList.contains('on'))) return;
             stopCountdown();
             currentStop = null;
+            window.paradaSeleccionada = null;
             window._departures = [];
             muestraParada(false);
             // Las llegadas/recorrido de esa parada no quedan flotando en el

@@ -873,6 +873,49 @@
         }
     }
 
+    // v211 (47 parado en Pau Claris-Aragó sin icono): el bus que está
+    // EN la parada seleccionada ya no sale en iTransit de esa parada
+    // —solo el siguiente, a 18:51— y las 5 sondas repartidas podían
+    // no incluir ninguna parada siguiente de su línea. Con una parada
+    // abierta se sondean también las dos siguientes de cada recorrido
+    // que pasa por ella: desde ahí el bus en tu parada llega en
+    // 2-4 min y avance() lo retrocede exactamente hasta ti.
+    function sondasSeleccionada(red, modo) {
+        const sel = window.paradaSeleccionada;
+        const T = TABLA[red];
+        if (!sel || !T || !T.lista || !T.par) return [];
+        if (red === 'amb' && sel.type !== 'bus') return [];
+        if (modo && sel.type && sel.type !== modo) return [];
+        const codigo = String(sel.code != null ? sel.code : (sel.id != null ? sel.id : ''));
+        if (!codigo) return [];
+        const codigos = [codigo];
+        if (red === 'tmb' && sel.type === 'metro') codigos.push('m' + codigo.split(',')[0]);
+        if (red === 'amb') codigos.push(codigo.padStart(6, '0'));
+        const out = [], vistas = new Set();
+        for (const r of T.lista) {
+            for (const cod of codigos) {
+                const k = r.stops.indexOf(cod);
+                if (k < 0) continue;
+                for (const j of [k, k + 1, k + 2]) {
+                    const id = r.stops[j];
+                    if (!id || vistas.has(id)) continue;
+                    const par = T.par.get(id);
+                    if (!par) continue;
+                    vistas.add(id);
+                    out.push({ id: String(id).replace(/^m/, ''), lat: par[1], lon: par[2], peso: 99 });
+                }
+            }
+            if (out.length >= 12) break;
+        }
+        return out.slice(0, 12);
+    }
+    function conSeleccionada(red, sondas, modo) {
+        const extra = sondasSeleccionada(red, modo);
+        if (!extra.length) return sondas;
+        const ids = new Set(sondas.map(x => String(x.id)));
+        return sondas.concat(extra.filter(x => !ids.has(String(x.id))));
+    }
+
     // --- metro ---------------------------------------------------------------
     async function deMetro(b, salida) {
         if (!window.Capas || !window.Capas.on('metro')) return;
@@ -891,7 +934,7 @@
         });
         if (!dentro.length) return;
 
-        const sondas = reparte(dentro, SONDAS_METRO, b);
+        const sondas = conSeleccionada('tmb', reparte(dentro, SONDAS_METRO, b), 'metro');
         const res = await Promise.all(sondas.map(s =>
             fetchJson(`https://api.tmb.cat/v1/imetro/estacions/${s.id}?${TMB_AUTH}`)));
 
@@ -938,7 +981,7 @@
         }
         if (!dentro.length) return;
 
-        const sondas = reparte(dentro, SONDAS_BUS, b);
+        const sondas = conSeleccionada('tmb', reparte(dentro, SONDAS_BUS, b), 'bus');
         const res = await Promise.all(sondas.map(s =>
             fetchJson(`https://api.tmb.cat/v1/itransit/bus/parades/${s.id}?${TMB_AUTH}`)));
 
@@ -951,7 +994,10 @@
                 (l.propers_busos || []).slice(0, 3).forEach(bus => {
                     if (!bus.temps_arribada) return;
                     const seg = (bus.temps_arribada - ahora) / 1000;
-                    if (seg < -60 || seg > 1800) return;
+                    // v211: recién pasado por la sonda (parado en la
+                    // parada o arrancando) sigue pintándose 3 min más
+                    // allá de la sonda, no desaparece al llegar.
+                    if (seg < -180 || seg > 1800) return;
                     // En iTransit los viajes aún no asignados traen id_bus="0":
                     // jamás usar "0" como matrícula o todos los buses sin asignar
                     // de V27 colisionan en un único icono que cruza la ciudad.
@@ -979,7 +1025,7 @@
         }
         if (!dentro.length) return;
 
-        const sondas = reparte(dentro, SONDAS_AMB, b);
+        const sondas = conSeleccionada('amb', reparte(dentro, SONDAS_AMB, b), 'bus');
         const res = await Promise.all(sondas.map(x => ambLiveStop(x.id).catch(() => null)));
         const ahora = Date.now();
         res.forEach((lista, i) => {
@@ -1301,7 +1347,7 @@
         refresca, apaga, aplicaCapas, destaca, marcadoresVisibles,
         get cuantos() { return vivos.size; },
         // para tests de invariantes (distancia a la línea, velocidad)
-        _test: { avance, conElReloj, fraccionArco, paradaFrac, minutosEntre, uEnInstante, instanteEnParada, destinoDesliza, firmaIcono, recorrido, puntoDe, indexa, reparte, esDuplicado, claveEstable, limitaCorreccion, _tabla: TABLA, esParadoEstimado: faltanSeg => faltanSeg <= 3 }
+        _test: { avance, conElReloj, fraccionArco, paradaFrac, minutosEntre, uEnInstante, instanteEnParada, destinoDesliza, firmaIcono, recorrido, puntoDe, indexa, reparte, sondasSeleccionada, conSeleccionada, esDuplicado, claveEstable, limitaCorreccion, _tabla: TABLA, esParadoEstimado: faltanSeg => faltanSeg <= 3 }
     };
 
     const espera = setInterval(() => {
