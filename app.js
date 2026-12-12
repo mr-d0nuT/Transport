@@ -9547,6 +9547,28 @@ window.PENA_CLIMA = function(it) {
         } catch {}
         document.addEventListener('keydown', e => { if (e.key === 'Escape') cierraInterior(); });
 
+        // v205: dónde va el vehículo sobre la línea interior, en % del
+        // ancho de la pista. Las paradas ocupan columnas iguales (el
+        // «···» de hueco pesa un cuarto de columna) y el progreso real
+        // —GPS proyectado o estimación sin GPS, ambos en proj.along—
+        // se interpola entre los centros de las paradas que lo rodean.
+        function posicionVehiculoInterior(ventana, along, hueco) {
+            const n = ventana.length;
+            if (!n || along == null) return null;
+            const total = n + (hueco ? .25 : 0);
+            const centro = i => ((i + (hueco && i === n - 1 ? .25 : 0) + .5) / total) * 100;
+            if (n === 1 || along <= ventana[0].along) return centro(0);
+            if (along >= ventana[n - 1].along) return centro(n - 1);
+            for (let i = 1; i < n; i++) {
+                if (along <= ventana[i].along) {
+                    const a = ventana[i - 1].along, b = ventana[i].along;
+                    const f = b > a ? (along - a) / (b - a) : 0;
+                    return centro(i - 1) + (centro(i) - centro(i - 1)) * f;
+                }
+            }
+            return centro(n - 1);
+        }
+
         function pintaInterior() {
             const caja = document.getElementById('pantallaInterior');
             if (!caja) return;
@@ -9592,8 +9614,8 @@ window.PENA_CLIMA = function(it) {
             const bajada = deTramo[deTramo.length - 1];
             let hueco = false;
             if (bajada && !ventana.includes(bajada) && aBordo) { ventana.push(bajada); hueco = n > 5; }
-            if (!ventana.length) ventana = [{ nombre: leg.from.name, lat: leg.from.lat, lon: leg.from.lon, code: leg.from.stopCode || null },
-                                           { nombre: leg.to.name, lat: leg.to.lat, lon: leg.to.lon, code: leg.to.stopCode || null, ultima: true }];
+            if (!ventana.length) ventana = [{ nombre: leg.from.name, lat: leg.from.lat, lon: leg.from.lon, code: leg.from.stopCode || null, along: projectOnRoute(rt, leg.from.lat, leg.from.lon).along },
+                                           { nombre: leg.to.name, lat: leg.to.lat, lon: leg.to.lon, code: leg.to.stopCode || null, ultima: true, along: projectOnRoute(rt, leg.to.lat, leg.to.lon).along }];
             const proxima = futuras[0] || null;
             const enlacesDe = p => {
                 const claveE = (p.code || p.nombre) + '|' + leg.routeShortName + '|' + (correspData ? 1 : 0) + (metroEstCache ? 1 : 0);
@@ -9626,8 +9648,23 @@ window.PENA_CLIMA = function(it) {
                 + ' · ' + t('Quedan {n} paradas', { n });
             const llegada = leg.endTime && leg.endTime > Date.now() - 60000
                 ? ` · ${esc(t('llega a las {t}', { t: fmtTime(leg.endTime) }))}` : '';
-            const firma = [interiorManual ? 'manual' : 'auto', li, fase, n, proxima && proxima.nombre, ventana.map(p => p.nombre).join('|'), banda, fmtTime(Date.now()), lang].join('§');
-            if (firma === interiorFirma && caja.style.display !== 'none') return;
+            // v205: el vehículo, sobre la línea y encima de ella, donde
+            // estimamos que va: proj.along ya es GPS proyectado o la
+            // estimación sin GPS de v202. Solo a bordo; esperando no
+            // hay vehículo tuyo todavía.
+            const pctVehiculo = aBordo ? posicionVehiculoInterior(ventana, proj.along, hueco) : null;
+            const claveVeh = typeof claveVehiculo === 'function' ? claveVehiculo(leg.mode) : 'tren';
+            const iconoVeh = { tren: '🚆', metro: '🚇', tram: '🚊', bus: '🚌', ferry: '⛴️', vehiculo: '🚆' }[claveVeh] || '🚆';
+            const marcadorVehiculo = pctVehiculo == null ? '' :
+                `<div class="pi-vehiculo pi-vehiculo-${claveVeh}${activeTrip.sinGps ? ' estimado' : ''}" style="left:${pctVehiculo.toFixed(2)}%" aria-hidden="true"><span class="pi-vehiculo-pulse"></span><span class="pi-vehiculo-core">${iconoVeh}</span></div>`;
+            const firma = [interiorManual ? 'manual' : 'auto', li, fase, n, proxima && proxima.nombre, ventana.map(p => p.nombre).join('|'), banda, fmtTime(Date.now()), lang, claveVeh, activeTrip.sinGps ? 'sinGps' : 'gps'].join('§');
+            if (firma === interiorFirma && caja.style.display !== 'none') {
+                // Mismo panel: solo se mueve el vehículo, con transición
+                // CSS, sin repintar paradas ni perder el pulse.
+                const m = caja.querySelector && caja.querySelector('.pi-vehiculo');
+                if (m && pctVehiculo != null) m.style.left = pctVehiculo.toFixed(2) + '%';
+                return;
+            }
             interiorFirma = firma;
             caja.innerHTML = `
                 <div class="pi-head">
@@ -9638,7 +9675,7 @@ window.PENA_CLIMA = function(it) {
                     <span class="pi-clock">${esc(fmtTime(Date.now()))}</span>
                     <button type="button" class="pi-close" onclick="cierraInterior()" aria-label="${esc(t('Cerrar vista interior'))}">✕</button>
                 </div>
-                <div class="pi-track" style="--pi-color:${color}"><div class="pi-rail"></div>${nodos}</div>
+                <div class="pi-track" style="--pi-color:${color}"><div class="pi-rail"></div>${marcadorVehiculo}${nodos}</div>
                 <div class="pi-band${claseBanda}" role="status">${esc(banda)}${!aBordo && it._esperaOk
                     ? ` <button type="button" class="pi-ok" onclick="confirmaEmbarqueOk()">${esc(t('OK · He subido al {l}', { l: leg.routeShortName || leg.mode }))}</button>` : ''}</div>`;
             caja.style.display = 'flex';

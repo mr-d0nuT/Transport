@@ -1,5 +1,5 @@
 'use strict';
-// v204: el panel interior en horizontal desperdiciaba la franja
+// v205: el panel interior en horizontal desperdiciaba la franja
 // inferior: contenido pegado arriba, banda enorme abajo y las
 // correspondencias derramadas sobre el texto de estado. Ahora el
 // alto se reparte, la banda es compacta y nada se solapa.
@@ -52,9 +52,9 @@ assert(css.includes('@media (orientation: landscape)') &&
 // El botón Interior de v203 sigue ahí.
 assert(html.includes('class="trip-interior" onclick="abreInterior()"'),
     'botón Interior v203 intacto');
-assert(html.includes('>v204<') && html.includes('app.js?v=204') &&
-       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v204') &&
-       fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v204'),
-    'v204 coherente');
+assert(html.includes('>v205<') && html.includes('app.js?v=205') &&
+       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v205') &&
+       fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v205'),
+    'v205 coherente');
 
-console.log('✓ v204: panel interior sin franja inferior, banda compacta, correspondencias contenidas');
+console.log('✓ v205: panel interior sin franja inferior, banda compacta, correspondencias contenidas');
