@@ -1,4 +1,44 @@
-// --- 1. INTRO: la gobierna intro.js (saltable, una vez por sesión).
+// --- 0. PANTALLA COMPLETA AL ARRANCAR (v207) ---
+        // Josep quiere la app a pantalla completa desde que arranca,
+        // sin la franja del navegador. Los navegadores exigen un gesto
+        // del usuario para concederla, así que se pide en el primer
+        // toque/clic/tecla en cualquier sitio. Solo una vez por sesión:
+        // si el navegador la deniega o Josep sale a mano, no se vuelve
+        // a forzar en bucle. Instalada como PWA (standalone) ya va sin
+        // barra del navegador: ahí no se molesta.
+        // [v207-pantalla-completa]
+        (function pantallaCompletaAlPrimerGesto() {
+            try {
+                const instalada = (window.matchMedia &&
+                    (window.matchMedia('(display-mode: standalone)').matches ||
+                     window.matchMedia('(display-mode: fullscreen)').matches)) ||
+                    window.navigator.standalone === true;
+                if (instalada || document.fullscreenElement) return;
+                const gestos = ['pointerdown', 'touchstart', 'click', 'keydown'];
+                let pedido = false;
+                const alPrimerGesto = () => {
+                    if (pedido || window.__somhiPantallaCompletaPedida) return;
+                    pedido = true;
+                    // v208: bandera compartida con intro.js, que pide
+                    // la pantalla completa al tocar la intro; quien
+                    // llegue primero la pide y el otro no repite.
+                    window.__somhiPantallaCompletaPedida = true;
+                    gestos.forEach(g => window.removeEventListener(g, alPrimerGesto, true));
+                    try {
+                        if (document.fullscreenElement) return;
+                        const raiz = document.documentElement;
+                        const pedir = raiz && (raiz.requestFullscreen || raiz.webkitRequestFullscreen);
+                        if (!pedir) return;
+                        const r = pedir.call(raiz);
+                        if (r && typeof r.catch === 'function') r.catch(() => {});
+                    } catch {}
+                };
+                gestos.forEach(g => window.addEventListener(g, alPrimerGesto, { capture: true, passive: true }));
+            } catch {}
+        })();
+        // [/v207-pantalla-completa]
+
+        // --- 1. INTRO: la gobierna intro.js (saltable, una vez por sesión).
         // Red de seguridad: si intro.js fallara, el splash no tapa la app.
         setTimeout(() => {
             const splash = document.getElementById('splash-screen');
@@ -9541,9 +9581,12 @@ window.PENA_CLIMA = function(it) {
             if (!c || c.style.display === 'none') return;
             interiorManual = false; interiorOculta = true;
             interiorOcultaEnHorizontal = esHorizontal(); interiorFirma = '';
-            // v206: salir también de la pantalla completa pedida al abrir
+            // v206: salir también de la pantalla completa pedida al abrir.
+            // v207: solo si la pantalla completa es del panel; si es de
+            // toda la app (primer gesto al arrancar), cerrar el panel
+            // no debe sacar a Josep de la pantalla completa.
             try {
-                if (document.fullscreenElement && document.exitFullscreen) {
+                if (document.fullscreenElement === c && document.exitFullscreen) {
                     const r = document.exitFullscreen();
                     if (r && typeof r.catch === 'function') r.catch(() => {});
                 }

@@ -124,7 +124,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v206'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v208'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -133,8 +133,8 @@ assert(!introSrc.includes('firmaSonora();\n        temporizador') && introSrc.in
 assert(introSrc.includes('prefers-reduced-motion'), 'la intro respeta prefers-reduced-motion');
 const durIntro = Number((introSrc.match(/DURACION_MS = (\d+)/) || [])[1]);
 assert(durIntro >= 3000 && durIntro <= 3500, `v180 ventana larga para tocar y oír la firma (${durIntro} ms)`);
-assert(introSrc.includes("localStorage.getItem(CLAVE_SONIDO) !== '0'") && introSrc.includes('Primer toque en cualquier sitio'),
-    'v180: sonido por defecto, mute explícito respetado, primer toque reproduce');
+assert(introSrc.includes("localStorage.getItem(CLAVE_SONIDO) !== '0'") && introSrc.includes('El toque que pide la intro: pantalla completa + melodía'),
+    'v180/v208: sonido por defecto, mute explícito respetado, el toque pedido reproduce');
 console.log('✓ Intro verificada: líneas al dónut, saltable, sonido con gesto y mute');
 
 // 3E. Català per defecte, elecció guardada respectada (app + intro)
@@ -148,9 +148,9 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v206<') &&
-    swSrc.includes('transport-bcn-v206') && swSrc.includes("const VER = 'v=206'"),
-    'document, versió i caché en v206 amb lang=ca');
+assert(html.includes('<html lang="ca">') && html.includes('>v208<') &&
+    swSrc.includes('transport-bcn-v208') && swSrc.includes("const VER = 'v=208'"),
+    'document, versió i caché en v208 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
 
