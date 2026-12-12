@@ -65,6 +65,7 @@
     let manifiesto = null, manifiestoReq = null;
     const cargadas = new Map();        // clave celda -> [paradas crudas]
     const horarios = new Map();        // trozo -> datos h/
+    const patrones = new Map();        // id -> recorrido exacto p/
     const pidiendo = new Map();        // clave -> Promise
     let versionCargadas = 0;
     let region = null;
@@ -367,7 +368,7 @@
         const esTren = stop.modoIcono === 'train' ||
             (stop.modos || []).map(String).some(m => ES_RAIL[m]);
         const encontradas = [];
-        for (const [li, hi, svc, mins] of grupos) {
+        for (const [li, hi, svc, mins, pi, k] of grupos) {
             for (const dia of dias) {
                 if (!dia.activos.has(svc)) continue;
                 const enHorizonte = mins
@@ -387,8 +388,16 @@
                     next: !esTren && proximas[1] != null
                         ? T('Siguiente: {t}', { t: fmtMin(proximas[1]) }) : null,
                     occ: null,
-                    itinKey: `nap:${linea[6] || linea[0]}:${hi}:${salidaMin}`,
-                    itin: { mode: 'nap', line: linea[0] || '', head: (datos.heads || [])[hi] || '' }
+                    itinKey: `nap:${linea[6] || linea[0]}:${hi}:${salidaMin}:${pi || ''}:${k || 0}`,
+                    // v198: la salida lleva su patrón exacto y su posición
+                    // en él. Sin esto, desplegarla caía en tramItinerary
+                    // (el else de toggleItinerary) y salía «Línia no
+                    // disponible» aunque el recorrido existiera.
+                    itin: { mode: 'nap', line: linea[0] || '',
+                            head: (datos.heads || [])[hi] || '', pi, k,
+                            code: stop.code, name: stop.name,
+                            lat: stop.lat, lon: stop.lon, salidaMin,
+                            op: linea[4] || '' }
                 });
                 });
             }
@@ -425,7 +434,7 @@
             const inicioRef = new Date(+fechaRef.slice(0, 4),
                 +fechaRef.slice(4, 6) - 1, +fechaRef.slice(6, 8)).getTime();
             const deRef = [];
-            for (const [li, hi, svc, mins] of grupos) {
+            for (const [li, hi, svc, mins, pi, k] of grupos) {
                 if (!activosRef.has(svc) || !mins.length) continue;
                 const linea = datos.lines[li] || [];
                 (esTren ? mins : mins.slice(0, 1)).forEach(salidaMin => {
@@ -441,8 +450,16 @@
                     next: !esTren && mins[1] != null
                         ? T('Siguiente: {t}', { t: fmtMin(mins[1]) }) : null,
                     occ: null,
-                    itinKey: `nap:${linea[6] || linea[0]}:${hi}:${salidaMin}`,
-                    itin: { mode: 'nap', line: linea[0] || '', head: (datos.heads || [])[hi] || '' }
+                    itinKey: `nap:${linea[6] || linea[0]}:${hi}:${salidaMin}:${pi || ''}:${k || 0}`,
+                    // v198: la salida lleva su patrón exacto y su posición
+                    // en él. Sin esto, desplegarla caía en tramItinerary
+                    // (el else de toggleItinerary) y salía «Línia no
+                    // disponible» aunque el recorrido existiera.
+                    itin: { mode: 'nap', line: linea[0] || '',
+                            head: (datos.heads || [])[hi] || '', pi, k,
+                            code: stop.code, name: stop.name,
+                            lat: stop.lat, lon: stop.lon, salidaMin,
+                            op: linea[4] || '' }
                 });
                 });
             }
@@ -463,6 +480,31 @@
     const fmtMin = m => String(Math.floor(m / 60) % 24).padStart(2, '0') +
         ':' + String(m % 60).padStart(2, '0');
     function conAviso(lista, aviso) { lista.aviso = aviso; return lista; }
+
+    // Recorrido exacto de una salida NAP: el patrón compilado de esa
+    // expedición (p/<id>.json), desde esta parada hasta el final.
+    async function itinerario(itin) {
+        if (!itin || !itin.pi) return null;   // datos anteriores a v198
+        if (!patrones.has(itin.pi)) {
+            const r = await fetch(BASE + 'p/' + itin.pi + '.json')
+                .catch(() => null);
+            patrones.set(itin.pi, r && r.ok ? await r.json().catch(() => null) : null);
+        }
+        const pat = patrones.get(itin.pi);
+        const nodos = (pat && pat.nodes) || [];
+        if (nodos.length < 2) return null;
+        let k = Number.isInteger(itin.k) ? itin.k : -1;
+        if (!nodos[k] || nodos[k][0] !== itin.code) {
+            k = nodos.findIndex(n => n[0] === itin.code);
+        }
+        if (k < 0 || k >= nodos.length - 1) return null;
+        return nodos.slice(k).map((n, j, arr) => ({
+            code: n[0], name: n[1], lat: n[2], lon: n[3],
+            hl: j === 0 || j === arr.length - 1,
+            horaMin: itin.salidaMin != null
+                ? itin.salidaMin + (n[4] - nodos[k][4]) : null
+        }));
+    }
 
     // --- búsqueda acotada y honesta -----------------------------------------
     function busca(q) {
@@ -617,7 +659,7 @@
     }
 
     window.Nap = {
-        aseguraViewport, aseguraZona, paradasCargadas, salidas, busca, pintaPanel,
+        aseguraViewport, aseguraZona, paradasCargadas, salidas, itinerario, busca, pintaPanel,
         precargaRegion, olvidaRegion, resumenRegion, cargaManifiesto,
         get region() { return region; },
         get regionElegida() { return regionElegida; },

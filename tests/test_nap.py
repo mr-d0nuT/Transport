@@ -173,8 +173,18 @@ class TestNap(unittest.TestCase):
         self.assertNotIn("L3", lineas)
         self.assertEqual(lineas["1"][4], "LocalBus")
         self.assertEqual(lineas["1"][6], "1:l1")    # route_id prefijado
-        salidas = [m for li, _hi, _svc, mins in horarios["stops"]["1:s1"]
-                   if horarios["lines"][li][0] == "1" for m in mins]
+        grupos1 = [g for g in horarios["stops"]["1:s1"]
+                   if horarios["lines"][g[0]][0] == "1"]
+        salidas = [m for _li, _hi, _svc, mins, _pi, _k in grupos1 for m in mins]
+        # v198: cada grupo lleva patrón exacto + posición, y el fichero
+        # del patrón trae el recorrido real de esa expedición.
+        pi, k = grupos1[0][4], grupos1[0][5]
+        self.assertEqual(k, 0)
+        with open(os.path.join(out, "p", f"{pi}.json"), encoding="utf-8") as f:
+            patron = json.load(f)
+        self.assertEqual([n[1] for n in patron["nodes"]],
+                         ["Plaza Mayor", "Estación"])
+        self.assertEqual(patron["nodes"][1][4], 10)
         # 08:00 y 09:00 del urbano; la copia nacional no duplica salidas.
         self.assertEqual(sorted(salidas), [480, 540])
         self.assertTrue(horarios["dates"])
