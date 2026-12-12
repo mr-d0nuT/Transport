@@ -9,8 +9,12 @@ concurrency:
   group: datos-main
   cancel-in-progress: false
 
+# contents: write solo para publicar la Release «nap-data» y disparar el
+# despliegue de Pages. Ya no se commitea nap/ a main: el historial no
+# engorda cada semana (docs/nap-fuera-de-git.md).
 permissions:
   contents: write
+  actions: write
 
 jobs:
   build:
@@ -64,17 +68,45 @@ jobs:
             nap/celdas.json
           if-no-files-found: ignore
           retention-days: 14
-      - name: Commit si hay cambios
+      - name: Empaquetar los datos validados (fuera de git)
+        # Solo se llega aquí con validate_nap.py en verde: una compilación
+        # mala nunca sustituye a la buena publicada.
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -A nap nap-catalog.json nap-catalog-summary.json
-          git diff --cached --quiet && echo "Sin cambios" || git commit -m "España entera desde el NAP (celdas) actualizada"
-          empujado=0
-          for intento in 1 2 3 4 5; do
-            if git push; then empujado=1; break; fi
-            echo "Push rechazado (intento $intento): rebase y reintento"
-            git pull --rebase --autostash origin main || exit 1
-            sleep $((intento * 5))
-          done
-          [ "$empujado" = 1 ] || { echo "No se ha podido empujar tras 5 intentos"; exit 1; }
+          python3 scripts/nap_release.py pack --source . --out-dir /tmp/nap-release
+          archivo=$(python3 -c "import json;print(json.load(open('/tmp/nap-release/nap-data-current.json'))['archive'])")
+          python3 scripts/nap_release.py verify \
+            --archive "/tmp/nap-release/$archivo" \
+            --metadata /tmp/nap-release/nap-data-current.json
+      - name: Artefacto de respaldo (90 días)
+        uses: actions/upload-artifact@v4
+        with:
+          name: nap-data
+          path: /tmp/nap-release/
+          retention-days: 90
+      - name: Publicar en la Release «nap-data» y republicar la web
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Release durable y gratuita en repo público: assets versionados
+          # inmutables + puntero nap-data-current.json. Se conservan las
+          # 4 últimas versiones para poder volver atrás repuntando.
+          if ! gh release view nap-data >/dev/null 2>&1; then
+            gh release create nap-data --prerelease --target main \
+              --title "Datos NAP compilados (celdas)" \
+              --notes "Assets versionados que el workflow de Pages descarga, verifica (SHA-256) y desempaqueta en el sitio. No borrar: sin esto la web no tiene datos de España. Ver docs/nap-fuera-de-git.md."
+          fi
+          gh release upload nap-data /tmp/nap-release/* --clobber
+          # Poda: fuera las versiones anteriores a las 4 últimas.
+          gh api "repos/${{ github.repository }}/releases/tags/nap-data" \
+            --jq '.assets[] | select(.name | test("^nap-data-[0-9]{4}-.*\\.tar\\.gz$")) | [.created_at, .id, .name] | @tsv' \
+            | sort | head -n -4 | while IFS=$(printf '\t') read -r _ id nombre; do
+                echo "Podando $nombre"
+                gh api -X DELETE "repos/${{ github.repository }}/releases/assets/$id"
+                meta_id=$(gh api "repos/${{ github.repository }}/releases/tags/nap-data" \
+                  --jq ".assets[] | select(.name == \"${nombre%.tar.gz}.json\") | .id")
+                [ -n "$meta_id" ] && gh api -X DELETE \
+                  "repos/${{ github.repository }}/releases/assets/$meta_id" || true
+              done
+          # workflow_dispatch es la excepción que GITHUB_TOKEN sí puede
+          # disparar: la web se republica con los datos nuevos.
+          gh workflow run pages.yml --ref main

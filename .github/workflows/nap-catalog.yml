@@ -8,7 +8,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   audit:
@@ -23,10 +23,13 @@ jobs:
         env:
           NAP_API_KEY: ${{ secrets.NAP_API_KEY }}
         run: python3 scripts/nap_catalog.py
-      - name: Guardar el resumen en la rama
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add nap-catalog-summary.json nap-catalog.json
-          git diff --cached --quiet && echo "Sin cambios" || git commit -m "Auditoría del catálogo del NAP"
-          git push origin HEAD:${{ github.ref_name }}
+      # Sin commit: el catálogo viaja dentro del asset de la Release
+      # «nap-data» que publica nap.yml; aquí solo queda como artefacto.
+      - name: Guardar el catálogo como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: nap-catalogo
+          path: |
+            nap-catalog.json
+            nap-catalog-summary.json
+          retention-days: 90
