@@ -4324,15 +4324,21 @@
                             if (mismoSitio(destino, itin.head)) puntos += 4;
                             if (String(linea).toUpperCase() === String(itin.line || '').toUpperCase()) puntos += 2;
                             if (/renfe|rodalies/i.test(itin.op || '')) puntos += 1;
-                            if (!mejor || puntos > mejor.puntos) mejor = { pi, k, puntos };
+                            if (!mejor || puntos > mejor.puntos) mejor = { pi, k, puntos, dep };
                         }
                     });
                 });
                 if (mejor && mejor.puntos >= 7) {
                     const pat = d.pats[mejor.pi];
+                    const cum = d._cum[mejor.pi] || [];
                     const nodes = pat[2].slice(mejor.k).map((si, j, arr) => {
                         const x = d.stops[si];
-                        return { name: x[1], lat: x[2], lon: x[3],
+                        // v206: hora real por parada (horario Renfe),
+                        // anclada a tu salida NAP si la trae
+                        const horaMin = cum[mejor.k + j] != null && cum[mejor.k] != null
+                            ? (itin.salidaMin != null ? itin.salidaMin : mejor.dep) + (cum[mejor.k + j] - cum[mejor.k])
+                            : null;
+                        return { name: x[1], lat: x[2], lon: x[3], horaMin,
                                  hl: j === 0 || j === arr.length - 1 };
                     });
                     if (nodes.length >= 2) return nodes;
@@ -4423,9 +4429,13 @@
             const d = await cargar();
             const p = d.pats[itin.pi];
             if (!p) throw new Error(t('No encuentro el recorrido de este bus.'));
+            const cum = d._cum[itin.pi] || [];
             const nodes = p[2].slice(Math.max(0, itin.k || 0)).map((si, j, arr) => {
                 const s = d.stops[si];
-                return { name: s[1], lat: s[2], lon: s[3], hl: j === 0 || j === arr.length - 1 };
+                // v206: hora de paso real según horario compilado
+                const horaMin = itin.dep != null && cum[(itin.k || 0) + j] != null && cum[itin.k || 0] != null
+                    ? itin.dep + (cum[(itin.k || 0) + j] - cum[itin.k || 0]) : null;
+                return { name: s[1], lat: s[2], lon: s[3], hl: j === 0 || j === arr.length - 1, horaMin };
             });
             if (nodes.length < 2) throw new Error(t('No encuentro el recorrido de este bus.'));
             return nodes;
@@ -7460,9 +7470,9 @@ window.PENA_CLIMA = function(it) {
             // tramos del planner: vienen con las paradas intermedias
             if (l.intermediateStops && l.intermediateStops.length) {
                 const out = [];
-                if (l.from && l.from.lat != null) out.push({ name: l.from.name, lat: l.from.lat, lon: l.from.lon });
-                l.intermediateStops.forEach(s => { if (s.lat != null) out.push({ name: s.name, lat: s.lat, lon: s.lon }); });
-                if (l.to && l.to.lat != null) out.push({ name: l.to.name, lat: l.to.lat, lon: l.to.lon });
+                if (l.from && l.from.lat != null) out.push({ name: l.from.name, lat: l.from.lat, lon: l.from.lon, arrival: l.startTime || null });
+                l.intermediateStops.forEach(s => { if (s.lat != null) out.push({ name: s.name, lat: s.lat, lon: s.lon, arrival: s.arrival != null ? s.arrival : (s.departure != null ? s.departure : null) }); });
+                if (l.to && l.to.lat != null) out.push({ name: l.to.name, lat: l.to.lat, lon: l.to.lon, arrival: l.endTime || null });
                 return out.length > 1 ? out : null;
             }
             // FGC compuesto: patrón real del open data, cortado en la bajada
@@ -8391,7 +8401,7 @@ window.PENA_CLIMA = function(it) {
                 if (!stops || activeTrip !== ref) return;
                 stops.forEach((st, i) => {
                     if (st.lat == null) return;
-                    paradas.push({ li, nombre: st.name, lat: st.lat, lon: st.lon, code: st.code || st.stopCode || null, along: projectOnRoute(rt, st.lat, st.lon).along, ultima: i === stops.length - 1 });
+                    paradas.push({ li, nombre: st.name, lat: st.lat, lon: st.lon, code: st.code || st.stopCode || null, arrival: st.arrival != null ? st.arrival : (st.departure != null ? st.departure : null), along: projectOnRoute(rt, st.lat, st.lon).along, ultima: i === stops.length - 1 });
                 });
                 paradas.sort((a, b) => a.along - b.along);
                 ref.paradas = paradas;
@@ -9511,8 +9521,35 @@ window.PENA_CLIMA = function(it) {
                 if (so && typeof so.unlock === 'function') so.unlock();
             } catch {}
             pintaInterior();
+            // v206: en Chrome la barra de navegación del navegador
+            // dejaba una franja gris enorme bajo el panel. Con el
+            // gesto del botón se pide pantalla completa del panel;
+            // si el navegador la deniega, el panel funciona igual.
+            // El giro automático no la pide (sin gesto no la daría).
+            try {
+                const caja = document.getElementById('pantallaInterior');
+                const destino = caja && caja.style.display !== 'none' ? caja : document.documentElement;
+                const pedir = destino && (destino.requestFullscreen || destino.webkitRequestFullscreen);
+                if (pedir && !document.fullscreenElement) {
+                    const r = pedir.call(destino);
+                    if (r && typeof r.catch === 'function') r.catch(() => {});
+                }
+            } catch {}
         }
-        function cierraInterior() { const c = document.getElementById('pantallaInterior'); if (!c || c.style.display === 'none') return; interiorManual = false; interiorOculta = true; interiorOcultaEnHorizontal = esHorizontal(); interiorFirma = ''; pintaInterior(); }
+        function cierraInterior() {
+            const c = document.getElementById('pantallaInterior');
+            if (!c || c.style.display === 'none') return;
+            interiorManual = false; interiorOculta = true;
+            interiorOcultaEnHorizontal = esHorizontal(); interiorFirma = '';
+            // v206: salir también de la pantalla completa pedida al abrir
+            try {
+                if (document.fullscreenElement && document.exitFullscreen) {
+                    const r = document.exitFullscreen();
+                    if (r && typeof r.catch === 'function') r.catch(() => {});
+                }
+            } catch {}
+            pintaInterior();
+        }
         // Al girar, repinta varias veces hasta que las medidas se asientan:
         // dentro del tren el GPS puede tardar y no debe hacer falta un fix
         // nuevo para que aparezca la pantalla interior.
@@ -9569,6 +9606,35 @@ window.PENA_CLIMA = function(it) {
             return centro(n - 1);
         }
 
+        // v206: hora estimada de llegada a cada parada del panel.
+        // Solo si la fuente trae hora real por parada (arrival): se
+        // corrige con el retraso observado —dónde deberías ir según
+        // horario frente a dónde vas (GPS o estimación sin GPS)—. Sin
+        // hora de la fuente no se inventa ninguna.
+        function horasInterior(deTramo, along, aBordo, ahora) {
+            const conHora = (deTramo || []).filter(p => p && p.arrival != null && p.along != null)
+                .slice().sort((a, b) => a.along - b.along);
+            if (!conHora.length) return new Map();
+            let retraso = 0;
+            if (aBordo && along != null && conHora.length >= 2 &&
+                along > conHora[0].along && along < conHora[conHora.length - 1].along) {
+                for (let i = 1; i < conHora.length; i++) {
+                    if (along <= conHora[i].along) {
+                        const a = conHora[i - 1], b = conHora[i];
+                        const f = b.along > a.along ? (along - a.along) / (b.along - a.along) : 0;
+                        const tHorario = a.arrival + (b.arrival - a.arrival) * f;
+                        retraso = ahora - tHorario;
+                        break;
+                    }
+                }
+                // Ni adelantos ni retrasos absurdos por un GPS raro
+                retraso = Math.max(-10 * 60000, Math.min(90 * 60000, retraso));
+            }
+            const out = new Map();
+            conHora.forEach(p => out.set(p, p.arrival + retraso));
+            return out;
+        }
+
         function pintaInterior() {
             const caja = document.getElementById('pantallaInterior');
             if (!caja) return;
@@ -9602,6 +9668,7 @@ window.PENA_CLIMA = function(it) {
                 deTramo = leg._stops.filter(st => st.lat != null).map((st, i, arr) => ({
                     li, nombre: st.name, lat: st.lat, lon: st.lon,
                     code: st.code || st.stopCode || null,
+                    arrival: st.arrival != null ? st.arrival : (st.departure != null ? st.departure : null),
                     along: projectOnRoute(rt, st.lat, st.lon).along,
                     ultima: i === arr.length - 1
                 })).sort((a, b) => a.along - b.along);
@@ -9625,16 +9692,20 @@ window.PENA_CLIMA = function(it) {
                     ls = metroLinksAt(p, leg.routeShortName, metroEstCache);
                 ls = ls.slice(0, 5); interiorEnlacesCache.set(claveE, ls); return ls;
             };
+            const horas = horasInterior(deTramo, proj.along, aBordo, Date.now());
+            const omitida = hueco ? futuras[5] : null;   // primera que no cabe tras el «···»
+            const horaDe = p => horas.has(p) ? fmtTime(horas.get(p)) : '';
             const nodos = ventana.map((p, i) => {
                 const esProxima = proxima && p === proxima;
                 const esBajada = bajada ? p === bajada : p.ultima;
                 const esActual = !esProxima && pasadas.length && p === pasadas[pasadas.length - 1] && aBordo;
                 const badges = enlacesDe(p).map(([nom, col, kind]) =>
                     `<span class="pi-badge${kind === 'B' ? ' bus' : ' quad'}" style="background:${String(col).startsWith('#') ? col : '#' + col}">${esc(nom)}</span>`).join('');
-                return `${hueco && i === ventana.length - 1 ? '<div class="pi-hueco">···</div>' : ''}
+                return `${hueco && i === ventana.length - 1 ? `<div class="pi-hueco" title="${esc(omitida ? omitida.nombre : '')}">···${omitida && horaDe(omitida) ? `<span class="pi-hueco-hora">${esc(horaDe(omitida))}</span>` : ''}</div>` : ''}
                 <div class="pi-stop${esProxima ? ' proxima' : ''}${esBajada ? ' bajada' : ''}${esActual ? ' actual' : ''}">
                     <div class="pi-dot" style="border-color:${color}"></div>
                     <div class="pi-name">${esc(p.nombre)}</div>
+                    ${horaDe(p) ? `<div class="pi-time">${esc(horaDe(p))}</div>` : ''}
                     ${esBajada && aBordo ? `<div class="pi-tag">${esc(t('Tu parada de bajada'))}</div>` : ''}
                     ${badges ? `<div class="pi-badges">${badges}</div>` : ''}
                 </div>`;
@@ -9657,7 +9728,7 @@ window.PENA_CLIMA = function(it) {
             const iconoVeh = { tren: '🚆', metro: '🚇', tram: '🚊', bus: '🚌', ferry: '⛴️', vehiculo: '🚆' }[claveVeh] || '🚆';
             const marcadorVehiculo = pctVehiculo == null ? '' :
                 `<div class="pi-vehiculo pi-vehiculo-${claveVeh}${activeTrip.sinGps ? ' estimado' : ''}" style="left:${pctVehiculo.toFixed(2)}%" aria-hidden="true"><span class="pi-vehiculo-pulse"></span><span class="pi-vehiculo-core">${iconoVeh}</span></div>`;
-            const firma = [interiorManual ? 'manual' : 'auto', li, fase, n, proxima && proxima.nombre, ventana.map(p => p.nombre).join('|'), banda, fmtTime(Date.now()), lang, claveVeh, activeTrip.sinGps ? 'sinGps' : 'gps'].join('§');
+            const firma = [interiorManual ? 'manual' : 'auto', li, fase, n, proxima && proxima.nombre, ventana.map(p => p.nombre + '@' + horaDe(p)).join('|'), omitida ? horaDe(omitida) : '', banda, fmtTime(Date.now()), lang, claveVeh, activeTrip.sinGps ? 'sinGps' : 'gps'].join('§');
             if (firma === interiorFirma && caja.style.display !== 'none') {
                 // Mismo panel: solo se mueve el vehículo, con transición
                 // CSS, sin repintar paradas ni perder el pulse.

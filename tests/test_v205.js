@@ -1,5 +1,5 @@
 'use strict';
-// v205: en el panel interior faltaba el vehículo: ahora el tren (o el
+// v206: en el panel interior faltaba el vehículo: ahora el tren (o el
 // modo que sea) va dibujado encima de la línea, donde estimamos que
 // está entre paradas según el progreso GPS o la estimación sin GPS,
 // con pulse de colores y movimiento suave entre actualizaciones.
@@ -24,10 +24,10 @@ assert(css.includes('.pi-vehiculo-pulse {') &&
     'pulse de ciclo de colores');
 assert(css.includes('.pi-vehiculo.estimado .pi-vehiculo-core { border-style: dashed; }'),
     'sin GPS: borde discontinuo honesto');
-assert(html.includes('>v205<') && html.includes('app.js?v=205') &&
-       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v205') &&
-       fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v205'),
-    'v205 coherente');
+assert(html.includes('>v206<') && html.includes('app.js?v=206') &&
+       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v206') &&
+       fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v206'),
+    'v206 coherente');
 
 // --- Comportamiento: R15 entre Vilanova y Sants, como la captura ---
 const iDesde = app.indexOf('let interiorOculta');
@@ -116,4 +116,4 @@ ctx.activeTrip.sinGps = false;
 ctx.pintaInterior();
 assert(!caja.innerHTML.includes('pi-vehiculo'), 'esperando no se dibuja vehículo');
 
-console.log('✓ v205: tren sobre la línea interior entre Vilanova y Sants, pulse y avance suave');
+console.log('✓ v206: tren sobre la línea interior entre Vilanova y Sants, pulse y avance suave');

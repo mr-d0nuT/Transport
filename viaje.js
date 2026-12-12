@@ -269,7 +269,16 @@
             to: { name: tramo[tramo.length - 1].name, lat: tramo[tramo.length - 1].lat, lon: tramo[tramo.length - 1].lon },
             startTime: dep, endTime: dep + rideMs, duration: rideMs / 1000, distance: dist,
             intermediateStops: null,
-            _stops: tramo.map(function (n) { return { name: n.name, lat: n.lat, lon: n.lon, code: n.code || null }; }),
+            // v206: la hora real de cada parada viaja con el directo:
+            // arrival en ms si la fuente la da, o horaMin (minutos del
+            // servicio) anclada a la salida de tu parada. Sin hora de
+            // la fuente no se inventa ninguna.
+            _stops: tramo.map(function (n) {
+                var llegada = n.arrival != null ? n.arrival
+                    : (n.horaMin != null && tramo[0].horaMin != null
+                        ? dep + (n.horaMin - tramo[0].horaMin) * 60000 : null);
+                return { name: n.name, lat: n.lat, lon: n.lon, code: n.code || null, arrival: llegada };
+            }),
             _pts: tramo.map(function (n) { return [n.lat, n.lon]; }),
         };
         return {
