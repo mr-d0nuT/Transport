@@ -12,10 +12,10 @@ const ROOT = path.join(__dirname, '..');
 const app = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 
-assert(html.includes('>v209<') && html.includes('app.js?v=209') &&
-       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v209') &&
-       fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v209'),
-    'v209 coherente');
+assert(html.includes('>v210<') && html.includes('app.js?v=210') &&
+       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v210') &&
+       fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v210'),
+    'v210 coherente');
 assert(app.includes('document.fullscreenElement === c'),
     'cerrar Interior no sale de la pantalla completa de la app');
 
@@ -52,7 +52,7 @@ function escenario({ standalone = false, pedir } = {}) {
 
 // Primer gesto en cualquier sitio: pide fullscreen del documento una vez
 const a = escenario();
-// v209: pointerdown/touchstart no consumen el gesto (Chrome denegaba
+// v210: pointerdown/touchstart no consumen el gesto (Chrome denegaba
 // fullscreen en la bajada y no se podía reintentar en el click).
 assert.strictEqual(a.oyentes.size, 2, 'escucha clic/tecla al arrancar');
 assert.ok(!a.oyentes.has('pointerdown') && !a.oyentes.has('touchstart'),

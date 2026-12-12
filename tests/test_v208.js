@@ -13,10 +13,10 @@ const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const css = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8');
 const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 
-assert(html.includes('>v209<') && html.includes('app.js?v=209') &&
-       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v209') &&
-       introSrc.includes('somhi_intro_v209'),
-    'v209 coherente');
+assert(html.includes('>v210<') && html.includes('app.js?v=210') &&
+       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v210') &&
+       introSrc.includes('somhi_intro_v210'),
+    'v210 coherente');
 assert(html.includes('class="intro-toca"') &&
        html.includes('Toca la pantalla per començar'),
     'aviso de tocar en la intro, catalán por defecto en el HTML');
@@ -101,7 +101,7 @@ function escenario({ lang, standalone = false, sonido, yaPedida = false } = {}) 
         clearTimeout: id => temporizadores.delete(id)
     });
     vm.runInContext(introSrc, ctx);
-    // v209: el gesto válido es al soltar/click, no pointerdown.
+    // v210: el gesto válido es al soltar/click, no pointerdown.
     const toque = en => splash.oyentes.pointerup({
         type: 'pointerup', timeStamp: 1000,
         target: { closest: sel => (sel === en ? {} : null) }

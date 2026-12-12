@@ -590,10 +590,12 @@
     }
     function enganchaTapa(mk) {
         mk.on('popupopen', () => {
+            document.body.classList.add('ficha-vehiculo');
             tapa(mk, true);
             if (typeof window.reparteVehiculos === 'function') window.reparteVehiculos();
         });
         mk.on('popupclose', () => {
+            document.body.classList.remove('ficha-vehiculo');
             tapa(mk, false);
             if (typeof window.reparteVehiculos === 'function') window.reparteVehiculos();
         });
@@ -684,7 +686,7 @@
         const ya = vivos.get(v.clave);
         if (!ya) {
             const mk = L.marker(v.pos, { icon: icono(v), zIndexOffset: 400, riseOnHover: true })
-                .bindPopup(ficha(v), { className: 'veh-popup', closeButton: false, autoPan: true, keepInView: true, autoPanPaddingTopLeft: [58, 76], autoPanPaddingBottomRight: [58, 64], maxWidth: 308, offset: [0, -4] });
+                .bindPopup(ficha(v), { className: 'veh-popup', closeButton: false, autoPan: true, keepInView: true, autoPanPaddingTopLeft: [54, 82], autoPanPaddingBottomRight: [54, 72], maxWidth: 292, offset: [0, -4] });
             enganchaTapa(mk);
             mk.addTo(capa);
             // v192: también el recién aparecido desliza desde el primer
