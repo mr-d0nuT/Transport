@@ -20,10 +20,10 @@ assert(css.includes('font-variant-numeric: tabular-nums'), 'hora tabular legible
 assert(app.includes('pi-hueco-hora'), 'el hueco ··· indica la siguiente parada relevante');
 assert(app.includes('requestFullscreen') && app.includes('exitFullscreen'),
     'fullscreen al abrir con botón y salida al cerrar');
-assert(html.includes('>v206<') && html.includes('app.js?v=206') &&
-       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v206') &&
-       fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v206'),
-    'v206 coherente');
+assert(html.includes('>v208<') && html.includes('app.js?v=208') &&
+       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v208') &&
+       fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v208'),
+    'v208 coherente');
 
 // La hora real viaja con el directo fijado (horaMin anclada a tu salida)
 const directo = Viaje.itinerarioDirecto({

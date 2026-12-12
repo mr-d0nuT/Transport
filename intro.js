@@ -2,21 +2,24 @@
 // convergen en el dónut mientras el mapa carga detrás. Breve (1,75 s),
 // saltable con toque o tecla y una vez por sesión: es una firma, no un peaje.
 //
-// Sonido: firma corta generada con WebAudio, sin ficheros. Los navegadores
-// prohíben audio sin gesto, así que nunca suena forzada: solo si el usuario
-// pulsa el botón de sonido (preferencia persistente) o interactúa durante la
-// intro teniéndolo activado. Volumen bajo y mute recordado en localStorage.
+// v208: la intro pide tocar la pantalla. Ese toque es el gesto que los
+// navegadores exigen para conceder a la vez la pantalla completa y el
+// audio: al tocar, la app entra en pantalla completa y suena la melodía
+// (firma corta generada con WebAudio, sin ficheros; volumen bajo y mute
+// recordado en localStorage). No atrapa: sin tocar se va sola y Saltar
+// sigue cerrando al momento. Instalada standalone ya va sin barra del
+// navegador: ahí el toque solo hace sonar la melodía y luego cierra.
 (function () {
     'use strict';
 
     var DURACION_MS = 3200; // v180 ventana larga para tocar y oír la firma
-    var CLAVE_SESION = 'somhi_intro_v206';
+    var CLAVE_SESION = 'somhi_intro_v208';
     var CLAVE_SONIDO = 'somhi_intro_sonido';
 
     var TEXTOS = {
-        es: { nombre: '¡Vamos! En transporte público', saltar: 'Saltar', sonido: 'Activar sonido de la intro', silencio: 'Silenciar la intro', etiqueta: 'Presentación de ¡Vamos!' },
-        ca: { nombre: 'Som-hi! Amb transport públic', saltar: 'Saltar', sonido: 'Activar el so de la intro', silencio: 'Silenciar la intro', etiqueta: 'Presentació de Som-hi!' },
-        en: { nombre: "Let's go! With public transport", saltar: 'Skip', sonido: 'Turn intro sound on', silencio: 'Mute the intro', etiqueta: "Let's go! introduction" }
+        es: { nombre: '¡Vamos! En transporte público', saltar: 'Saltar', sonido: 'Activar sonido de la intro', silencio: 'Silenciar la intro', etiqueta: 'Presentación de ¡Vamos!', toca: 'Toca la pantalla para empezar' },
+        ca: { nombre: 'Som-hi! Amb transport públic', saltar: 'Saltar', sonido: 'Activar el so de la intro', silencio: 'Silenciar la intro', etiqueta: 'Presentació de Som-hi!', toca: 'Toca la pantalla per començar' },
+        en: { nombre: "Let's go! With public transport", saltar: 'Skip', sonido: 'Turn intro sound on', silencio: 'Mute the intro', etiqueta: "Let's go! introduction", toca: 'Tap the screen to start' }
     };
 
     function idioma() {
@@ -92,6 +95,32 @@
         if (btnSaltar) btnSaltar.textContent = t.saltar;
         var nombre = splash.querySelector('.splash-name');
         if (nombre) nombre.textContent = t.nombre;
+        var toca = splash.querySelector('.intro-toca-texto');
+        if (toca) toca.textContent = t.toca;
+
+        function esInstalada() {
+            try {
+                return (window.matchMedia &&
+                    (window.matchMedia('(display-mode: standalone)').matches ||
+                     window.matchMedia('(display-mode: fullscreen)').matches)) ||
+                    window.navigator.standalone === true;
+            } catch (e) { return false; }
+        }
+        function pantallaCompletaSiToca() {
+            // Coordinado con el primer-gesto de app.js (v207) mediante
+            // la bandera compartida: quien llegue primero pide la
+            // pantalla completa y el otro no la vuelve a pedir.
+            try {
+                if (esInstalada() || document.fullscreenElement ||
+                    window.__somhiPantallaCompletaPedida) return;
+                window.__somhiPantallaCompletaPedida = true;
+                var raiz = document.documentElement;
+                var pedir = raiz && (raiz.requestFullscreen || raiz.webkitRequestFullscreen);
+                if (!pedir) return;
+                var r = pedir.call(raiz);
+                if (r && typeof r.catch === 'function') r.catch(function () {});
+            } catch (e) { /* denegada: la intro sigue igual */ }
+        }
 
         var sonado = false;
         function pintaSonido() {
@@ -118,15 +147,26 @@
         }
         function alTeclar(e) {
             if (e.key === 'Tab') return; // el foco no se atrapa ni se roba
+            pantallaCompletaSiToca();
             suenaSiToca();
             cierra();
         }
 
         splash.addEventListener('pointerdown', function (e) {
             if (e.target.closest('.intro-sonido')) return;
+            if (e.target.closest('.intro-saltar')) {
+                // Saltar no atrapa ni hace esperar la melodía: pantalla
+                // completa y dentro al momento.
+                pantallaCompletaSiToca();
+                cierra();
+                return;
+            }
+            // El toque que pide la intro: pantalla completa + melodía.
+            pantallaCompletaSiToca();
+            splash.classList.add('intro-tocada');
             if (!sonado && sonidoActivado()) {
-                // Primer toque en cualquier sitio: firma sonora y la
-                // intro se queda lo justo para oírla; segundo toque cierra.
+                // La intro se queda lo justo para oír la firma;
+                // segundo toque cierra.
                 suenaSiToca();
                 clearTimeout(temporizador);
                 temporizador = setTimeout(cierra, 1400);
