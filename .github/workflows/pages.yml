@@ -1,0 +1,104 @@
+name: Publica la web (GitHub Pages por Actions)
+
+# La app vive en main; los datos NAP compilados (nap/, ~246 MB y miles de
+# ficheros) ya no: viven como asset versionado de la Release «nap-data» y
+# este workflow los descarga, verifica su SHA-256 y los desempaqueta en
+# el sitio. La app sigue pidiendo ./nap/<celda>.json por viewport.
+# Transición: mientras nap/ siga en el repo y aún no exista la Release,
+# se publica el nap/ del repo (aviso en el log). Si la Release existe
+# pero está corrupta, el despliegue FALLA: nunca se publica otra cosa
+# en silencio. Ver docs/nap-fuera-de-git.md.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Descargar los datos NAP de la Release (verificados)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/nap-release
+          if gh release download nap-data --pattern 'nap-data-current.json' \
+               --dir /tmp/nap-release 2>/dev/null; then
+            archivo=$(python3 -c "import json;print(json.load(open('/tmp/nap-release/nap-data-current.json'))['archive'])")
+            gh release download nap-data --pattern "$archivo" --dir /tmp/nap-release
+            python3 scripts/nap_release.py verify \
+              --archive "/tmp/nap-release/$archivo" \
+              --metadata /tmp/nap-release/nap-data-current.json
+            echo "NAP_ARCHIVE=/tmp/nap-release/$archivo" >> "$GITHUB_ENV"
+          elif [ -f nap/celdas.json ]; then
+            echo "::warning::Aún no existe la Release nap-data: publico el nap/ del repo (transición). Ejecuta el workflow del NAP para crearla."
+          else
+            echo "::error::No hay Release nap-data ni nap/ en el repo: no publico una web sin datos de España."
+            exit 1
+          fi
+
+      - name: Montar el sitio
+        run: |
+          rm -rf _site
+          mkdir -p _site
+          # Todo lo del repo menos git, workflows y el nap/ del repo (el
+          # bueno es el de la Release); el resto se sirve como hasta ahora.
+          rsync -a --exclude '.git/' --exclude '.github/' --exclude '_site/' \
+                --exclude 'nap/' ./ _site/
+          if [ -n "${NAP_ARCHIVE:-}" ]; then
+            python3 scripts/nap_release.py unpack \
+              --archive "$NAP_ARCHIVE" \
+              --metadata /tmp/nap-release/nap-data-current.json \
+              --dest _site
+          else
+            cp -a nap _site/nap
+          fi
+
+      - name: Comprobar el sitio antes de publicar
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          m = json.load(open('_site/nap/celdas.json'))
+          assert m['paradas'] > 100000, m['paradas']
+          assert m['lineas'] > 10000, m['lineas']
+          assert len(m['celdas']) > 1000, len(m['celdas'])
+          assert os.path.isfile('_site/index.html')
+          total = sum(os.path.getsize(os.path.join(r, f))
+                      for r, _, fs in os.walk('_site') for f in fs)
+          print(f"sitio: {total/1e6:.0f} MB, NAP v{m['v']}, "
+                f"{m['paradas']} paradas, {len(m['celdas'])} celdas")
+          # Límite de GitHub Pages: sitio publicado <= 1 GB.
+          assert total < 950_000_000, total
+          PY
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

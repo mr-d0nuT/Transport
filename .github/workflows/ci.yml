@@ -30,20 +30,32 @@ jobs:
           node tests/test_live.js
           node tests/test_viaje.js
           node tests/test_linea.js
+          node tests/test_sobre_linea_v179.js
+          node tests/test_zoom_v185.js
+          node tests/test_ruta_v186.js
+          node tests/test_aturat_v188.js
+          node tests/test_casa_v189.js
           node tests/test_integracion.js
           node tests/test_trayecto.js
           node tests/test_nap_rt.js
+          node tests/test_nap_cliente.js
+          node tests/test_capas_arranque.js
+          node tests/test_v190.js
+          node tests/test_v191.js
+          node tests/test_v192.js
+          node tests/test_v193.js
+          node tests/test_v194.js
+          node tests/test_est_noche.js
+          node tests/test_gps_noche.js
+          node tests/test_v196.js
       - name: Sintaxis de los scripts de datos
-        run: python3 -m py_compile scripts/*.py tests/check_tmb.py tests/test_nap.py tests/test_nap_rt_table.py
+        run: python3 -m py_compile scripts/*.py tests/check_tmb.py tests/test_nap.py tests/test_nap_rt_table.py tests/test_nap_release.py
       - name: Deduplicación y celdas del NAP (sintético, sin red)
-        run: python3 tests/test_nap.py
+        run: |
+          python3 tests/test_nap.py
+          python3 tests/test_nap_release.py
       - name: Tabla GTFS-RT del NAP (sintético, sin red)
         run: python3 tests/test_nap_rt_table.py
-          node tests/test_nap_cliente.js
-      - name: Sintaxis de los scripts de datos
-        run: python3 -m py_compile scripts/*.py tests/check_tmb.py tests/test_nap.py
-      - name: Deduplicación y celdas del NAP (sintético, sin red)
-        run: python3 tests/test_nap.py
       - name: Datos publicados con sentido
         run: |
           python3 scripts/validate_data.py --max-age-days 60 \
