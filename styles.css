@@ -791,6 +791,9 @@
         .node-ask .na-b { display: flex; gap: 8px; margin-top: 9px; }
         .node-ask button { padding: 9px 14px; border: none; border-radius: 10px; font-weight: 800; cursor: pointer; font-size: .84rem; }
         .node-ask .na-si { background: var(--blue); color: #fff; flex: 1; }
+        .node-ask .na-ya { background: var(--green, #0a8f4e); color: #fff; flex: 1; }
+        .itin-ya { margin: 8px 10px; }
+        .itin-ya .na-ya { width: 100%; padding: 11px 14px; border: none; border-radius: 10px; font-weight: 800; cursor: pointer; font-size: .9rem; }
         .node-ask .na-no { background: var(--bg-deep); color: var(--text-soft); }
         .pop-ir {
             margin-top: 7px; padding: 7px 12px; border: none; border-radius: 9px;
