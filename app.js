@@ -2,7 +2,7 @@
         // Josep quiere la app a pantalla completa desde que arranca,
         // sin la franja del navegador. Los navegadores exigen un gesto
         // del usuario para concederla, así que se pide en el primer
-        // toque/clic/tecla en cualquier sitio. Solo una vez por sesión:
+        // clic/tecla en cualquier sitio. Solo una vez por sesión:
         // si el navegador la deniega o Josep sale a mano, no se vuelve
         // a forzar en bucle. Instalada como PWA (standalone) ya va sin
         // barra del navegador: ahí no se molesta.
@@ -14,9 +14,19 @@
                      window.matchMedia('(display-mode: fullscreen)').matches)) ||
                     window.navigator.standalone === true;
                 if (instalada || document.fullscreenElement) return;
-                const gestos = ['pointerdown', 'touchstart', 'click', 'keydown'];
+                // v209: nada de pointerdown/touchstart. En la bajada
+                // Chrome puede denegar fullscreen y la bandera
+                // compartida impedía reintentarlo en el click del
+                // mismo toque: Josep apretaba la intro, parpadeaba en
+                // azul y no pasaba nada más. El click sí es gesto
+                // válido. Los toques dentro de la intro los gobierna
+                // intro.js (fullscreen + melodía + avance).
+                const gestos = ['click', 'keydown'];
                 let pedido = false;
-                const alPrimerGesto = () => {
+                const alPrimerGesto = (e) => {
+                    const destino = e && e.target;
+                    if (destino && typeof destino.closest === 'function' &&
+                        destino.closest('#splash-screen')) return;
                     if (pedido || window.__somhiPantallaCompletaPedida) return;
                     pedido = true;
                     // v208: bandera compartida con intro.js, que pide
@@ -28,10 +38,19 @@
                         if (document.fullscreenElement) return;
                         const raiz = document.documentElement;
                         const pedir = raiz && (raiz.requestFullscreen || raiz.webkitRequestFullscreen);
-                        if (!pedir) return;
+                        if (!pedir) {
+                            window.__somhiPantallaCompletaPedida = false;
+                            return;
+                        }
                         const r = pedir.call(raiz);
-                        if (r && typeof r.catch === 'function') r.catch(() => {});
-                    } catch {}
+                        if (r && typeof r.catch === 'function') {
+                            r.catch(() => {
+                                window.__somhiPantallaCompletaPedida = false;
+                            });
+                        }
+                    } catch {
+                        window.__somhiPantallaCompletaPedida = false;
+                    }
                 };
                 gestos.forEach(g => window.addEventListener(g, alPrimerGesto, { capture: true, passive: true }));
             } catch {}

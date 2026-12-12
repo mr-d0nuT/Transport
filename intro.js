@@ -2,24 +2,27 @@
 // convergen en el dónut mientras el mapa carga detrás. Breve (1,75 s),
 // saltable con toque o tecla y una vez por sesión: es una firma, no un peaje.
 //
-// v208: la intro pide tocar la pantalla. Ese toque es el gesto que los
-// navegadores exigen para conceder a la vez la pantalla completa y el
-// audio: al tocar, la app entra en pantalla completa y suena la melodía
-// (firma corta generada con WebAudio, sin ficheros; volumen bajo y mute
-// recordado en localStorage). No atrapa: sin tocar se va sola y Saltar
+// v208/v209: la intro pide tocar la pantalla. Ese toque es el gesto que
+// los navegadores exigen para conceder a la vez la pantalla completa y
+// el audio. Se escucha al soltar/clicar (pointerup/touchend/click), no
+// en pointerdown: Chrome puede denegar fullscreen y dejar el audio
+// suspendido en la bajada, y la bandera compartida impedía reintentar
+// en el click del mismo toque (solo se veía el fogonazo azul del tap
+// highlight). Al tocar se ve «Entrant…», suena la melodía y la intro
+// avanza/cierra enseguida. No atrapa: sin tocar se va sola y Saltar
 // sigue cerrando al momento. Instalada standalone ya va sin barra del
 // navegador: ahí el toque solo hace sonar la melodía y luego cierra.
 (function () {
     'use strict';
 
     var DURACION_MS = 3200; // v180 ventana larga para tocar y oír la firma
-    var CLAVE_SESION = 'somhi_intro_v208';
+    var CLAVE_SESION = 'somhi_intro_v209';
     var CLAVE_SONIDO = 'somhi_intro_sonido';
 
     var TEXTOS = {
-        es: { nombre: '¡Vamos! En transporte público', saltar: 'Saltar', sonido: 'Activar sonido de la intro', silencio: 'Silenciar la intro', etiqueta: 'Presentación de ¡Vamos!', toca: 'Toca la pantalla para empezar' },
-        ca: { nombre: 'Som-hi! Amb transport públic', saltar: 'Saltar', sonido: 'Activar el so de la intro', silencio: 'Silenciar la intro', etiqueta: 'Presentació de Som-hi!', toca: 'Toca la pantalla per començar' },
-        en: { nombre: "Let's go! With public transport", saltar: 'Skip', sonido: 'Turn intro sound on', silencio: 'Mute the intro', etiqueta: "Let's go! introduction", toca: 'Tap the screen to start' }
+        es: { nombre: '¡Vamos! En transporte público', saltar: 'Saltar', sonido: 'Activar sonido de la intro', silencio: 'Silenciar la intro', etiqueta: 'Presentación de ¡Vamos!', toca: 'Toca la pantalla para empezar', entrando: 'Entrando…' },
+        ca: { nombre: 'Som-hi! Amb transport públic', saltar: 'Saltar', sonido: 'Activar el so de la intro', silencio: 'Silenciar la intro', etiqueta: 'Presentació de Som-hi!', toca: 'Toca la pantalla per començar', entrando: 'Entrant…' },
+        en: { nombre: "Let's go! With public transport", saltar: 'Skip', sonido: 'Turn intro sound on', silencio: 'Mute the intro', etiqueta: "Let's go! introduction", toca: 'Tap the screen to start', entrando: 'Entering…' }
     };
 
     function idioma() {
@@ -43,7 +46,22 @@
         if (!AC) return;
         try {
             var ctx = new AC();
-            if (ctx.state === 'suspended') ctx.resume();
+            // v209: programar las notas solo con el contexto ya en
+            // marcha. Si se programaban suspendido (pointerdown), el
+            // reloj quedaba congelado y la melodía no se oía.
+            if (ctx.state === 'suspended' && ctx.resume) {
+                var reanuda = ctx.resume();
+                if (reanuda && typeof reanuda.then === 'function') {
+                    reanuda.then(function () { programaFirma(ctx); },
+                                 function () { programaFirma(ctx); });
+                    return;
+                }
+            }
+            programaFirma(ctx);
+        } catch (e) { /* sin sonido no pasa nada */ }
+    }
+    function programaFirma(ctx) {
+        try {
             var salida = ctx.createGain();
             salida.gain.value = 0.12;
             salida.connect(ctx.destination);
@@ -113,13 +131,21 @@
             try {
                 if (esInstalada() || document.fullscreenElement ||
                     window.__somhiPantallaCompletaPedida) return;
-                window.__somhiPantallaCompletaPedida = true;
                 var raiz = document.documentElement;
                 var pedir = raiz && (raiz.requestFullscreen || raiz.webkitRequestFullscreen);
                 if (!pedir) return;
+                window.__somhiPantallaCompletaPedida = true;
                 var r = pedir.call(raiz);
-                if (r && typeof r.catch === 'function') r.catch(function () {});
-            } catch (e) { /* denegada: la intro sigue igual */ }
+                if (r && typeof r.catch === 'function') {
+                    // Denegada en pointerup: liberar la bandera para
+                    // reintentar en el click del mismo toque.
+                    r.catch(function () {
+                        window.__somhiPantallaCompletaPedida = false;
+                    });
+                }
+            } catch (e) {
+                window.__somhiPantallaCompletaPedida = false;
+            }
         }
 
         var sonado = false;
@@ -152,28 +178,54 @@
             cierra();
         }
 
-        splash.addEventListener('pointerdown', function (e) {
-            if (e.target.closest('.intro-sonido')) return;
-            if (e.target.closest('.intro-saltar')) {
+        var avanzando = false;
+        var ultimoToque = -10000;
+        function dentroDe(e, selector) {
+            var destino = e && e.target;
+            return !!(destino && typeof destino.closest === 'function' &&
+                      destino.closest(selector));
+        }
+        function alTocar(e) {
+            if (cerrada) return;
+            if (dentroDe(e, '.intro-sonido')) return;
+            var ahora = (e && typeof e.timeStamp === 'number') ? e.timeStamp : Date.now();
+            if (dentroDe(e, '.intro-saltar')) {
+                if (e && e.preventDefault) e.preventDefault();
                 // Saltar no atrapa ni hace esperar la melodía: pantalla
                 // completa y dentro al momento.
                 pantallaCompletaSiToca();
                 cierra();
                 return;
             }
-            // El toque que pide la intro: pantalla completa + melodía.
-            pantallaCompletaSiToca();
-            splash.classList.add('intro-tocada');
-            if (!sonado && sonidoActivado()) {
-                // La intro se queda lo justo para oír la firma;
-                // segundo toque cierra.
-                suenaSiToca();
-                clearTimeout(temporizador);
-                temporizador = setTimeout(cierra, 1400);
+            if (avanzando) {
+                // pointerup + touchend + click son el mismo toque: no
+                // repetir melodía ni cerrar por accidente. Pero el
+                // click sí reintenta fullscreen si pointerup fue
+                // denegado (la bandera ya se liberó al rechazar).
+                if (ahora - ultimoToque < 900) {
+                    if (e && e.type === 'click') pantallaCompletaSiToca();
+                    return;
+                }
+                cierra();
                 return;
             }
-            cierra();
-        });
+            avanzando = true;
+            ultimoToque = ahora;
+            if (e && e.preventDefault) e.preventDefault();
+            // El toque que pide la intro: pantalla completa + melodía
+            // y avance visible inmediato, sin fogonazo azul.
+            pantallaCompletaSiToca();
+            splash.classList.add('intro-tocada');
+            if (toca) toca.textContent = t.entrando;
+            suenaSiToca();
+            clearTimeout(temporizador);
+            // La melodía sigue sonando sobre el mapa; no hace falta
+            // retener la intro 1,4 s para que se note el avance.
+            temporizador = setTimeout(cierra, reducido ? 250 : 750);
+        }
+        splash.addEventListener('pointerup', alTocar);
+        splash.addEventListener('touchend', alTocar, { passive: false });
+        splash.addEventListener('click', alTocar);
         document.addEventListener('keydown', alTeclar, true);
         if (btnSonido) {
             btnSonido.addEventListener('click', function (e) {

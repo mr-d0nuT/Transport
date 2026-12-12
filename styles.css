@@ -76,8 +76,20 @@
             position: fixed; inset: 0; background: var(--bg);
             display: flex; flex-direction: column; justify-content: center; align-items: center;
             z-index: 9999; transition: opacity .38s ease-out, transform .38s ease-out; gap: 20px;
-            overflow: hidden; cursor: pointer;
+            overflow: hidden; cursor: pointer; outline: none;
+            /* v209: nada de fogonazo azul al tocar (tap highlight de
+               Android), ni selección de texto ni callout al apretar. */
+            -webkit-tap-highlight-color: transparent;
+            -webkit-touch-callout: none;
+            -webkit-user-select: none; user-select: none;
+            touch-action: manipulation;
         }
+        #splash-screen * { -webkit-tap-highlight-color: transparent; }
+        #splash-screen button:focus { outline: none; }
+        #splash-screen button:focus-visible {
+            outline: none; box-shadow: var(--ring), var(--shadow-sm);
+        }
+        #splash-screen .img-donut { -webkit-user-drag: none; }
         #splash-screen.intro-fuera { opacity: 0; transform: scale(1.04); pointer-events: none; }
         .intro-lineas {
             /* v188: las líneas convergen en el dónut, bajo el título:
@@ -112,6 +124,40 @@
             box-shadow: var(--shadow-sm);
         }
         @keyframes intro-nombre { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+        /* v208: aviso de tocar la pantalla; ese toque concede la
+           pantalla completa y deja sonar la melodía. */
+        .intro-toca {
+            position: relative; z-index: 2; display: inline-flex; align-items: center; gap: 10px;
+            padding: 11px 20px; border-radius: 999px; text-align: center;
+            font-size: 1rem; font-weight: 800; letter-spacing: -.2px; color: #fff;
+            background: linear-gradient(145deg, var(--primary), var(--primary-dark));
+            box-shadow: 0 10px 28px -8px color-mix(in srgb, var(--primary) 75%, transparent),
+                        inset 0 1px 0 rgba(255,255,255,.35);
+            animation: intro-nombre .7s ease-out .95s both, intro-toca-pulso 1.6s ease-in-out 1.7s infinite;
+            transition: opacity .3s ease-out, transform .3s ease-out;
+        }
+        .intro-toca-punto {
+            width: 10px; height: 10px; border-radius: 50%; background: #fff; flex: none;
+            box-shadow: 0 0 0 0 rgba(255,255,255,.65);
+            animation: intro-toca-punto 1.6s ease-out 1.7s infinite;
+        }
+        @keyframes intro-toca-pulso {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.045); }
+        }
+        @keyframes intro-toca-punto {
+            0% { box-shadow: 0 0 0 0 rgba(255,255,255,.65); }
+            70%, 100% { box-shadow: 0 0 0 12px rgba(255,255,255,0); }
+        }
+        /* v209: al tocar no desaparece sin más: se ve «Entrant…» en
+           verde mientras la intro avanza/cierra. */
+        #splash-screen.intro-tocada .intro-toca {
+            opacity: 1; transform: scale(.98); animation: none;
+            background: linear-gradient(145deg, var(--green), #067a3d);
+            box-shadow: 0 10px 28px -8px color-mix(in srgb, var(--green) 75%, transparent),
+                        inset 0 1px 0 rgba(255,255,255,.35);
+        }
+        #splash-screen.intro-tocada .intro-toca-punto { animation: none; }
         .intro-acciones {
             position: absolute; right: calc(14px + env(safe-area-inset-right));
             bottom: calc(14px + env(safe-area-inset-bottom));
@@ -130,7 +176,7 @@
         .intro-sonido-on .intro-tacha { display: none; }
         .intro-saltar:hover, .intro-sonido:hover { color: var(--text); }
         @media (prefers-reduced-motion: reduce) {
-            .intro-trazo, .intro-punto, .img-donut, .splash-name { animation: none; }
+            .intro-trazo, .intro-punto, .img-donut, .splash-name, .intro-toca, .intro-toca-punto { animation: none; }
             .intro-trazo { stroke-dashoffset: 0; }
             .intro-punto { opacity: 1; }
             #splash-screen { transition: none; }
