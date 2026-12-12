@@ -74,8 +74,8 @@ for (const modo of ['metro', 'bus']) {
 // Invariantes de código: destino del deslizamiento futuro, ficha
 // anclada a v.at, espera sin marcha atrás, 3 buses por sonda.
 const src = fs.readFileSync(path.join(ROOT, 'estimados.js'), 'utf8');
-assert(src.includes('conElReloj(r, v.u, DESLIZA)'), 'desliza hacia la posición futura');
-assert(src.includes('v.at - minutosEntre(r, j + 1, k)'), 'ficha anclada a la hora API');
+assert(src.includes('destinoDesliza(r, v, uAntes)'), 'desliza hacia la posición futura (o espera)');
+assert(src.includes('instanteEnParada(r, k, v.at, j + 1)'), 'ficha anclada a la hora API (firmada)');
 assert(src.includes('if (u < uVista) u = uVista'), 'sin marcha atrás: espera');
 assert(src.includes('slice(0, 3)'), 'tres buses por línea y sonda');
 assert(src.includes('v.u = j + 1'), 'parado con u exactamente en la parada');

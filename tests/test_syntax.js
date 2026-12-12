@@ -124,7 +124,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v194'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v195'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -148,9 +148,9 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v194<') &&
-    swSrc.includes('transport-bcn-v194') && swSrc.includes("const VER = 'v=194'"),
-    'document, versió i caché en v194 amb lang=ca');
+assert(html.includes('<html lang="ca">') && html.includes('>v195<') &&
+    swSrc.includes('transport-bcn-v195') && swSrc.includes("const VER = 'v=195'"),
+    'document, versió i caché en v195 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
 
@@ -700,7 +700,7 @@ assert(ficha184.includes('Siguiente parada') && ficha184.includes('Torredembarra
     'v184: siguiente parada con cuenta atrás viva min/s y progreso del tramo');
 const veh184 = fs.readFileSync(path.join(ROOT, 'vehicles.js'), 'utf8');
 const est184 = fs.readFileSync(path.join(ROOT, 'estimados.js'), 'utf8');
-assert(veh184.includes('function registraSalida') && veh184.includes('aprox: false') &&
+assert(veh184.includes('function registraSalida') && veh184.includes('aprox: atras > 6000') &&
     veh184.includes('aprox: true') && veh184.includes('Fichas.vehiculoHTML'),
     'v184: trenes GPS registran salida observada o estimada marcada aprox.');
 assert(est184.includes('v.salioEn') && est184.includes('v.llegaEn') &&

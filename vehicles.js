@@ -48,6 +48,71 @@
 
     const vivos = new Map();     // id → { marker, de, a, t0, datos }
     let capa = null, reloj = null, cuadro = null, pidiendo = false;
+    let ultimaZona = null;       // zona ya preguntada (v185): zoom-in no re-pide
+
+    const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+
+    // --- perfil de deslizamiento con velocidad continua ---------------------
+    // Antes el icono iba en recta temporal (k lineal) entre lecturas: al
+    // arrancar salía de la estación ya a velocidad de crucero, al frenar se
+    // paraba de golpe, y en cada refresco la velocidad cambiaba de escalón.
+    // Hermite cúbico con derivadas m0/m1 relativas a la velocidad media del
+    // tramo: m0=0 arranque suave desde el andén, m1=0 frenada hasta parar,
+    // m0=m1=1 crucero lineal. Con m en [0,2] el avance es monótono: nunca
+    // retrocede ni se pasa del destino.
+    function perfilDesliza(k, m0, m1) {
+        k = clamp(k, 0, 1);
+        m0 = clamp(m0 == null ? 1 : m0, 0, 2);
+        m1 = clamp(m1 == null ? 1 : m1, 0, 2);
+        const k2 = k * k, k3 = k2 * k;
+        return clamp((k3 - 2 * k2 + k) * m0 + (-2 * k3 + 3 * k2) + (k3 - k2) * m1, 0, 1);
+    }
+    function perfilDerivada(k, m0, m1) {
+        k = clamp(k, 0, 1);
+        m0 = clamp(m0 == null ? 1 : m0, 0, 2);
+        m1 = clamp(m1 == null ? 1 : m1, 0, 2);
+        const k2 = k * k;
+        return Math.max(0, (3 * k2 - 4 * k + 1) * m0 + (-6 * k2 + 6 * k) + (3 * k2 - 2 * k) * m1);
+    }
+    // Cuánto dura el deslizamiento hasta la lectura nueva. Manda la cadencia
+    // real de los datos (dtDatos: desde que se vio la coordenada anterior),
+    // no el reloj de sondeo: si el relé/ODS repite la misma posición un
+    // ciclo (caché de 20 s), la siguiente trae 40 s de viaje y deslizarla en
+    // 19 s era ir al doble y luego congelarse 20 s. Parado: entrar ya
+    // (v188, <=2,5 s). Llegando con la ETA encima: icono y cuenta atrás
+    // llegan juntos. Y nunca a velocidad absurda para un regional.
+    function durDesliza(o) {
+        if (o.parado) return Math.round(clamp(o.dist / 12 * 1000, 900, DESLIZA_PARADO));
+        const dt = o.dtDatosMs || REFRESCO;
+        let dur = clamp(dt * 0.98, 3000, DESLIZA);
+        if (!o.eraParado && dt > 26000 && o.dist > 300
+            && (o.velPrev == null || o.velPrev > 3) && o.dist / (dt / 1000) > 3)
+            dur = Math.min(dt * 0.98, 38000);
+        if (o.distSig != null && o.distSig <= 80 && o.etaEnSeg != null
+            && o.etaEnSeg >= 0 && o.etaEnSeg <= 25)
+            dur = clamp(o.etaEnSeg * 1000, DESLIZA_PARADO, dur);
+        if (o.dist > 0) dur = Math.max(dur, Math.min(DESLIZA, o.dist / 45 * 1000));
+        if (o.dist < 80) dur = Math.min(dur, 8000);
+        return Math.round(dur);
+    }
+    // Un salto que ni un AVE hace en ese tiempo es un pico GPS o un id
+    // reutilizado, no un tren: se retiene una lectura a la espera de que la
+    // siguiente lo confirme (ver coloca). 95 m/s = 342 km/h de margen.
+    const esImplausible = (dist, dtSeg) => dist > 95 * Math.max(1, dtSeg || 0) + 250;
+    // ETA oficial utilizable en la ficha: vencida hace rato con el icono aún
+    // lejos de la siguiente no es «Llegando», es un dato viejo; y una ETA a
+    // más de 3 h para la siguiente parada es un error de parseo/horario.
+    function etaUtil(eta, ahora, distSig) {
+        if (!eta) return null;
+        if (eta - ahora > 180 * 60000) return null;
+        if (ahora - eta > 120000 && distSig != null && distSig > 400) return null;
+        return eta;
+    }
+    // El icono enseña línea, destino, retraso exacto y pausa: si cambia
+    // cualquiera hay que repintarlo (antes el +2 se quedaba +2 con la ficha
+    // ya en +4, porque solo se repintaba al cruzar el umbral de 5).
+    const iconoCambia = (a, b) => !a || a.linea !== b.linea || a.destino !== b.destino
+        || (a.retraso || 0) !== (b.retraso || 0) || !!a.parado !== !!b.parado;
     let encendido = false;
 
     // --- icono -------------------------------------------------------------
@@ -235,7 +300,12 @@
         const hoy = new Date();
         hoy.setHours(+m[1], +m[2], +(m[3] || 0), 0);
         let t = hoy.getTime();
-        if (t < Date.now() - 30 * 60000) t += 24 * 3600000;   // pasada la medianoche
+        // La hora sin fecha se resuelve al día más cercano: 00:05 a las
+        // 23:58 es dentro de 7 min, y 23:59 a las 00:01 era hace 2 min
+        // (antes salía una ETA a casi 24 h vista y la cuenta atrás mentía).
+        const ahora = Date.now();
+        if (t < ahora - 12 * 3600000) t += 24 * 3600000;
+        else if (t > ahora + 12 * 3600000) t -= 24 * 3600000;
         return t;
     }
 
@@ -262,31 +332,71 @@
         const ahora = Date.now();
         if (v.parado) {
             if (vivo.paradoEn !== v.parado) {
+                // Llegó en algún momento desde la última lectura en marcha:
+                // la mitad del intervalo acota el error mejor que «ahora»
+                // (que siempre llegaba hasta 20 s tarde).
+                let desde = ahora;
+                const previo = vivo.datos;
+                if (previo && previo !== v && !previo.parado && vivo.vistoAntes) {
+                    const dt = ahora - vivo.vistoAntes;
+                    if (dt > 4000 && dt <= 60000) desde = ahora - Math.min(15000, dt / 2);
+                }
                 vivo.paradoEn = v.parado;
-                vivo.paradoDesde = ahora;
+                vivo.paradoDesde = desde;
             }
+            vivo.ultimoParadoVisto = ahora;
             return;
         }
         if (vivo.paradoEn) {
-            vivo.salida = { de: vivo.paradoEn, en: ahora, aprox: false };
+            const de = vivo.paradoEn;
+            const e = estacionDe(v, '', de);
+            const d = e ? distM(v.lat, v.lon, e.lat, e.lon) : null;
+            // La bandera de parado parpadea un ciclo con el tren aún en el
+            // andén: eso no es haber salido. Se espera a verlo fuera.
+            if (d != null && d <= 60) return;
+            // Salida retrodatada por la distancia ya recorrida desde el
+            // andén con aceleración de tren (~0,55 m/s²), acotada por la
+            // última lectura parado: la hora con segundos se acerca a la
+            // real en vez de ser siempre la del refresco que lo vio fuera.
+            let atras = d != null ? Math.sqrt(2 * Math.max(0, d - 30) / 0.55) * 1000 : 0;
+            if (vivo.ultimoParadoVisto)
+                atras = Math.min(atras, (ahora - vivo.ultimoParadoVisto) + 10000);
+            atras = Math.min(atras, 60000);
+            vivo.salida = { de, en: Math.round(ahora - atras), aprox: atras > 6000 };
             vivo.paradoEn = '';
             vivo.paradoDesde = null;
             return;
         }
         const de = v.saliendoDe || '';
         if (!de) return;
-        if (vivo.salida && vivo.salida.de === de) return;
+        if (vivo.salida && vivo.salida.de === de && vivo.salida.en) return;
         const eta = etaMs(v);
-        const eDe = estacionDe(v, v.deCodigo, de);
+        const eDe = estacionDe(v, '', de);
         const eSig = estacionDe(v, v.sigCodigo, v.siguiente);
-        if (!eta || eta <= ahora || eta - ahora > 90 * 60000 || !eDe || !eSig) {
-            vivo.salida = { de, en: null, aprox: true };
-            return;
-        }
+        if (!eDe) { vivo.salida = { de, en: null, aprox: true }; return; }
         const dDe = distM(v.lat, v.lon, eDe.lat, eDe.lon);
-        const dSig = distM(v.lat, v.lon, eSig.lat, eSig.lon);
-        const frac = Math.max(0.02, Math.min(0.98, dDe / Math.max(1, dDe + dSig)));
-        vivo.salida = { de, en: Math.round(ahora - (frac / (1 - frac)) * (eta - ahora)), aprox: true };
+        // Con velocidad entre lecturas, la salida es distancia/velocidad
+        // (con un 15 % por el arranque, más lento que el crucero). La
+        // fórmula por fracción del tramo con la ETA explotaba cuando el
+        // tren iba pegado a la siguiente con ETA lejana (salidas de hace
+        // horas); queda de reserva y acotada.
+        let vel = null;
+        const previo = vivo.datos;
+        if (previo && previo !== v && vivo.crudo && vivo.crudoDesde) {
+            const dt = (ahora - vivo.crudoDesde) / 1000;
+            if (dt >= 4 && dt <= 90)
+                vel = distM(vivo.crudo[0], vivo.crudo[1], v.lat, v.lon) / dt;
+        }
+        let en = null;
+        if (vel && vel > 3) {
+            en = ahora - Math.min(90 * 60000, dDe / Math.max(vel, 4) * 1150);
+        } else if (eta && eta > ahora && eta - ahora <= 90 * 60000 && eSig) {
+            const dSig = distM(v.lat, v.lon, eSig.lat, eSig.lon);
+            const frac = Math.max(0.02, Math.min(0.98, dDe / Math.max(1, dDe + dSig)));
+            const edad = (frac / (1 - frac)) * (eta - ahora);
+            en = ahora - Math.min(edad, 4 * (eta - ahora) + 10 * 60000, 90 * 60000);
+        }
+        vivo.salida = { de, en: en ? Math.round(Math.min(en, ahora)) : null, aprox: true };
     }
 
     // La ficha (v184): destino en grande, salida de la parada indicada con
@@ -296,10 +406,12 @@
     function ficha(v, vivo) {
         const c = colorDe(v.linea, v.red);
         const chips = [];
-        if (v.red === 'renfe') chips.push(v.retraso > 0
-            ? { texto: `+${v.retraso} min`, clase: 'vp-chip-mal' }
-            : { texto: T('en hora'), clase: 'vp-chip-ok' });
-        else chips.push(v.enHora
+        // Sin dato de retraso no se afirma «en hora»: chip fuera.
+        if (v.red === 'renfe') {
+            if (v.retraso != null) chips.push(v.retraso > 0
+                ? { texto: `+${v.retraso} min`, clase: 'vp-chip-mal' }
+                : { texto: T('en hora'), clase: 'vp-chip-ok' });
+        } else if (v.enHora != null) chips.push(v.enHora
             ? { texto: T('en hora'), clase: 'vp-chip-ok' }
             : { texto: T('con retraso'), clase: 'vp-chip-mal' });
         if (v.via) chips.push({ texto: T('vía') + ' ' + v.via });
@@ -308,16 +420,22 @@
         const id = String(v.id || '').replace(/^[a-z]+:/, '');
         chips.push({ texto: (v.red === 'fgc' ? 'FGC' : 'Renfe') + (id.length <= 8 ? ' ' + id : '') });
         const salida = vivo && vivo.salida;
+        const eSig = v.siguiente ? estacionDe(v, v.sigCodigo, v.siguiente) : null;
         const datos = {
             linea: v.linea, destino: v.destino, color: c, tinta: tinta(c), sobre: sobreBlanco(c),
-            estadoTipo: 'gps', estadoDesde: vivo ? vivo.visto : null, estadoUmbral: 50000,
+            // La edad del dato es desde que la coordenada cambió (o se
+            // confirmó parado), no desde el último sondeo: una posición
+            // repetida por caché/túnel envejece en la ficha aunque el
+            // sondeo siga respondiendo.
+            estadoTipo: 'gps', estadoDesde: vivo ? (vivo.datoDesde || vivo.visto) : null, estadoUmbral: 50000,
             paradoEn: v.parado || '',
             paradoDesde: v.parado && vivo ? vivo.paradoDesde : null,
             salioDe: !v.parado ? ((salida && salida.de) || v.saliendoDe || '') : '',
             salioEn: !v.parado && salida ? salida.en : null,
             salioAprox: !!(salida && salida.aprox),
             siguiente: v.siguiente && !mismoNombre(v.siguiente, v.parado) ? v.siguiente : '',
-            llegaEn: etaMs(v),
+            llegaEn: etaUtil(etaMs(v), Date.now(),
+                eSig ? distM(v.lat, v.lon, eSig.lat, eSig.lon) : null),
             chips
         };
         if (window.Fichas && window.Fichas.vehiculoHTML) return window.Fichas.vehiculoHTML(datos);
@@ -337,32 +455,82 @@
         if (/^R5[3R]$/.test(n)) return 'R5';
         return n;
     };
+    // Identidad para lecturas sin id (FGC sin id/ut, Renfe sin codTren):
+    // antes el id llevaba las coordenadas (cada refresco nacía un marcador
+    // nuevo y el viejo quedaba fantasma 2,5 min) o colapsaban todos en
+    // «renfe:undefined» teletransportándose unos sobre otros. Ahora se
+    // empareja con el vivo más cercano de su línea/destino a distancia
+    // recorrible desde su última lectura; si no hay, id sintético por
+    // línea/destino/celda, estable mientras no aparezca otro igual.
+    function idEstableSinId(red, lineaFiltro, destino, lat, lon, reclamados) {
+        let mejor = null, mejorD = Infinity;
+        vivos.forEach((vivo, id) => {
+            if (reclamados.has(id) || !vivo.datos || !vivo.crudo || vivo.datos.red !== red) return;
+            if ((vivo.datos.lineaFiltro || vivo.datos.linea) !== lineaFiltro) return;
+            if (destino && vivo.datos.destino && !mismoNombre(destino, vivo.datos.destino)) return;
+            const dt = Math.max(1, (Date.now() - (vivo.crudoDesde || vivo.visto)) / 1000);
+            const d = distM(vivo.crudo[0], vivo.crudo[1], lat, lon);
+            if (d <= Math.min(4000, 95 * dt + 400) && d < mejorD) { mejor = id; mejorD = d; }
+        });
+        if (mejor) return mejor;
+        const base = red + ':sinid:' + lineaFiltro + '|' + (destino || '')
+            + '|' + lat.toFixed(2) + ',' + lon.toFixed(2);
+        let id = base, n = 2;
+        while (reclamados.has(id)) id = base + '#' + (n++);
+        return id;
+    }
+    function previoDeId(id) {
+        const vivo = vivos.get(id);
+        if (!vivo || !vivo.datos || !vivo.crudo) return null;
+        // La velocidad se mide desde que esa coordenada se vio por primera
+        // vez: si la caché la repitió un ciclo, el viaje es de 40 s, no 20.
+        return { lat: vivo.crudo[0], lon: vivo.crudo[1], cuando: vivo.crudoDesde || vivo.visto };
+    }
+
     async function deFgc() {
         const base = `${fgcApi()}/posicionament-dels-trens/records?limit=100`;
         const campos = 'id,lin,geo_point_2d,desti,properes_parades,estacionat_a,en_hora,ut,'
             + 'ocupacio_mi_percent,ocupacio_ri_percent,ocupacio_m1_percent,ocupacio_m2_percent';
-        let d = null, ultimoError = null;
         // v174: ODS a veces tarda >8 s en navegador con todo lo demás
         // cargando; el plazo corto de v173 abortaba FGC en cada ciclo y
         // Renfe sí salía. 15 s + un reintento sin select.
-        for (const u of [`${base}&select=${campos}`, base]) {
-            try {
-                const r = await conPlazo(u, 15000);
-                if (!r.ok) throw new Error('FGC ' + r.status);
-                d = await r.json();
-                if (d && Array.isArray(d.results)) break;
-                throw new Error('FGC sin resultados');
-            } catch (e) { ultimoError = e; d = null; }
+        const pagina = async offset => {
+            let d = null, ultimoError = null;
+            for (const u of [`${base}&select=${campos}&offset=${offset}`, `${base}&offset=${offset}`]) {
+                try {
+                    const r = await conPlazo(u, 15000);
+                    if (!r.ok) throw new Error('FGC ' + r.status);
+                    d = await r.json();
+                    if (d && Array.isArray(d.results)) break;
+                    throw new Error('FGC sin resultados');
+                } catch (e) { ultimoError = e; d = null; }
+            }
+            if (!d) throw ultimoError || new Error('FGC');
+            return d;
+        };
+        const d = await pagina(0);
+        let resultados = d.results || [];
+        // ODS corta en 100 por página: con más de 100 trenes en servicio
+        // los de la segunda página desaparecían (o parpadeaban según el
+        // orden que devolviera ODS). Se piden las siguientes; si una
+        // falla, se pinta lo que ya hay, no se pierde todo.
+        const total = Number(d.total_count);
+        if (resultados.length >= 100 && (!Number.isFinite(total) || total > 100)) {
+            for (let offset = 100; offset < 400; offset += 100) {
+                try {
+                    const d2 = await pagina(offset);
+                    const r2 = d2.results || [];
+                    resultados = resultados.concat(r2);
+                    if (r2.length < 100) break;
+                } catch (e) { console.warn('[en marcha] FGC página ' + offset, e.message); break; }
+            }
         }
-        if (!d) throw ultimoError || new Error('FGC');
-        const vistos = new Set();
-        return (d.results || []).map(x => {
+        const crudos = resultados.map(x => {
             const g = x.geo_point_2d || {};
+            if (g.lat == null || g.lon == null || g.lat === '' || g.lon === '') return null;
             const lat = Number(g.lat), lon = Number(g.lon);
             if (!Number.isFinite(lat) || !Number.isFinite(lon) || (!lat && !lon)) return null;
-            const id = 'fgc:' + (x.id || x.ut || `${x.lin}|${lat}|${lon}`);
-            if (vistos.has(id)) return null;
-            vistos.add(id);
+            if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
             let prox = '', proxCodigo = '', proxHora = '';
             try {
                 const txt = String(x.properes_parades || '');
@@ -373,27 +541,66 @@
             } catch { /* el campo viene como texto con JSON dentro */ }
             const ocs = ['ocupacio_mi_percent', 'ocupacio_ri_percent', 'ocupacio_m1_percent', 'ocupacio_m2_percent']
                 .map(k => parseFloat(x[k])).filter(n => !isNaN(n));
-            // v188: «estacionat a» no basta: si el GPS aún está lejos de
-            // esa estación, viene de camino y no está aturat todavía.
-            let paradoFgc = x.estacionat_a ? (nombreFgc(x.estacionat_a) || x.estacionat_a) : '';
-            if (paradoFgc) {
-                const e = estacionDe({ red: 'fgc' }, x.estacionat_a, paradoFgc);
-                if (e && distM(lat, lon, e.lat, e.lon) > 160) paradoFgc = '';
-                else if (prox && mismoNombre(prox, paradoFgc) && e && distM(lat, lon, e.lat, e.lon) > 45) paradoFgc = '';
-            }
             return {
-                id,
+                _idCrudo: (x.id || x.ut) ? 'fgc:' + (x.id || x.ut) : '',
+                _estacionat: x.estacionat_a || '',
                 red: 'fgc', linea: String(x.lin || '?').trim().toUpperCase(),
                 lineaFiltro: lineaFiltroFgc(x.lin), lat, lon,
                 destino: nombreFgc(x.desti) || x.desti || '',
                 siguiente: prox, sigCodigo: proxCodigo, eta: proxHora,
                 deCodigo: x.estacionat_a || '',
-                parado: paradoFgc,
-                enHora: String(x.en_hora) !== 'False',
+                parado: '',
+                enHora: x.en_hora == null ? null : String(x.en_hora) !== 'False',
                 retraso: 0,
                 ocupacion: ocs.length ? Math.round(ocs.reduce((a, b) => a + b, 0) / ocs.length) : null
             };
         }).filter(Boolean);
+        // Primero los que traen id (reclaman su identidad), luego los sin
+        // id se emparejan con lo que quede libre: sin duplicados en el
+        // mismo payload y sin robarle el marcador a otro tren.
+        const reclamados = new Set();
+        const lista = [];
+        for (const v of crudos) {
+            if (!v._idCrudo) continue;
+            if (reclamados.has(v._idCrudo)) continue;
+            reclamados.add(v._idCrudo);
+            v.id = v._idCrudo;
+            lista.push(v);
+        }
+        for (const v of crudos) {
+            if (v._idCrudo) continue;
+            v.id = idEstableSinId('fgc', v.lineaFiltro, v.destino, v.lat, v.lon, reclamados);
+            reclamados.add(v.id);
+            lista.push(v);
+        }
+        for (const v of lista) {
+            // v188+: «estacionat a» no basta, tampoco en FGC. Antes solo se
+            // miraba la distancia (<=160 m): entrando a la estación a
+            // velocidad, la ficha decía aturat con el icono aún rodando y
+            // 100 m corto. Ahora la misma evidencia que Renfe: andén,
+            // velocidad casi nula o visor y posición de acuerdo.
+            let paradoFgc = v._estacionat ? (nombreFgc(v._estacionat) || v._estacionat) : '';
+            if (paradoFgc) {
+                const e = estacionDe({ red: 'fgc' }, v._estacionat, paradoFgc);
+                if (e) {
+                    const distEst = distM(v.lat, v.lon, e.lat, e.lon);
+                    if (distEst > 160) paradoFgc = '';
+                    else {
+                        const esSig = !!v.siguiente && mismoNombre(v.siguiente, paradoFgc);
+                        const eta = esSig ? etaMs(v) : null;
+                        if (!estaParado({
+                            dist: distEst, maxDist: 160, esSiguiente: esSig, diceAqui: true,
+                            velocidad: velocidadEntre(previoDeId(v.id), v.lat, v.lon),
+                            etaEnSeg: eta ? (eta - Date.now()) / 1000 : null
+                        })) paradoFgc = '';
+                    }
+                }
+            }
+            v.parado = paradoFgc;
+            delete v._idCrudo;
+            delete v._estacionat;
+        }
+        return lista;
     }
 
     async function deRenfe(bbox) {
@@ -403,16 +610,50 @@
         const r = await conPlazo(`${R}/renfe/flota${q}`, 8000);
         if (!r.ok) throw new Error('relé ' + r.status);
         const d = await r.json();
-        return (d.trenes || []).map(t => ({
-            id: 'renfe:' + t.id,
-            red: 'renfe', linea: t.l || '?', lat: t.lat, lon: t.lon,
-            destino: nombreRenfe(t.dst) || '',
-            siguiente: nombreRenfe(t.sig) || '',
-            deCodigo: t.act || '', sigCodigo: t.sig || '',
-            eta: t.eta || '', via: t.via || '', accesible: !!t.acc,
-            retraso: t.r || 0, enHora: (t.r || 0) < 3, ocupacion: null,
-            ...situacion(t, previoDe(t.id))
-        }));
+        // El relé marca obsoleto cuando sirve la última flota válida con
+        // el origen caído: antes el cliente lo ignoraba y esos trenes
+        // congelados se pintaban como GPS en vivo para siempre. Ahora la
+        // marca viaja con cada tren y coloca() no rejuvenece el dato.
+        const obsoleto = !!d.obsoleto;
+        const crudos = (d.trenes || []).filter(t => {
+            if (t.lat == null || t.lon == null || t.lat === '' || t.lon === '') return false;
+            const lat = Number(t.lat), lon = Number(t.lon);
+            return Number.isFinite(lat) && Number.isFinite(lon) && (lat || lon)
+                && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180;
+        });
+        const reclamados = new Set();
+        const conId = [];
+        for (const t of crudos) {
+            const idCrudo = t.id == null ? '' : String(t.id).trim();
+            if (!idCrudo) continue;
+            const id = 'renfe:' + idCrudo;
+            if (reclamados.has(id)) continue;   // duplicado en el payload
+            reclamados.add(id);
+            conId.push([t, id]);
+        }
+        for (const t of crudos) {
+            if (t.id != null && String(t.id).trim()) continue;
+            const destino = nombreRenfe(t.dst) || '';
+            const id = idEstableSinId('renfe', String(t.l || '?').toUpperCase(),
+                destino, Number(t.lat), Number(t.lon), reclamados);
+            reclamados.add(id);
+            conId.push([t, id]);
+        }
+        return conId.map(([t, id]) => {
+            const retraso = (t.r == null || t.r === '' || !Number.isFinite(Number(t.r)))
+                ? null : Number(t.r);
+            return {
+                id,
+                red: 'renfe', linea: t.l || '?', lat: Number(t.lat), lon: Number(t.lon),
+                destino: nombreRenfe(t.dst) || '',
+                siguiente: nombreRenfe(t.sig) || '',
+                deCodigo: t.act || '', sigCodigo: t.sig || '',
+                eta: t.eta || '', via: t.via || '', accesible: !!t.acc,
+                retraso, enHora: retraso == null ? null : retraso < 3, ocupacion: null,
+                obsoleto,
+                ...situacion(t, previoDeId(id))
+            };
+        });
     }
 
     // DÓNDE ESTÁ ES DONDE SE LE VE, no lo que diga el visor.
@@ -432,24 +673,31 @@
     // es la siguiente estación), o velocidad entre lecturas casi nula, o
     // visor y posición de acuerdo sin ser la siguiente. Llegando o pasando
     // de largo, no está aturat.
-    function estaParado({ dist, esSiguiente, diceAqui, velocidad, etaEnSeg }) {
-        if (!(dist <= 130)) return false;
-        if (velocidad != null && velocidad > 4 && dist > 25) return false; // rodando
+    // Noche GPS: estar a <=70 m del centro ya no basta por sí solo. Un tren
+    // pasando de largo por una estación sin parar, en su primera lectura
+    // (sin velocidad conocida), salía «aturat» y al ciclo siguiente «va
+    // sortir» de una estación en la que nunca paró. Aturat exige una de:
+    // GPS quieto en el andén, ETA oficial ya vencida pegado a la siguiente,
+    // o visor y posición de acuerdo sin rodar. Ante la duda, siguiente
+    // parada: declarar aturat un ciclo tarde es coherente, declararlo
+    // antes de llegar es lo que Josep prohibió.
+    function estaParado({ dist, maxDist, esSiguiente, diceAqui, velocidad, etaEnSeg }) {
+        if (!(dist <= (maxDist || 130))) return false;
+        if (velocidad != null && velocidad > 4 && dist > 25) return false;   // rodando
+        if (velocidad != null && velocidad > 2.5 && dist > 45) return false; // entrando/pasando
         if (esSiguiente && etaEnSeg != null && etaEnSeg > 8 && dist > 25) return false; // aún no ha llegado
         if (esSiguiente && dist > 45) return false;                          // llegando
-        if (dist <= 70) return true;                                         // en el andén
-        if (velocidad != null && velocidad <= 1.5) return true;             // GPS quieto
-        return !!diceAqui && !esSiguiente;
-    }
-    function previoDe(id) {
-        const vivo = vivos.get('renfe:' + id);
-        if (!vivo || !vivo.datos) return null;
-        return { lat: vivo.datos.lat, lon: vivo.datos.lon, cuando: vivo.visto };
+        if (velocidad != null && velocidad <= 1.5 && dist <= 70) return true; // quieto en el andén
+        if (esSiguiente && etaEnSeg != null && etaEnSeg <= 8 && dist <= 45
+            && (velocidad == null || velocidad <= 4)) return true;           // ETA vencida, en el andén
+        if (diceAqui && dist <= 70 && (velocidad == null || velocidad <= 2.5)) return true;
+        if (diceAqui && !esSiguiente && (velocidad == null || velocidad <= 1.5)) return true;
+        return false;
     }
     function velocidadEntre(previo, lat, lon) {
         if (!previo || !previo.cuando) return null;
         const dt = (Date.now() - previo.cuando) / 1000;
-        if (!(dt >= 4 && dt <= 60)) return null;
+        if (!(dt >= 4 && dt <= 90)) return null;
         return distM(previo.lat, previo.lon, lat, lon) / dt;
     }
     function situacion(t, previo) {
@@ -471,6 +719,17 @@
             if (dice && !mismoNombre(dice, aqui.nombre) && !mismoNombre(dice, sig))
                 return { parado: '', saliendoDe: dice };
             return { parado: '', saliendoDe: '' };
+        }
+        // Parado en una estación larga cuyo centro queda a >130 m del GPS:
+        // sin esto la ficha decía «va sortir» de la estación en la que el
+        // tren seguía parado. Visor + GPS quieto + cerca de esa estación
+        // (y no es la siguiente) es evidencia suficiente.
+        const velocidad = velocidadEntre(previo, t.lat, t.lon);
+        if (dice && sig && !mismoNombre(dice, sig)
+            && velocidad != null && velocidad <= 1.5) {
+            const e = estacionDe({ red: 'renfe' }, t.act, dice);
+            if (e && distM(t.lat, t.lon, e.lat, e.lon) <= 250)
+                return { parado: dice, saliendoDe: '' };
         }
         // Coherencia ficha/posición (foto R14 de Josep, v186): codEstAct a
         // veces nombra la estación a la que el tren AÚN no ha llegado. Si es
@@ -529,15 +788,25 @@
                     ? reg.proyecta(modo, v.linea, lat, lon, 250) : null);
         } catch (e) { return null; }
     }
-    function caminoGPS(v, desde, hasta) {
+    function caminoGPS(v, desde, hasta, dtSeg, distDirecta) {
         const reg = window.SobreLinea;
         if (!reg || !reg.camino || !desde || !hasta) return null;
         const modo = v.red === 'fgc' ? 'fgc' : 'renfe';
         try {
+            // Solo la geometría de la que salieron las proyecciones: mezclar
+            // trozos de otra registrada con otro nombre daría un camino falso.
             const cam = reg.camino(modo, v.lineaFiltro || v.linea, desde, hasta);
-            // Un camino absurdamente largo es otra vuelta de la línea: no.
-            if (cam && cam.largo <= 6000) return cam;
-        } catch (e) { /* recta entre proyectados */ }
+            if (!cam) return null;
+            // Un camino que ni a 342 km/h se recorre en el tiempo entre
+            // lecturas es otra vuelta de la línea o la rama paralela
+            // equivocada en una bifurcación: no se recorre. Quien llama
+            // encaja el icono en la posición proyectada (sobre su línea)
+            // en vez de dar la vuelta entera o cortar en recta.
+            if (cam.largo > 95 * Math.max(5, dtSeg || 20) + 800) return null;
+            if (distDirecta != null && cam.largo > 900 && cam.largo > distDirecta + 1200)
+                return null;
+            return cam;
+        } catch (e) { /* sin camino: encajar en la vía, no recta larga */ }
         return null;
     }
 
@@ -545,46 +814,152 @@
     function coloca(v) {
         const vivo = vivos.get(v.id);
         const ahora = performance.now();
+        const ahoraMs = Date.now();
         if (vivo) {
-            vivo.visto = Date.now();
+            // Flota obsoleta del relé: no mover, no rejuvenecer. El icono
+            // se queda donde estaba, la ficha envejece («Dato obsoleto»)
+            // y barreLosIdos lo retira si nunca vuelve el dato fresco.
+            if (v.obsoleto) {
+                if (vivo.marker.isPopupOpen())
+                    vivo.marker.setPopupContent(ficha(vivo.datos, vivo));
+                return;
+            }
+            vivo.vistoAntes = vivo.visto;
+            const mismoCrudo = vivo.crudo && vivo.crudo[0] === v.lat && vivo.crudo[1] === v.lon;
+            const dtDatosMs = ahoraMs - (vivo.crudoDesde || vivo.visto);
+            const distCrudo = vivo.crudo
+                ? distM(vivo.crudo[0], vivo.crudo[1], v.lat, v.lon) : 0;
+            // Pico GPS: salto físicamente imposible desde la última
+            // coordenada. Se retiene la posición buena una lectura; si la
+            // siguiente confirma la zona nueva (reaparición tras túnel,
+            // id reutilizado), se acepta encajando en la vía. Antes el
+            // tren se teletransportaba al pico y volvía al ciclo siguiente.
+            let saltoConfirmado = false;
+            if (!mismoCrudo && esImplausible(distCrudo, dtDatosMs / 1000)) {
+                const sos = vivo.sospechosa;
+                const confirma = sos && distM(sos.lat, sos.lon, v.lat, v.lon)
+                    <= 95 * Math.max(1, (ahoraMs - sos.cuando) / 1000) + 400;
+                if (!confirma) {
+                    vivo.sospechosa = { lat: v.lat, lon: v.lon, cuando: ahoraMs };
+                    vivo.visto = ahoraMs;
+                    if (vivo.marker.isPopupOpen())
+                        vivo.marker.setPopupContent(ficha(vivo.datos, vivo));
+                    return;
+                }
+                saltoConfirmado = true;
+            }
+            vivo.sospechosa = null;
+            vivo.visto = ahoraMs;
             // Mover el mapa vuelve a llamar aquí con los mismos datos: si la
             // posición no ha cambiado no se reinicia el deslizamiento, que si
-            // no el icono se queda a medio camino para siempre.
-            if (vivo.crudo && vivo.crudo[0] === v.lat && vivo.crudo[1] === v.lon) {
-                // quieto en el sitio: pero si acaba de entrar o de salir de una
-                // estación, el icono tiene que decirlo
-                if (!!vivo.datos.parado !== !!v.parado) vivo.marker.setIcon(icono(v));
+            // no el icono se queda a medio camino para siempre. La edad del
+            // dato solo se rejuvenece si consta parado (la coordenada
+            // repetida confirma la parada); en marcha, repetir coordenada
+            // es caché o túnel y la ficha debe envejecer.
+            if (mismoCrudo) {
+                if (v.parado) vivo.datoDesde = ahoraMs;
+                if (iconoCambia(vivo.datos, v)) { vivo.marker.setIcon(icono(v)); tapa(vivo.marker); }
                 registraSalida(vivo, v);
-                if (vivo.marker.isPopupOpen()) vivo.marker.setPopupContent(ficha(v, vivo));
                 vivo.datos = v;
+                if (vivo.marker.isPopupOpen()) vivo.marker.setPopupContent(ficha(v, vivo));
                 return;
+            }
+            // Mismo id, otra línea y lejos: servicio nuevo reutilizando el
+            // id. La salida/parada del servicio anterior no se hereda.
+            if (vivo.datos.linea !== v.linea && distCrudo > 1800) {
+                vivo.salida = null;
+                vivo.paradoEn = '';
+                vivo.paradoDesde = null;
+                vivo.velFin = null;
+                vivo.velLectura = null;
             }
             // De donde está ahora mismo (no de donde dijo el origen la vez
             // pasada) hacia la nueva: si no, un refresco perdido da un salto.
             const p = vivo.marker.getLatLng();
-            const cos = Math.cos(v.lat * Math.PI / 180);
-            const salto = Math.hypot(v.lat - p.lat, (v.lon - p.lng) * cos) * 111320 > 1800;
-            vivo.de = [p.lat, p.lng];
-            vivo.crudo = [v.lat, v.lon];
             const proyA = proyectaGPS(v, v.lat, v.lon);
-            vivo.a = proyA ? [proyA.lat, proyA.lon] : [v.lat, v.lon];
-            vivo.camino = (!salto && proyA)
-                ? caminoGPS(v, proyectaGPS(v, p.lat, p.lng), proyA) : null;
-            // Un tren parado en la estación (o tras un salto grande) no se desliza.
-            const directo = salto;   // v185: llegar a la estación deslizando, sin teletransporte
-            // v188: si la ficha ya dice aturat, el icono no puede seguir
-            // llegando 19 s más: termina de entrar en 2,5 s.
-            vivo.dur = v.parado ? DESLIZA_PARADO : DESLIZA;
+            const a = proyA ? [proyA.lat, proyA.lon] : [v.lat, v.lon];
+            const distIcono = distM(p.lat, p.lng, a[0], a[1]);
+            // Ruido GPS en parada o a paso de hombre: deslizar 10 m hacia
+            // atrás y adelante cada ciclo es el icono temblando en el
+            // andén. Banda muerta; el avance real se acumula y sale.
+            if (distIcono < 15 && vivo.llegado && !saltoConfirmado) {
+                if (iconoCambia(vivo.datos, v)) { vivo.marker.setIcon(icono(v)); tapa(vivo.marker); }
+                registraSalida(vivo, v);
+                vivo.datos = v;
+                vivo.crudo = [v.lat, v.lon];
+                vivo.crudoDesde = ahoraMs;
+                vivo.datoDesde = ahoraMs;
+                if (vivo.marker.isPopupOpen()) vivo.marker.setPopupContent(ficha(v, vivo));
+                return;
+            }
+            const camino = (!saltoConfirmado && proyA)
+                ? caminoGPS(v, proyectaGPS(v, p.lat, p.lng), proyA,
+                    dtDatosMs / 1000, distIcono) : null;
+            let de = [p.lat, p.lng];
+            if (camino && camino.pts && camino.pts.length) {
+                // El deslizamiento por arco empieza en la proyección del
+                // icono, no en su posición cruda: si venía fuera de la vía
+                // (geometría recién registrada), se encaja ya en vez de
+                // viajar fuera y saltar en el primer frame.
+                de = [camino.pts[0][0], camino.pts[0][1]];
+                if (distM(p.lat, p.lng, de[0], de[1]) > 25) vivo.marker.setLatLng(de);
+            }
+            const largo = camino ? camino.largo : distIcono;
+            // Directo (encajar sin deslizar) solo cuando deslizar mentiría:
+            // salto confirmado, o hay vía pero no camino razonable y la
+            // recta cortaría la curva fuera de la línea. Un AVE a 1,6 km
+            // por lectura se desliza: es su velocidad real, no un salto.
+            const directo = saltoConfirmado || distIcono > 6000
+                || (!camino && !!proyA && distIcono > 350);
+            const eta = etaMs(v);
+            const eSig = v.siguiente ? estacionDe(v, v.sigCodigo, v.siguiente) : null;
+            vivo.dur = directo ? DESLIZA : durDesliza({
+                parado: !!v.parado, eraParado: !!vivo.datos.parado,
+                dtDatosMs, dist: largo, velPrev: vivo.velLectura,
+                etaEnSeg: eta ? (eta - ahoraMs) / 1000 : null,
+                distSig: eSig ? distM(a[0], a[1], eSig.lat, eSig.lon) : null
+            });
+            // Perfil con velocidad continua: entra con la velocidad que
+            // traía el icono (0 si estaba parado) y sale con la que sugiere
+            // la tendencia entre lecturas (acelerando >1, frenando <1,
+            // parado 0). Sin escalones de velocidad en cada refresco.
+            const velMedia = largo / (vivo.dur / 1000);
+            let velEntrada;
+            if (vivo.datos.parado) velEntrada = 0;
+            else if (!vivo.llegado && vivo.largo) {
+                const kAct = clamp((ahora - vivo.t0) / (vivo.durAnterior || DESLIZA), 0, 1);
+                velEntrada = perfilDerivada(kAct, vivo.m0, vivo.m1)
+                    * (vivo.largo / ((vivo.durAnterior || DESLIZA) / 1000));
+            } else velEntrada = vivo.velFin != null ? vivo.velFin : velMedia;
+            vivo.m0 = velMedia > 0.1 ? clamp(velEntrada / velMedia, 0, 2)
+                : (vivo.datos.parado ? 0 : 1);
+            const velLectura = distCrudo / Math.max(1, dtDatosMs / 1000);
+            if (v.parado) vivo.m1 = 0;
+            else {
+                const ratio = vivo.velLectura > 1 ? velLectura / vivo.velLectura : 1;
+                vivo.m1 = clamp(0.55 + 0.45 * ratio, 0.35, 1.7);
+                const distSig = eSig ? distM(a[0], a[1], eSig.lat, eSig.lon) : null;
+                if (distSig != null && distSig <= 80 && eta
+                    && eta - ahoraMs < 30000 && velLectura < 10)
+                    vivo.m1 = Math.min(vivo.m1, 0.25);
+            }
+            vivo.velFin = vivo.m1 * velMedia;
+            vivo.velLectura = velLectura;
+            vivo.de = de;
+            vivo.a = a;
+            vivo.camino = camino;
+            vivo.largo = largo;
+            vivo.durAnterior = vivo.dur;
             vivo.t0 = directo ? ahora - vivo.dur : ahora;
             vivo.llegado = directo;
-            if (directo) vivo.marker.setLatLng(vivo.a);
+            if (directo) vivo.marker.setLatLng(a);
             else arrancaDesliza();
-            const cambiaIcono = vivo.datos.linea !== v.linea
-                || (vivo.datos.retraso >= 5) !== (v.retraso >= 5)
-                || !!vivo.datos.parado !== !!v.parado;
-            vivo.datos = v;
-            if (cambiaIcono) { vivo.marker.setIcon(icono(v)); tapa(vivo.marker); }
+            if (iconoCambia(vivo.datos, v)) { vivo.marker.setIcon(icono(v)); tapa(vivo.marker); }
             registraSalida(vivo, v);
+            vivo.datos = v;
+            vivo.crudo = [v.lat, v.lon];
+            vivo.crudoDesde = ahoraMs;
+            vivo.datoDesde = ahoraMs;
             if (vivo.marker.isPopupOpen()) vivo.marker.setPopupContent(ficha(v, vivo));
             return;
         }
@@ -593,7 +968,16 @@
         const marker = L.marker(pos0, { icon: icono(v), zIndexOffset: v.red === 'fgc' ? 950 : 900, interactive: true });
         enganchaTapa(marker);
         marker.addTo(capa);
-        const vivo0 = { marker, de: pos0, a: pos0, crudo: [v.lat, v.lon], camino: null, t0: ahora - DESLIZA, llegado: true, visto: Date.now(), datos: v, paradoEn: '', paradoDesde: null, salida: null };
+        // Primera aparición desde flota obsoleta: se pinta (ante la duda,
+        // pintar), pero nace ya viejo en la ficha y caduca si no llega
+        // dato fresco.
+        const nacimiento = v.obsoleto ? ahoraMs - 51000 : ahoraMs;
+        const vivo0 = { marker, de: pos0, a: pos0, crudo: [v.lat, v.lon], camino: null,
+            t0: ahora - DESLIZA, dur: DESLIZA, durAnterior: DESLIZA, m0: 1, m1: 1,
+            largo: 0, velFin: null, velLectura: null, sospechosa: null,
+            llegado: true, visto: nacimiento, vistoAntes: null,
+            crudoDesde: nacimiento, datoDesde: nacimiento,
+            datos: v, paradoEn: '', paradoDesde: null, ultimoParadoVisto: null, salida: null };
         registraSalida(vivo0, v);
         marker.bindPopup(ficha(v, vivo0), { className: 'veh-popup', closeButton: false, autoPan: true, keepInView: true, autoPanPaddingTopLeft: [58, 76], autoPanPaddingBottomRight: [58, 64], maxWidth: 308, offset: [0, -4] });
         vivos.set(v.id, vivo0);
@@ -613,6 +997,8 @@
     function desliza() {
         cuadro = null;
         if (!encendido || document.hidden || !hayCapaTrenActiva()) return;
+        const mz = elMapa();
+        if (mz && mz.getZoom() < ZOOM_MIN) return;   // ocultos por zoom: no animar
         if (window.Capas && window.Capas.verTransportes && !window.Capas.verTransportes()) return;
         const ahora = performance.now();
         let moviendo = false;
@@ -621,7 +1007,8 @@
             const modo = MODO_RED[v.datos.red] || 'renfe';
             if (window.Capas && (!window.Capas.on(modo)
                 || (window.Capas.lineaOn && !window.Capas.lineaOn(modo, v.datos.lineaFiltro || v.datos.linea)))) return;
-            const k = Math.min(1, (ahora - v.t0) / (v.dur || DESLIZA));
+            const kBruta = Math.min(1, (ahora - v.t0) / (v.dur || DESLIZA));
+            const k = perfilDesliza(kBruta, v.m0, v.m1);
             if (v.camino && window.SobreLinea && window.SobreLinea.enArco) {
                 const q = window.SobreLinea.enArco(v.camino, v.camino.largo * k);
                 v.marker.setLatLng([q.lat, q.lon]);
@@ -630,7 +1017,7 @@
                 const lon = v.de[1] + (v.a[1] - v.de[1]) * k;
                 v.marker.setLatLng([lat, lon]);
             }
-            if (k >= 1) v.llegado = true;
+            if (kBruta >= 1) v.llegado = true;
             else moviendo = true;
         });
         if (ahora - ultimoRepartoVeh > 320) {
@@ -643,8 +1030,15 @@
     function barreLosIdos() {
         const limite = Date.now() - CADUCA;
         vivos.forEach((v, id) => {
-            if (v.marker.isPopupOpen && v.marker.isPopupOpen()) { v.visto = Date.now(); return; }
-            if (v.visto < limite) { capa.removeLayer(v.marker); vivos.delete(id); }
+            // Con la ficha abierta no se borra de debajo del dedo, pero
+            // tampoco se rejuvenece su visto: antes un tren desaparecido
+            // con la ficha abierta era inmortal y su ficha decía «GPS en
+            // vivo · ahora mismo» para siempre.
+            if (v.marker.isPopupOpen && v.marker.isPopupOpen()) return;
+            if (v.visto < limite) {
+                if (capa) capa.removeLayer(v.marker);
+                vivos.delete(id);
+            }
         });
     }
 
@@ -656,12 +1050,14 @@
                        tmb: 'bus', metro: 'metro', tram: 'tram' };
 
     function aplicaCapas() {
-        if (!window.Capas) return;
+        const m = elMapa();
+        const zoomOk = !m || m.getZoom() >= ZOOM_MIN;
         vivos.forEach(v => {
             const modo = MODO_RED[v.datos.red] || 'renfe';
-            const ver = (!window.Capas.verTransportes || window.Capas.verTransportes())
-                && window.Capas.on(modo)
-                && (!window.Capas.lineaOn || window.Capas.lineaOn(modo, v.datos.lineaFiltro || v.datos.linea));
+            const ver = zoomOk
+                && (!window.Capas || !window.Capas.verTransportes || window.Capas.verTransportes())
+                && (!window.Capas || window.Capas.on(modo))
+                && (!window.Capas || !window.Capas.lineaOn || window.Capas.lineaOn(modo, v.datos.lineaFiltro || v.datos.linea));
             const el = v.marker.getElement();
             if (el) el.style.display = ver ? '' : 'none';
         });
@@ -685,10 +1081,20 @@
         // v191 «solo paradas»: no se pide ni se borra; los trenes quedan
         // ocultos y al volver se refrescan sin perder identidad.
         if (window.Capas && window.Capas.verTransportes && !window.Capas.verTransportes()) { aplicaCapas(); return; }
-        if (m.getZoom() < ZOOM_MIN || !hayCapaTrenActiva()) { capa.clearLayers(); vivos.clear(); return; }
+        // Zoom fuera o capas de tren apagadas: se oculta, no se destruye.
+        // Antes clearLayers+vivos.clear() hacía que al volver el zoom cada
+        // tren renaciera sin identidad ni salida registrada; ahora caducan
+        // por CADUCA si la ausencia dura, y si es breve siguen siendo los
+        // mismos. (v191 ya hacía esto para «solo paradas».)
+        if (m.getZoom() < ZOOM_MIN || !hayCapaTrenActiva()) {
+            barreLosIdos();
+            aplicaCapas();
+            return;
+        }
         pidiendo = true;
         try {
             const b = m.getBounds().pad(0.35);
+            ultimaZona = b;
             const bbox = [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()].map(n => n.toFixed(4));
             const pedirFgc = !window.Capas || window.Capas.on('fgc');
             const pedirRenfe = !window.Capas || window.Capas.on('renfe');
@@ -729,10 +1135,11 @@
         tira();
         reloj = setInterval(tira, REFRESCO);
         // Al arrastrar el mapa se pide lo nuevo, pero una sola vez al parar.
-        let espera2 = null, ultimaZona = null;
+        let espera2 = null;
         m.on('moveend zoomend', () => {
             reparteVehiculos();
             marcaZoom();
+            arrancaDesliza();   // un zoom pudo pausar el deslizamiento a medias
             if (window.Encuadre && window.Encuadre.siguiendo) return;
             // v185: zoom-in no re-pide ni re-filtra por bbox: los trenes
             // que se ven quedan donde están. Solo si el encuadre sale de
@@ -838,7 +1245,9 @@
         destaca,
         marcadoresVisibles,
         get cuantos() { return vivos.size; },
-        _test: { estaParado, situacion },
+        _test: { estaParado, situacion, perfilDesliza, perfilDerivada, durDesliza,
+            etaMs, etaUtil, esImplausible, iconoCambia, idEstableSinId,
+            coloca, barreLosIdos, deFgc, deRenfe, ficha, registraSalida, vivos },
         apaga() {
             encendido = false;
             clearInterval(reloj); reloj = null;

@@ -82,7 +82,9 @@
         const T = TABLA[red];
         if (!T || !T.rec) return null;
         const exacto = T.rec.get(linea + '|' + destino);
-        if (exacto && exacto.stops.indexOf(codigo) > 0) return exacto;
+        // Sonda en el origen (índice 0) también vale: avance() ya no
+        // pinta si aún no ha salido (faltan > 0) y sí si acaba de salir.
+        if (exacto && exacto.stops.indexOf(codigo) >= 0) return exacto;
 
         const linUp = String(linea || '').toUpperCase();
         const dNorm = normTxt(destino);
@@ -94,14 +96,26 @@
             || cands.find(r => r.destNorm.includes(dNorm) || dNorm.includes(r.destNorm));
         if (hit) return hit;
 
-        // Última pista: comparar palabras del destino con la última parada
+        // Última pista: puntuar palabras del destino contra destino y
+        // última parada de cada candidato y quedarse con el mejor único.
+        // Antes ganaba el primer candidato que compartiera UNA palabra
+        // genérica («sant», «plaza»…): sentido contrario incluido.
         const palabras = dNorm.split(' ').filter(w => w.length >= 3);
         if (palabras.length && T.par) {
+            let mejor = null, mejorNota = 0, empate = false;
             for (const r of cands) {
                 const ult = T.par.get(r.stops[r.stops.length - 1]);
                 const ultNorm = ult ? normTxt(ult[0]) : '';
-                if (palabras.some(w => r.destNorm.includes(w) || ultNorm.includes(w))) return r;
+                let nota = 0;
+                for (const w of palabras) {
+                    if (r.destNorm.split(' ').includes(w)) nota += w.length;
+                    else if (ultNorm.split(' ').includes(w)) nota += w.length * 0.8;
+                    else if (r.destNorm.includes(w) || ultNorm.includes(w)) nota += 1;
+                }
+                if (nota > mejorNota) { mejor = r; mejorNota = nota; empate = false; }
+                else if (nota === mejorNota && nota > 0) empate = true;
             }
+            if (mejor && !empate) return mejor;
         }
         return cands[0];
     }
@@ -160,13 +174,18 @@
     // de ARCO (g) con ~18 s de parada al principio y perfil suave: velocidad
     // cero al salir y al llegar, máxima ~1,8x la media en mitad del tramo.
     // Monótona y continua en las paradas: ni saltos ni flotar.
+    // Fracción del tramo que el vehículo pasa parado en la parada de
+    // salida (puertas). v192: metro ~24 s, bus ~15 s; sin modo, 18 s.
+    // Tope 30% del tramo para tramos muy cortos.
+    function paradaFrac(tramoMin, modo) {
+        const tramo = Math.max(0.4, tramoMin || 1);
+        const paradaSeg = modo === 'metro' ? 24 : (modo ? 15 : 18);
+        return Math.min(0.3, (paradaSeg / 60) / tramo);
+    }
+
     function fraccionArco(f, tramoMin, modo) {
         f = Math.max(0, Math.min(1, f));
-        const tramo = Math.max(0.4, tramoMin || 1);
-        // v192: parada según modo (metro ~24 s de puertas, bus ~15 s);
-        // sin modo, 18 s. Tope 30% del tramo para tramos muy cortos.
-        const paradaSeg = modo === 'metro' ? 24 : (modo ? 15 : 18);
-        const parada = Math.min(0.3, (paradaSeg / 60) / tramo);
+        const parada = paradaFrac(tramoMin, modo);
         if (f <= parada) return 0;
         const x = (f - parada) / (1 - parada);
         return x * x * (3 - 2 * x);
@@ -207,6 +226,44 @@
             if (j >= r.stops.length - 2 && u < u1) return u + quedan / tramo;
         }
         return u;
+    }
+
+    // Instante (ms) en que el vehículo llega a la parada `idx`, anclado
+    // a la hora API en la sonda k. Firmado: si la siguiente parada está
+    // MÁS ALLÁ de la sonda (vehículo que ya la pasó, seg<0), se SUMA el
+    // horario sonda->siguiente. Antes se restaba minutosEntre(j+1,k),
+    // que vale 0 cuando j+1>k: llegaEn quedaba en el pasado, la pill
+    // marcaba 0 s y cerca de la parada se declaraba «parado» un bus que
+    // aún rodaba hacia ella.
+    function instanteEnParada(r, k, at, idx) {
+        if (!Number.isFinite(at)) return null;
+        return idx >= k
+            ? at + minutosEntre(r, k, idx) * 60000
+            : at - minutosEntre(r, idx, k) * 60000;
+    }
+
+    // Destino del deslizamiento de esta ventana (29,5 s):
+    // - Normal: dónde estará al acabar (sin retraso perpetuo, v192).
+    // - Retraso creciente (la estimación nueva va por detrás de lo ya
+    //   pintado, uCrudo < u): se desliza desde uCrudo, no desde u. Si la
+    //   estimación aún no alcanza lo pintado ni al final de la ventana,
+    //   el icono ESPERA quieto; si lo alcanza, converge suave. Antes se
+    //   deslizaba desde u y el icono seguía avanzando de mentira por
+    //   delante de la ficha vuelta tras vuelta, sin esperar jamás.
+    // - Corrección acotada por detrás (u < uCrudo): manda u, el tope de
+    //   0,45 paradas no se salta deslizándose hasta la estimación.
+    // - Parado en parada: no pasa del fin del dwell en esta ventana, así
+    //   el distintivo «parado» no acompaña a un icono ya rodando.
+    function destinoDesliza(r, v, uAntes) {
+        const base = Math.min(v.u, v.uCrudo != null ? v.uCrudo : v.u);
+        let uA = conElReloj(r, base, DESLIZA);
+        if (v.parado) {
+            const enParada = Math.round(v.u);
+            uA = Math.min(uA, enParada >= r.stops.length - 1
+                ? r.stops.length - 1
+                : enParada + paradaFrac(r.times[enParada], v.modo));
+        }
+        return Math.max(uAntes != null ? uAntes : v.u, uA);
     }
 
     // --- reconstrucción continua del trazado de cada línea ------------------
@@ -542,13 +599,22 @@
         });
     }
 
+    const relojPill = min => !Number.isFinite(min) ? ''
+        : min < 1 ? Math.max(0, Math.round(min * 60)) + ' s' : Math.round(min) + ' min';
+    // Firma de lo que la pill muestra: si cambia, hay que repintar el
+    // icono. Antes solo se repintaba al cambiar «parado» y la cuenta
+    // atrás de la pill quedaba congelada desde la primera aparición.
+    function firmaIcono(v) {
+        return [v.linea, v.destino || '', v.parado ? 'stop' : relojPill(v.faltanSig)].join('|');
+    }
+
     function icono(v) {
         const c = colorDe(v);
         const tipo = typeof window.VehiculoTipo === 'function'
             ? window.VehiculoTipo(v.modo === 'amb' ? 'bus' : v.modo, v.linea)
             : (v.modo === 'amb' ? 'bus' : v.modo);
         const dibujo = (DIBUJO()[tipo] || '');
-        const reloj = min => min < 1 ? Math.max(0, Math.round(min * 60)) + ' s' : Math.round(min) + ' min';
+        const reloj = relojPill;
         const cola = v.parado
             ? `<i class="veh-stop" title="${esc(T('parado en la parada'))}"></i>`
             : `<span class="veh-t">${reloj(v.faltanSig)}</span>`;
@@ -626,8 +692,9 @@
             // quieto una vuelta entera y luego arrancaba de golpe.
             vivos.set(v.clave, {
                 marker: mk, de: v.pos, a: v.pos, uDe: v.u,
-                uA: conElReloj(r, v.u, DESLIZA), uActual: v.u, r, red: v.red,
-                t0: Date.now(), llegado: false, datos: v, u: v.u, uSello: Date.now()
+                uA: destinoDesliza(r, v, v.u), uActual: v.u, r, red: v.red,
+                t0: Date.now(), llegado: false, datos: v, u: v.u, uSello: Date.now(),
+                firma: firmaIcono(v)
             });
             arrancaDesliza();
             return;
@@ -647,8 +714,20 @@
         ya.u = v.u;
         ya.uSello = Date.now();
         ya.marker.setPopupContent(ficha(v));
-        if (eraParado !== !!v.parado) { ya.marker.setIcon(icono(v)); tapa(ya.marker); }
-        if (quieto) return;
+        const firma = firmaIcono(v);
+        if (eraParado !== !!v.parado || ya.firma !== firma) {
+            ya.marker.setIcon(icono(v)); tapa(ya.marker); ya.firma = firma;
+        }
+        const uA = destinoDesliza(r, v, uAntes);
+        // Posición igual que antes NO significa «no tocar»: la trayectoria
+        // anterior podía seguir avanzando (retraso creciente) y hay que
+        // sustituirla por la espera. Solo se deja quieto si el destino
+        // del deslizamiento también es donde ya está.
+        if (quieto && Math.abs(uA - uAntes) < 1e-4) {
+            ya.de = v.pos; ya.a = v.pos; ya.uDe = uAntes; ya.uA = uAntes;
+            ya.uActual = uAntes; ya.llegado = true;
+            return;
+        }
 
         if (saltoBrusco) {   // v185: parado también llega deslizando, sin salto
             ya.marker.setLatLng(v.pos);
@@ -660,11 +739,9 @@
         ya.de = [antes.lat, antes.lng];
         ya.a = v.pos;
         ya.uDe = uAntes;
-        // v192: el destino del deslizamiento es dónde estará al acabar
-        // la ventana (29,5 s), no dónde está ahora. Antes el icono
-        // perseguía siempre la posición de hace ~30 s: retraso perpetuo
-        // y ficha (cuenta atrás en vivo) por delante del icono.
-        ya.uA = Math.max(uAntes, conElReloj(r, v.u, DESLIZA));
+        // Destino: dónde estará al acabar la ventana (v192), esperando
+        // si el retraso crece y sin salir del dwell si está parado.
+        ya.uA = uA;
         ya.t0 = Date.now();
         ya.llegado = false;
         arrancaDesliza();
@@ -694,13 +771,10 @@
                 const p = puntoDe(tabla.par, x.r, uAct, x.datos.linea, x.datos.modo);
                 if (p) pos = pegaAlTrazado(p, x.datos.linea, x.datos.modo);
             }
-            if (!pos) {
-                pos = [
-                    x.de[0] + (x.a[0] - x.de[0]) * k,
-                    x.de[1] + (x.a[1] - x.de[1]) * k
-                ];
-            }
-            x.marker.setLatLng(pos);
+            // Sin punto sobre la vía no se interpola en línea recta campo
+            // a través: el icono se queda donde está hasta el próximo
+            // refresco (siempre sobre su línea pintada).
+            if (pos) x.marker.setLatLng(pos);
             if (k >= 1) { x.llegado = true; x.uActual = x.uA; }
             else moviendo = true;
         });
@@ -721,7 +795,11 @@
             // las sondas con el zoom, un fresco cercano de la misma línea
             // podía ser OTRO de los tres vehículos juntos y este desaparecía
             // en pantalla. Solo caduca por edad sin noticias.
-            if (ahora - x.visto > CADUCA) {
+            // En terminal y sin noticias: ha acabado el viaje o ha
+            // cambiado de sentido (identidad nueva); no dejar el fantasma
+            // 65 s junto al que sale en sentido contrario.
+            const enTerminal = x.r && x.datos && x.datos.u >= x.r.stops.length - 1 - 1e-6;
+            if (ahora - x.visto > (enTerminal ? 12000 : CADUCA)) {
                 if (capa) capa.removeLayer(x.marker);
                 vivos.delete(clave);
             }
@@ -744,11 +822,21 @@
             if ((q.peso || 0) !== (p.peso || 0)) return (q.peso || 0) - (p.peso || 0);
             return String(p.id).localeCompare(String(q.id));
         });
+        // Separación según el tamaño del encuadre: de lejos las sondas se
+        // abren para cubrir los bordes (líneas que no pasan por el centro
+        // también se ven); de cerca se cierran y la sonda queda más
+        // próxima al vehículo, con estimación más fiable.
+        let sep = 1100;
+        if (b.getNorthEast && b.getSouthWest) {
+            const ne = b.getNorthEast(), sw = b.getSouthWest();
+            const diag = Math.hypot(ne.lat - sw.lat, (ne.lng - sw.lng) * 0.75) * 111320;
+            sep = Math.max(650, Math.min(2100, diag / 5));
+        }
         const elegidas = [];
         for (const c of orden) {
             if (elegidas.length >= cuantas) break;
             const separada = elegidas.every(e =>
-                Math.hypot(c.lat - e.lat, (c.lon - e.lon) * 0.75) * 111320 >= 1100);
+                Math.hypot(c.lat - e.lat, (c.lon - e.lon) * 0.75) * 111320 >= sep);
             if (separada) elegidas.push(c);
         }
         for (const c of orden) {
@@ -762,6 +850,26 @@
         const s = String(raw == null ? '' : raw).trim();
         return /^[1-9]\d{1,6}$/.test(s) ? s : '';
     };
+
+    // Fetch con plazo: una petición colgada no debe bloquear `pidiendo`
+    // para siempre y congelar todos los estimados en el mapa.
+    async function fetchJson(url) {
+        let ctrl = null, timer = null;
+        const opts = { cache: 'no-store' };
+        if (typeof AbortController !== 'undefined') {
+            ctrl = new AbortController();
+            opts.signal = ctrl.signal;
+            timer = setTimeout(() => ctrl.abort(), 9000);
+        }
+        try {
+            const r = await fetch(url, opts);
+            return r && r.ok ? await r.json() : null;
+        } catch (e) {
+            return null;
+        } finally {
+            if (timer) clearTimeout(timer);
+        }
+    }
 
     // --- metro ---------------------------------------------------------------
     async function deMetro(b, salida) {
@@ -783,15 +891,16 @@
 
         const sondas = reparte(dentro, SONDAS_METRO, b);
         const res = await Promise.all(sondas.map(s =>
-            fetch(`https://api.tmb.cat/v1/imetro/estacions/${s.id}?${TMB_AUTH}`, { cache: 'no-store' })
-                .then(r => r.ok ? r.json() : null).catch(() => null)));
+            fetchJson(`https://api.tmb.cat/v1/imetro/estacions/${s.id}?${TMB_AUTH}`)));
 
         const porTren = new Map();
         res.forEach(d => (d || []).forEach(via => {
             const cod = 'm' + via.codi_estacio;
-            (via.propers_trens || []).forEach(tr => {
+            (via.propers_trens || []).slice(0, 3).forEach(tr => {
                 const seg = tr.temps_restant;
-                if (seg == null || seg < 0 || seg > 1800) return;
+                // seg ligeramente negativo = acaba de pasar la sonda:
+                // avance() lo sitúa más allá, como en bus/AMB.
+                if (seg == null || seg < -60 || seg > 1800) return;
                 const mat = tr.codi_servei && String(tr.codi_servei).trim() !== '0'
                     ? String(tr.codi_servei).trim() : '';
                 const dedup = mat
@@ -824,14 +933,12 @@
         for (const x of todas) {
             if (String(x[0]).startsWith('m')) continue;
             if (b.contains([x[2], x[3]])) dentro.push({ id: String(x[0]), lat: x[2], lon: x[3], peso: (x[5] || []).length });
-            if (dentro.length > 600) break;
         }
         if (!dentro.length) return;
 
         const sondas = reparte(dentro, SONDAS_BUS, b);
         const res = await Promise.all(sondas.map(s =>
-            fetch(`https://api.tmb.cat/v1/itransit/bus/parades/${s.id}?${TMB_AUTH}`, { cache: 'no-store' })
-                .then(r => r.ok ? r.json() : null).catch(() => null)));
+            fetchJson(`https://api.tmb.cat/v1/itransit/bus/parades/${s.id}?${TMB_AUTH}`)));
 
         const ahora = Date.now();
         res.forEach((d, i) => {
@@ -867,7 +974,6 @@
         const dentro = [];
         for (const x of todas) {
             if (b.contains([x[2], x[3]])) dentro.push({ id: String(x[0]), lat: x[2], lon: x[3], peso: (x[5] || []).length });
-            if (dentro.length > 600) break;
         }
         if (!dentro.length) return;
 
@@ -875,7 +981,12 @@
         const res = await Promise.all(sondas.map(x => ambLiveStop(x.id).catch(() => null)));
         const ahora = Date.now();
         res.forEach((lista, i) => {
-            (lista || []).forEach(x => {
+            const porLinea = new Map();
+            (lista || []).slice().sort((a, b2) => (a.at || 0) - (b2.at || 0)).forEach(x => {
+                const llave = (x.line || '') + '|' + (x.dest || '');
+                const n = (porLinea.get(llave) || 0) + 1;
+                porLinea.set(llave, n);
+                if (n > 3) return;   // como bus/metro: 3 por línea y sonda
                 const seg = (x.at - ahora) / 1000;
                 if (!x.at || seg < -60 || seg > 1800) return;
                 salida.push({
@@ -894,13 +1005,19 @@
     // paradas o 1.150 m para fusionar: tres vehículos juntos de la misma
     // línea se convertían en uno o dos al cambiar de sondas con el zoom.
     function esDuplicado(x, c) {
-        if (x.v.matricula || c.v.matricula) return false;
+        // Dos matrículas distintas son dos vehículos, siempre. Pero el
+        // mismo bus puede venir con matrícula desde una sonda y sin
+        // asignar (id_bus=0) desde otra: sin este caso se pintaba dos
+        // veces. Umbral más estrecho que sin matrícula en ambos.
+        if (x.v.matricula && c.v.matricula) return false;
         if (x.v.red !== c.v.red || x.v.linea !== c.v.linea || x.r !== c.r) return false;
         const dSalida = Math.abs(x.salida0 - c.salida0);
         const dU = Math.abs(x.u - c.u);
         const dGeo = (x.posPrelim && c.posPrelim) ? distCoords(x.posPrelim, c.posPrelim) : Infinity;
-        return dSalida <= 1.2 && dU <= 1.1
-            || dU <= 0.45 && dGeo <= 320 && dSalida <= 2.2;
+        if (x.v.matricula || c.v.matricula)
+            return dSalida <= 0.9 && dU <= 0.7;
+        return (dSalida <= 1.2 && dU <= 1.1)
+            || (dU <= 0.45 && dGeo <= 320 && dSalida <= 2.2);
     }
     // Identidad determinista sin matrícula: red+línea+destino+salida
     // estimada redondeada. La misma estimación desde otra sonda da la
@@ -928,6 +1045,7 @@
             const u = avance(r, k, v.seg / 60);
             if (u < 0) continue;   // v192: aún no ha salido del origen
             const salida0 = (v.at / 60000) - ((r.acum && r.acum[k]) || 0);
+            v.salida0 = salida0;
             candidatos.push({ v, r, tabla, u, salida0, k });
         }
 
@@ -938,15 +1056,18 @@
         // diferencias entre el horario GTFS y el tráfico real del día.
         const unicos = [];
         for (const c of candidatos) {
-            if (c.v.matricula && c.v.clave) {
-                if (unicos.some(x => x.v.clave === c.v.clave)) continue;
-                unicos.push(c);
-                continue;
-            }
-            const pC = puntoDe(c.tabla.par, c.r, c.u, c.v.linea, c.v.modo);
-            c.posPrelim = pC;
+            if (c.v.matricula && c.v.clave
+                && unicos.some(x => x.v.clave === c.v.clave)) continue;
+            c.posPrelim = puntoDe(c.tabla.par, c.r, c.u, c.v.linea, c.v.modo);
             const dup = unicos.find(x => esDuplicado(x, c));
-            if (!dup) unicos.push(c);
+            if (!dup) { unicos.push(c); continue; }
+            // Mismo vehículo con y sin matrícula: se conserva la posición
+            // del candidato más cercano a su sonda (orden por seg) pero
+            // la identidad estable de la matrícula.
+            if (c.v.matricula && !dup.v.matricula) {
+                dup.v.clave = c.v.clave;
+                dup.v.matricula = true;
+            }
         }
 
         // 2. Emparejar con vehículos vivos por continuidad física, con
@@ -962,8 +1083,16 @@
                 if (ya.r !== c.r || ya.u == null) return;
                 const uEsp = conElReloj(c.r, ya.u, ahora - (ya.uSello || ahora));
                 const diff = c.u - uEsp;
-                if (diff < -1.2 || diff > 2.2) return;
-                pares.push({ ci, clave, coste: Math.abs(diff) });
+                const dSalida = (ya.datos.salida0 != null)
+                    ? Math.abs(c.salida0 - ya.datos.salida0) : Infinity;
+                // Ventana normal por continuidad física; ventana ancha
+                // solo si la salida estimada coincide (mismo viaje con
+                // un salto de retraso): identidad estable en vez de
+                // fantasma + icono nuevo conviviendo un minuto.
+                const vale = (diff >= -1.2 && diff <= 2.2)
+                    || (dSalida <= 1.0 && diff >= -2.5 && diff <= 3.5);
+                if (!vale) return;
+                pares.push({ ci, clave, coste: Math.abs(diff) + (Number.isFinite(dSalida) ? dSalida * 0.5 : 0) });
             });
         });
         pares.sort((a, b) => a.coste - b.coste);
@@ -1021,6 +1150,7 @@
                     if (u < uVista) u = uVista;
                 }
                 v.u = u;
+                v.uCrudo = uCrudo;
 
                 const pos = puntoDe(tabla.par, r, u, v.linea, v.modo);
                 if (!pos) return;
@@ -1030,20 +1160,26 @@
                 const j = Math.max(0, Math.min(r.stops.length - 2, Math.floor(u)));
                 v.siguiente = (tabla.par.get(r.stops[j + 1]) || ['?'])[0];
                 v.origen = (tabla.par.get(r.stops[0]) || [''])[0];
-                // v192: instantes de la ficha anclados a la hora de la
-                // API en la sonda (v.at), no a la u corregida/limitada:
-                // llegada a la siguiente = at menos el horario entre
-                // ella y la sonda; salida de la anterior, un tramo antes.
-                // Cuenta atrás, icono y tiempos a/desde paradas cuentan
-                // la misma historia.
+                // Instantes de la ficha: anclados a la hora API en la
+                // sonda (v.at) con signo correcto si la siguiente está
+                // más allá de la sonda, pero nunca antes de lo que el
+                // icono pintado puede llegar: si la corrección va
+                // acotada por detrás, la cuenta atrás sigue al icono;
+                // si el icono espera por retraso creciente, manda la
+                // API. Cuenta atrás, pill e icono, misma historia.
                 const ahoraMs = Date.now();
                 const tramoJ = Math.max(0.4, r.times[j] || 1);
-                v.llegaEn = Number.isFinite(v.at)
-                    ? v.at - minutosEntre(r, j + 1, k) * 60000
-                    : ahoraMs + (1 - Math.max(0, Math.min(1, u - j))) * tramoJ * 60000;
+                const llegaApi = instanteEnParada(r, k, v.at, j + 1);
+                const llegaIcono = ahoraMs + minutosEntre(r, u, j + 1) * 60000;
+                v.llegaEn = llegaApi != null ? Math.max(llegaApi, llegaIcono) : llegaIcono;
                 v.faltanSig = Math.max(0, (v.llegaEn - ahoraMs) / 60000);
-                v.anterior = (tabla.par.get(r.stops[j]) || [''])[0];
-                v.salioEn = v.llegaEn - tramoJ * 60000;
+                // «Salió de» solo si de verdad ya salió: con el icono
+                // esperando por delante de la estimación, la salida de
+                // la parada anterior puede aún estar en el futuro y la
+                // ficha no debe decir que salió antes de llegar.
+                const salioEn = v.llegaEn - tramoJ * 60000;
+                v.anterior = salioEn <= ahoraMs ? (tabla.par.get(r.stops[j]) || [''])[0] : '';
+                v.salioEn = salioEn <= ahoraMs ? salioEn : null;
                 const proximas = [];
                 let acumMin = v.faltanSig;
                 for (let m = j + 1; m < r.stops.length && proximas.length < 4; m++) {
@@ -1163,7 +1299,7 @@
         refresca, apaga, aplicaCapas, destaca, marcadoresVisibles,
         get cuantos() { return vivos.size; },
         // para tests de invariantes (distancia a la línea, velocidad)
-        _test: { avance, conElReloj, fraccionArco, minutosEntre, uEnInstante, puntoDe, indexa, reparte, esDuplicado, claveEstable, limitaCorreccion, esParadoEstimado: faltanSeg => faltanSeg <= 3 }
+        _test: { avance, conElReloj, fraccionArco, paradaFrac, minutosEntre, uEnInstante, instanteEnParada, destinoDesliza, firmaIcono, recorrido, puntoDe, indexa, reparte, esDuplicado, claveEstable, limitaCorreccion, _tabla: TABLA, esParadoEstimado: faltanSeg => faltanSeg <= 3 }
     };
 
     const espera = setInterval(() => {
