@@ -49,7 +49,7 @@
             'Ver vehículo {l} hacia {x}': 'Veure vehicle {l} cap a {x}',
             'hacia {x}': 'cap a {x}', 'hacia {x} · {m} min': 'cap a {x} · {m} min',
             'Vista interior del trayecto': 'Vista interior del trajecte',
-            'Cerrar vista interior': 'Tanca la vista interior',
+            'Cerrar vista interior': 'Tanca la vista interior', 'Interior': 'Interior',
             'Tu parada de bajada': 'La teva parada de baixada',
             'Espera en {x} · sube al {l}': 'Espera a {x} · puja al {l}',
             'Prepárate para bajar en {x}': 'Prepara\'t per baixar a {x}',
@@ -68,7 +68,7 @@
             'Ver vehículo {l} hacia {x}': 'View vehicle {l} towards {x}',
             'hacia {x}': 'towards {x}', 'hacia {x} · {m} min': 'towards {x} · {m} min',
             'Vista interior del trayecto': 'On-board trip view',
-            'Cerrar vista interior': 'Close on-board view',
+            'Cerrar vista interior': 'Close on-board view', 'Interior': 'On board',
             'Tu parada de bajada': 'Your stop',
             'Espera en {x} · sube al {l}': 'Wait at {x} · board the {l}',
             'Prepárate para bajar en {x}': 'Get ready to get off at {x}',
@@ -9003,7 +9003,7 @@ window.PENA_CLIMA = function(it) {
             if (userPos) pintaMiPosicion(userPos.lat, userPos.lon, 'persona');
             else repintaMiPosicion();
             document.body.classList.remove('en-viaje');
-            interiorOculta = false;
+            interiorOculta = false; interiorManual = false;
             pintaInterior();
             pantallaDespierta(false);
             try { speechSynthesis.cancel(); } catch {}
@@ -9475,7 +9475,7 @@ window.PENA_CLIMA = function(it) {
            bloquea la rotación ni atrapa: ✕ la oculta hasta volver a vertical.
            Todo sale del trayecto real (paradas del tramo, correspondencias
            compiladas, estado del guiado): nada inventado. */
-        let interiorOculta = false, interiorCorrespPedida = false, metroEstCache = null, interiorFirma = '';
+        let interiorOculta = false, interiorManual = false, interiorOcultaEnHorizontal = false, interiorCorrespPedida = false, metroEstCache = null, interiorFirma = '';
         const interiorEnlacesCache = new Map();
         // v201: en Android/WebView innerWidth/innerHeight pueden venir
         // aún con las medidas de vertical cuando salta resize al girar,
@@ -9493,15 +9493,37 @@ window.PENA_CLIMA = function(it) {
             const h = vv && vv.height ? vv.height : window.innerHeight;
             return w > h;
         };
-        function cierraInterior() { const c = document.getElementById('pantallaInterior'); if (!c || c.style.display === 'none') return; interiorOculta = true; interiorFirma = ''; pintaInterior(); }
+        // v203: en la PWA de Josep el giro sigue sin llegar a la app
+        // (bloqueo de orientación del sistema/instalación). El panel
+        // interior no puede depender solo de girar: botón «Interior»
+        // en el HUD del viaje lo abre a mano en cualquier orientación
+        // y la ✕ vuelve al mapa. Al girar sigue saliendo solo si el
+        // sistema lo permite.
+        function abreInterior() {
+            if (!activeTrip || activeTrip.arrived) return;
+            interiorManual = true;
+            interiorOculta = false;
+            interiorFirma = '';
+            // Gesto del usuario: si el navegador deja desbloquear la
+            // orientación, que lo haga; si no, el panel manual manda.
+            try {
+                const so = window.screen && window.screen.orientation;
+                if (so && typeof so.unlock === 'function') so.unlock();
+            } catch {}
+            pintaInterior();
+        }
+        function cierraInterior() { const c = document.getElementById('pantallaInterior'); if (!c || c.style.display === 'none') return; interiorManual = false; interiorOculta = true; interiorOcultaEnHorizontal = esHorizontal(); interiorFirma = ''; pintaInterior(); }
         // Al girar, repinta varias veces hasta que las medidas se asientan:
         // dentro del tren el GPS puede tardar y no debe hacer falta un fix
         // nuevo para que aparezca la pantalla interior.
         function repintaInteriorAlGirar() {
-            if (!esHorizontal()) interiorOculta = false;
+            // Cerrado a mano en vertical y luego giras: en horizontal
+            // vuelve el automático. Cerrado en horizontal: se respeta
+            // hasta volver a vertical, como antes.
+            if (!esHorizontal() || !interiorOcultaEnHorizontal) interiorOculta = false;
             pintaInterior();
             [60, 250, 600].forEach(ms => setTimeout(() => {
-                if (!esHorizontal()) interiorOculta = false;
+                if (!esHorizontal() || !interiorOcultaEnHorizontal) interiorOculta = false;
                 pintaInterior();
                 if (aBordoAhora() && miMarcador) {
                     const p = miMarcador.getLatLng();
@@ -9529,7 +9551,7 @@ window.PENA_CLIMA = function(it) {
             const caja = document.getElementById('pantallaInterior');
             if (!caja) return;
             const oculta = () => { caja.style.display = 'none'; caja.innerHTML = ''; interiorFirma = ''; };
-            if (!activeTrip || activeTrip.arrived || interiorOculta || !esHorizontal() || arState.open) { oculta(); return; }
+            if (!activeTrip || activeTrip.arrived || interiorOculta || (!interiorManual && !esHorizontal()) || arState.open) { oculta(); return; }
             const it = activeTrip.it, rt = activeTrip.rt;
             const proj = activeTrip.lastProj || projectOnRoute(rt, rt.pts[0][0], rt.pts[0][1]);
             const liActual = activeTrip.estado ? activeTrip.estado.legIdx : rt.segLeg[proj.seg];
@@ -9604,7 +9626,7 @@ window.PENA_CLIMA = function(it) {
                 + ' · ' + t('Quedan {n} paradas', { n });
             const llegada = leg.endTime && leg.endTime > Date.now() - 60000
                 ? ` · ${esc(t('llega a las {t}', { t: fmtTime(leg.endTime) }))}` : '';
-            const firma = [li, fase, n, proxima && proxima.nombre, ventana.map(p => p.nombre).join('|'), banda, fmtTime(Date.now()), lang].join('§');
+            const firma = [interiorManual ? 'manual' : 'auto', li, fase, n, proxima && proxima.nombre, ventana.map(p => p.nombre).join('|'), banda, fmtTime(Date.now()), lang].join('§');
             if (firma === interiorFirma && caja.style.display !== 'none') return;
             interiorFirma = firma;
             caja.innerHTML = `

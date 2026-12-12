@@ -1311,6 +1311,7 @@
         }
         .trip-actions button:active { transform: scale(.96); }
         .trip-actions .trip-ar { background: var(--bg-deep); border-color: var(--border); }
+        .trip-actions .trip-interior { background: linear-gradient(135deg, #14181f, #232b36); color: #fff; border-color: #14181f; }
         /* Rojo y latiendo: es el botón que hay que encontrar a la primera en pleno
            viaje, con el móvil en una mano y la barra del metro en la otra */
         .trip-actions .trip-alt {
@@ -2626,6 +2627,17 @@ body.ar-abierta { overflow: hidden; }
     background: linear-gradient(90deg, var(--primary-dark), var(--primary)); color: #fff; }
 .pi-band.alerta { background: linear-gradient(90deg, #b45309, #f59e0b); color: #1a1205; }
 
+/* v203: panel interior abierto a mano en vertical: la fila de paradas
+   se reparte en el ancho estrecho sin salirse ni tapar la banda. */
+@media (orientation: portrait) {
+    #pantallaInterior .pi-head { gap: 10px; }
+    #pantallaInterior .pi-clock { display: none; }
+    #pantallaInterior .pi-track { padding-top: 6vh; gap: 2px; }
+    #pantallaInterior .pi-rail { top: calc(6vh + 11px); }
+    #pantallaInterior .pi-name { font-size: clamp(.68rem, 3.2vw, .95rem); }
+    #pantallaInterior .pi-stop.proxima .pi-name { font-size: clamp(.82rem, 4vw, 1.15rem); }
+    #pantallaInterior .pi-dest { font-size: clamp(1.35rem, 7vw, 2.2rem); white-space: normal; }
+}
 /* ===== v161: controles izquierdos dentro, buscador a la ciudad, caducados ===== */
 /* Zoom + capas: dentro de pantalla con margen real (antes pegados al
    borde y recortados en escritorio), botones legibles y por encima de
