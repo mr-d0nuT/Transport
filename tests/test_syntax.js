@@ -124,7 +124,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v202'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v203'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -148,9 +148,9 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v202<') &&
-    swSrc.includes('transport-bcn-v202') && swSrc.includes("const VER = 'v=202'"),
-    'document, versió i caché en v202 amb lang=ca');
+assert(html.includes('<html lang="ca">') && html.includes('>v203<') &&
+    swSrc.includes('transport-bcn-v203') && swSrc.includes("const VER = 'v=203'"),
+    'document, versió i caché en v203 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
 
@@ -355,7 +355,7 @@ assert(appSrc.includes('fichaTrenVivo') && appSrc.includes('<button type="button
 // v160 C: pantalla interior solo horizontal + trayecto activo, salida clara
 assert(html.includes('id="pantallaInterior"') && appSrc.includes('function pintaInterior()'),
     'pantalla interior presente');
-assert(appSrc.includes('esHorizontal()') && appSrc.includes('!activeTrip || activeTrip.arrived || interiorOculta'),
+assert(appSrc.includes('esHorizontal()') && appSrc.includes('!activeTrip || activeTrip.arrived || interiorOculta || (!interiorManual && !esHorizontal())'),
     'solo en horizontal durante trayecto activo; ✕ la oculta hasta volver a vertical');
 assert(appSrc.includes('correspAt({ code: p.code') && cssSrc.includes('.pi-badge.bus') && cssSrc.includes('.pi-badge.quad'),
     'correspondencias reales: bus circular, metro/Rodalies cuadrado');
