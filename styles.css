@@ -331,6 +331,8 @@
                        user-vehicle-ring 3.6s linear infinite;
         }
         .user-vehicle-pulse-2 { animation-delay: 1.2s, 0s; }
+        /* Sin GPS: anillo discontinuo, posición estimada honesta. */
+        .user-vehicle-estimado .user-vehicle-core { border-style: dashed; }
         @keyframes user-vehicle-pulse {
             0% { transform: translate(-50%,-50%) scale(.92); opacity: .95; }
             70% { opacity: .45; }

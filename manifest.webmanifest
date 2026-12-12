@@ -41,7 +41,7 @@
   "id": "./",
   "lang": "ca",
   "name": "Som-hi! Amb transport públic",
-  "orientation": "portrait",
+  "orientation": "any",
   "scope": "./",
   "screenshots": [
     {
