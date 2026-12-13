@@ -8248,10 +8248,10 @@ window.PENA_CLIMA = function(it) {
             // se descarga al localizar si ya estaba en memoria, si la capa 'altres'
             // está encendida o si estamos fuera del área de TMB/AMB (pocas paradas).
             let hbusStops = [], cbusStops = [];
-            const locales = busStops.length + ambStops.length + metroStops.length + tramStops.length + fgcStops.length;
-            const quiereAltres = (typeof catBusData !== 'undefined' && !!catBusData)
-                || (window.Capas && window.Capas.on('altres'))
-                || locales < 3;
+            // v221: apagado es apagado. Explorar no resucita CAT/ES ni
+            // enciende el operador más cercano: solo Renfe encendida =
+            // solo Renfe, aunque cerca solo haya bus.
+            const quiereAltres = !window.Capas || window.Capas.on('altres');
             if (quiereAltres) {
                 try {
                     const cs = await ensureCatStops();
@@ -8272,7 +8272,7 @@ window.PENA_CLIMA = function(it) {
             // España (NAP): las celdas de este punto, si la capa está
             // encendida o no hay red propia cerca (Cuenca, Albacete…).
             let napStops = [];
-            if (window.Nap && (!window.Capas || window.Capas.on('nap') || locales < 3)) {
+            if (window.Nap && (!window.Capas || window.Capas.on('nap'))) {
                 try {
                     await window.Nap.aseguraZona(lat, lon);
                     napStops = window.Nap.paradasCargadas()
@@ -8289,6 +8289,8 @@ window.PENA_CLIMA = function(it) {
                 : s.type;
 
             nearbyStops = [...busStops, ...ambStops, ...metroStops, ...tramStops, ...trainStops, ...fgcStops, ...cbusStops, ...hbusStops, ...napStops]
+                .filter(s => !window.Capas || window.Capas.on(modoCapaDe(s))
+                    || (s.mixta && (window.Capas.on('bus') || window.Capas.on('amb'))))
                 .map(s => ({ ...s, walkable, pie: metrosAPie(lat, lon, s.lat, s.lon) }))
                 .sort((a, b) => a.dist - b.dist)
                 .slice(0, 40);   // en el mapa, todas las de alrededor; en la fila, las 15 primeras
@@ -8296,19 +8298,6 @@ window.PENA_CLIMA = function(it) {
             if (nearbyStops.length === 0) {
                 showError(t("No hay paradas de bus, metro ni tram a menos de 900 m de este punto."), "searchGPS");
                 return;
-            }
-
-            // Si en la vista actual (zoom 16, ~450 m) no hay ninguna parada de las
-            // capas encendidas (por ejemplo, una calle o pueblo donde solo hay bus
-            // y las capas de bus arrancan apagadas), encendemos la del operador más
-            // cercano para no dejar al usuario frente a un mapa vacío.
-            if (window.Capas && typeof window.Capas.on === 'function' && typeof window.Capas.set === 'function') {
-                const enVista = nearbyStops.filter(s => s.dist <= 450);
-                const listaMirar = enVista.length ? enVista : nearbyStops;
-                const hayVisible = listaMirar.some(s => window.Capas.on(modoCapaDe(s)));
-                if (!hayVisible && listaMirar[0]) {
-                    window.Capas.set(modoCapaDe(listaMirar[0]), true);
-                }
             }
 
             markersLayer.clearLayers();

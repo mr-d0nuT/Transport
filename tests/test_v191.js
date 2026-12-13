@@ -86,12 +86,12 @@ assert.ok(rd('paradas.js').includes('verParadas()'), 'paradas.js obedece');
 assert.ok(rd('vehicles.js').includes('verTransportes()'), 'vehicles.js obedece');
 assert.ok(rd('estimados.js').includes('verTransportes()'), 'estimados.js obedece');
 assert.ok(rd('network.js').includes('verTransportes()'), 'trazados obedecen');
-assert.ok(capas.includes('verParadas() && (modo'), 'pines de app.js obedecen');
+assert.ok(capas.includes('function paradaVisible') && capas.includes('if (!verParadas()) return false;'), 'pines de app.js obedecen');
 
 // 6) Versión coherente y CI.
 const html = rd('index.html');
-assert.ok(html.includes('>v220<') && html.includes('capas.js?v=220') && html.includes('styles.css?v=220'), 'v201 assets');
-assert.ok(rd('sw.js').includes('transport-bcn-v220') && rd('intro.js').includes('somhi_intro_v220'), 'v201 SW/intro');
+assert.ok(html.includes('>v221<') && html.includes('capas.js?v=221') && html.includes('styles.css?v=221'), 'v201 assets');
+assert.ok(rd('sw.js').includes('transport-bcn-v221') && rd('intro.js').includes('somhi_intro_v221'), 'v201 SW/intro');
 assert.ok(rd('.github/workflows/ci.yml').includes('test_v191.js'), 'CI ejecuta v191');
 
 console.log('✓ v191: tres posiciones persistentes y accesibles, capas intactas');

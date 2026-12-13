@@ -228,22 +228,42 @@
 
     // Las paradas las repinta app.js cada vez que buscas: por eso esto se
     // vuelve a aplicar desde allí, y no solo al pulsar un botón.
+    // v221: una parada manda por SU modo, sin excepciones que resuciten.
+    // La mixta TMB+AMB es de los dos: se ve si cualquiera de los dos
+    // operadores está encendido (y alguna de sus líneas de ese operador
+    // pasa el filtro); con los dos apagados, fuera. Un tipo desconocido
+    // no se pinta: antes `!== false` lo dejaba pasar siempre.
+    const TIPO_MODO = { train: 'renfe', fgc: 'fgc', metro: 'metro', tram: 'tram',
+                        bus: 'bus', hbus: 'altres', cbus: 'altres', nap: 'nap' };
+    const listaLineas = raw => (Array.isArray(raw) ? raw : String(raw || '').split(/[^A-Za-z0-9.]+/))
+        .map(x => String(x).trim()).filter(Boolean);
+    function paradaVisible(marca, clave) {
+        if (!verParadas()) return false;
+        const s = marca._stop || {};
+        if (s.mixta || marca._mixta) {
+            const de = (modo, raw) => {
+                if (!on(modo)) return false;
+                if (!filtrando(modo)) return true;
+                const ls = listaLineas(raw);
+                return ls.length ? ls.some(l => lineaOn(modo, l)) : false;
+            };
+            return de('bus', marca._lineasTmb || s.linesTmb)
+                || de('amb', marca._lineasAmb || s.linesAmb || s.lines);
+        }
+        const modo = marca._modoCapa || TIPO_MODO[String(clave || '').split(':')[0]] || null;
+        if (!modo || !on(modo)) return false;
+        if (filtrando(modo)) {
+            const ls = listaLineas(s.lines);
+            return ls.length ? ls.some(l => lineaOn(modo, l)) : false;
+        }
+        return true;
+    }
     function aplicaParadas() {
         const capa = window.markersLayer || (typeof markersLayer !== 'undefined' ? markersLayer : null);
         const marcas = window.stopMarkers || (typeof stopMarkers !== 'undefined' ? stopMarkers : null);
         if (!capa || !marcas) return;
-        const visible = {};
-        MODOS.forEach(m => m.paradas.forEach(t => { visible[t] = on(m.id); }));
         Object.entries(marcas).forEach(([clave, marca]) => {
-            const modo = marca._modoCapa || null;
-            let quiero = verParadas() && (modo
-                ? on(modo)
-                : visible[clave.split(':')[0]] !== false);
-            if (quiero && modo && filtrando(modo) && marca._stop) {
-                const raw = marca._stop.lines;
-                const ls = Array.isArray(raw) ? raw : String(raw || '').split(/[^A-Za-z0-9.]+/).filter(Boolean);
-                quiero = ls.length ? ls.some(l => lineaOn(modo, l)) : false;
-            }
+            const quiero = paradaVisible(marca, clave);
             const esta = capa.hasLayer(marca);
             if (quiero && !esta) capa.addLayer(marca);
             else if (!quiero && esta) capa.removeLayer(marca);
@@ -655,10 +675,20 @@
         get estado() { return { ...estado }; },
         setLinea(modo, nombre, v) {
             if (!ocultas[modo]) return;
-            if (v) ocultas[modo].delete(clave(nombre)); else ocultas[modo].add(clave(nombre));
-            avisa();
+            if (v) { ocultas[modo].delete(clave(nombre)); estado[modo] = true; }
+            else ocultas[modo].add(clave(nombre));
+            avisa(); refrescaBotones();
         },
-        set(id, v) { estado[id] = !!v; avisa(); refrescaBotones(); }
+        // v221: encender por código (panel NAP) vale lo mismo que tocar
+        // el icono: todas sus líneas y su geometría pedida. Apagar cierra
+        // su panel: ningún desplegable huérfano de un modo apagado.
+        set(id, v) {
+            if (!(id in estado)) return;
+            estado[id] = !!v;
+            if (estado[id]) { if (ocultas[id]) ocultas[id].clear(); pideGeometria(id); }
+            else if (abierto === id) cierra();
+            avisa(); refrescaBotones();
+        }
     };
 
     const espera = setInterval(() => { if (elMapa() && window.L && monta()) clearInterval(espera); }, 400);

@@ -601,6 +601,7 @@
     function nombresFijos(z) {
         const fijo = z >= ZOOM_NOMBRE;
         puestas.forEach(mk => {
+            if (capa && !capa.hasLayer(mk)) return;   // v221: oculta = sin nombre fijo
             const esBusMk = !!ES_BUS[mk._tipoIcono || mk._tipo];
             const quiero = mk._boca ? (z >= ZOOM_BOCA + 1) : (fijo && (!esBusMk || z >= ZOOM_NOMBRE + 1));
             const tt = mk.getTooltip();
@@ -792,13 +793,14 @@
         // Qué postes de bus tienen ya señal puesta, por sitio y no por código:
         // la misma marquesina está en cuatro listas con tres códigos distintos,
         // así que app.js no puede reconocerla por la clave.
+        aplicaLineas();   // v221: primero fuera lo apagado, luego el índice
         celdasPuestas = new Set();
         puestas.forEach(mk => {
             if (!ES_BUS[mk._tipoIcono || mk._tipo]) return;
+            if (capa && !capa.hasLayer(mk)) return;
             const ll = mk.getLatLng();
             celdasPuestas.add(celda(ll.lat, ll.lng));
         });
-        aplicaLineas();
         nombresFijos(z);
         separaSolapadas();
         if (typeof window.reparteVehiculos === 'function') window.reparteVehiculos();
@@ -821,7 +823,10 @@
         if (!m || encendido) return;
         encendido = true;
         m.on('moveend zoomend', luego);
-        window.addEventListener('capaschange', () => { aplicaLineas(); luego(); });
+        // v221: cambiar capas invalida YA el repintado en vuelo: una
+        // lista pedida con bus/metro encendidos no puede aterrizar
+        // después de apagarlos y resucitar sus paradas.
+        window.addEventListener('capaschange', () => { generacionPinta++; aplicaLineas(); luego(); });
         pinta();
     }
 
@@ -840,32 +845,35 @@
         const filtrando = m => (filtra[m] !== undefined ? filtra[m]
             : (filtra[m] = !!(window.Capas.filtrando && window.Capas.filtrando(m))));
         puestas.forEach(mk => {
-            const el = mk.getElement && mk.getElement();
-            if (!el) return;
-            if (!verParadas) { el.style.display = 'none'; return; }
-            if (mk._mixta) {
+            let ver = verParadas;
+            if (ver && mk._mixta) {
                 const verBus = activo('bus') && (!window.Capas.lineaOn || (mk._lineasTmb.length
                     ? mk._lineasTmb.some(l => window.Capas.lineaOn('bus', l))
                     : !filtrando('bus')));
                 const verAmb = activo('amb') && (!window.Capas.lineaOn || (mk._lineasAmb.length
                     ? mk._lineasAmb.some(l => window.Capas.lineaOn('amb', l))
                     : !filtrando('amb')));
-                el.style.display = (verBus || verAmb) ? '' : 'none';
-                return;
+                ver = verBus || verAmb;
+            } else if (ver && !activo(mk._modoCapa)) {
+                ver = false;
+            } else if (ver && window.Capas.lineaOn) {
+                const ls = mk._lineas || [];
+                ver = ls.length
+                    ? ls.some(l => window.Capas.lineaOn(mk._modoCapa, l))
+                    : !filtrando(mk._modoCapa);
             }
-            if (!activo(mk._modoCapa)) {
-                el.style.display = 'none';
-                return;
+            // v221: fuera de la capa, no solo display:none. Escondida con
+            // CSS, la señal seguía en el mapa: su tooltip permanente, su
+            // clic y un setIcon posterior la resucitaban (foto de Josep:
+            // solo Renfe encendida y el mapa lleno de bus y metro).
+            if (!capa) return;
+            if (ver && !capa.hasLayer(mk)) capa.addLayer(mk);
+            else if (!ver && capa.hasLayer(mk)) {
+                if (mk.closeTooltip) mk.closeTooltip();
+                capa.removeLayer(mk);
             }
-            if (!window.Capas.lineaOn) {
-                el.style.display = '';
-                return;
-            }
-            const ls = mk._lineas || [];
-            const ver = ls.length
-                ? ls.some(l => window.Capas.lineaOn(mk._modoCapa, l))
-                : !filtrando(mk._modoCapa);
-            el.style.display = ver ? '' : 'none';
+            const el = mk.getElement && mk.getElement();
+            if (el) el.style.display = ver ? '' : 'none';
         });
         separaSolapadas();
         if (typeof window.reparteVehiculos === 'function') window.reparteVehiculos();
@@ -948,6 +956,7 @@
         if (!m || !m.latLngToContainerPoint || !puestas.size) return [];
         const out = [];
         puestas.forEach(mk => {
+            if (capa && !capa.hasLayer(mk)) return;
             const el = mk.getElement && mk.getElement();
             if (!el || el.style.display === 'none') return;
             const p = m.latLngToContainerPoint(mk.getLatLng());
@@ -967,10 +976,11 @@
     // su pin antiguo y no enseñar dos paradas donde hay una.
     function pintada(k, lat, lon) {
         if (!puestas.size) return false;
-        if (k && puestas.has(k)) return true;
+        const puesta = mk => !!mk && (!capa || capa.hasLayer(mk));
+        if (k && puesta(puestas.get(k))) return true;
         // Con zoom, la estación de metro se abre en sus bocas y la clave
         // lleva un sufijo: sigue dibujada, solo que en trozos.
-        if (k) for (const x of puestas.keys()) if (x.startsWith(k + '#')) return true;
+        if (k) for (const [x, mk] of puestas) if (x.startsWith(k + '#') && puesta(mk)) return true;
         // Y por sitio, solo entre buses: el mismo poste viene con un código
         // distinto en cada lista, de modo que la clave no coincide nunca. Entre
         // tren, metro y tram no se hace, que dos cosas distintas a 40 m son

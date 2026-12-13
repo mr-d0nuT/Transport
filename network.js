@@ -244,16 +244,24 @@
         // ellas tiene que seguir leyéndose el tren.
         const flojo = red === 'bus' || red === 'amb';
         const grosor = (elMapa().getZoom() >= 13 ? GROSOR.base : GROSOR.lejos) * (flojo ? .82 : 1);
+        // v221: la traza nace ya apagada si su modo/línea está apagado o
+        // la vista es «solo paradas». Geometría que llega tarde no puede
+        // resucitar un modo que Josep acaba de apagar.
+        const modoNace = MODO[red] || 'renfe';
+        const naceVisible = !window.Capas
+            || ((!window.Capas.verTransportes || window.Capas.verTransportes())
+                && window.Capas.on(modoNace)
+                && (!window.Capas.lineaOn || window.Capas.lineaOn(modoNace, nombre)));
         // Un filo oscuro debajo para que el color se despegue del fondo.
         const filo = L.polyline(puntos, {
             pane: 'redPane', renderer: aseguraPane() || undefined,
-            color: '#000', weight: grosor + 2, opacity: flojo ? .22 : .38, smoothFactor: 0,
+            color: '#000', weight: grosor + 2, opacity: naceVisible ? (flojo ? .22 : .38) : 0, smoothFactor: 0,
             offset: desvio(carril), lineCap: 'round', lineJoin: 'round', interactive: false,
             className: 'red-filo'
         });
         const via = L.polyline(puntos, {
             pane: 'redPane', renderer: aseguraPane() || undefined,
-            color, weight: grosor, opacity: flojo ? .88 : 1, smoothFactor: 0, interactive: false,
+            color, weight: grosor, opacity: naceVisible ? (flojo ? .88 : 1) : 0, smoothFactor: 0, interactive: false,
             offset: desvio(carril), lineCap: 'round', lineJoin: 'round',
             className: 'red-linea'
         });
