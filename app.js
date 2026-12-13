@@ -5567,6 +5567,15 @@
             renderHomeRow();
         }
         // --- EL RAÍL DEL MAPA ------------------------------------------------
+        // v223: había DOS botones de centrar en mi posición, el del raíl y una
+        // brújula que solo salía durante el trayecto. Hacían lo mismo. Queda
+        // uno; cuando arrastras el mapa y dejas de seguir tu posición, es ese
+        // el que se enciende para avisarte de que puedes volver.
+        function mostrarVolverAMi(si) {
+            const b = document.querySelector('.map-fab.gps');
+            if (b) b.classList.toggle('suelto', !!si);
+        }
+
         function zoomMapa(n) {
             const m = window.map || null;
             if (!m) return;
@@ -8228,8 +8237,7 @@ window.PENA_CLIMA = function(it) {
                 centraEnVisible([lat, lon], true);
                 // Que el mapa te siga de nuevo si lo habías arrastrado.
                 if (activeTrip) activeTrip.follow = true;
-                const r = document.getElementById('tripRecenter');
-                if (r) r.classList.remove('on');
+                mostrarVolverAMi(false);
             }, () => {
                 if (btn) btn.classList.remove('buscando');
                 if (!ya) showError(t("No has dado permiso de ubicación o el GPS está desactivado. También puedes buscar por nº de parada o mantener pulsado el mapa para explorar una zona."));
@@ -9419,21 +9427,22 @@ window.PENA_CLIMA = function(it) {
             if (!activeTrip) return;
             if (aBordoAhora()) {   // a bordo manda el centrado, hasta destino
                 activeTrip.follow = true;
-                document.getElementById('tripRecenter').classList.remove('on');
+                mostrarVolverAMi(false);
                 return;
             }
             activeTrip.follow = false;
-            document.getElementById('tripRecenter').classList.add('on');
+            mostrarVolverAMi(true);
         }
         function tripOnDragEnd() {
             if (!activeTrip || !aBordoAhora() || !miMarcador) return;
             const p = miMarcador.getLatLng();
             centraEnVisible([p.lat, p.lng]);
         }
+        // Queda por si algo viejo la llama: centrar es ahora centraEnMi().
         function recenterTrip() {
             if (!activeTrip) return;
             activeTrip.follow = true;
-            document.getElementById('tripRecenter').classList.remove('on');
+            mostrarVolverAMi(false);
             const p = miMarcador && miMarcador.getLatLng ? miMarcador.getLatLng() : userPos;
             if (p) centraEnVisible([p.lat, p.lng != null ? p.lng : p.lon]);   // respeta tu zoom
         }
@@ -9460,7 +9469,7 @@ window.PENA_CLIMA = function(it) {
             if (tripLayer) tripLayer.clearLayers();
             document.getElementById('tripPanel').style.display = 'none';
             document.getElementById('tripAltPanel').style.display = 'none';
-            document.getElementById('tripRecenter').classList.remove('on');
+            mostrarVolverAMi(false);
             ocultaMejora();
             if (!quiet && journeyDest) document.getElementById('journeySection').style.display = 'block';
             if (window.Sheet) window.Sheet.reveal();

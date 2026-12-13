@@ -590,12 +590,14 @@ assert(red180.includes('renderRed.addTo(m)') && red180.includes("p.style.zIndex 
 assert(css180.includes('.leaflet-pane.leaflet-red-pane') &&
     css180.includes('z-index: 450 !important'),
     'v180: CSS explícito del pane de trazados sobre MapLibre');
-assert(css180.includes('.capa-btn[data-modo="bus"]') &&
-    css180.includes('.capa-btn[data-modo="amb"]') &&
-    css180.includes('.capa-btn[data-modo="metro"]') &&
-    css180.includes('border: 2px solid #3d4451') &&
-    css180.includes('linear-gradient(165deg, #ffffff, #f2f4f7)'),
-    'v180: botones TMB/AMB/metro blancos con borde exterior gris oscuro');
+// v223: TMB, AMB y metro ya no son la excepción blanca de la franja. El fondo
+// pasa a ser neutro para TODOS -claro de día, grafito de noche- y el color lo
+// pone el logo. Lo que esta prueba vigilaba (que esos tres se lean) ahora se
+// cumple para los ocho, así que se comprueba el fondo común.
+assert(css180.includes('linear-gradient(165deg, #f4f6f9, #dfe4ea)') &&
+    css180.includes('linear-gradient(165deg, #525a66, #39404a)') &&
+    !css180.includes('border: 2px solid #3d4451'),
+    'v223: franja con fondo neutro igual para todos, claro de día y grafito de noche');
 const fichas180 = fs.readFileSync(path.join(ROOT, 'fichas.js'), 'utf8');
 assert(fichas180.indexOf("T('Parado en')") < fichas180.indexOf("T('Próximas paradas')") &&
     veh180.includes('Fichas.vehiculoHTML') && est180.includes('Fichas.vehiculoHTML'),

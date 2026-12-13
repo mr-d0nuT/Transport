@@ -1232,15 +1232,9 @@
         .trip-start-btn:active { transform: scale(.97); }
 
         /* Segundo FAB (AR), capa de mapa y lupa apilados sobre el de GPS */
-        /* El de casa no es una tarjeta con un icono dentro: el icono ES el
-           botón, así que se le quita el fondo, el borde y el desenfoque y se
-           deja que el SVG ocupe todo el hueco. */
-        .map-fab.casa {
-            bottom: 236px; background: none; border: 0; padding: 0;
-            -webkit-backdrop-filter: none; backdrop-filter: none;
-            box-shadow: 0 3px 10px rgba(0, 0, 0, .34);
-            border-radius: 50%; overflow: visible;
-        }
+        /* v223: la casa ya NO trae su propio disco dibujado: lo pone el CSS,
+           igual que a los demás. Aquí solo queda lo que comparte con ellos. */
+        .map-fab.casa { padding: 0; border-radius: 50%; overflow: visible; }
         /* Mantenerlo pulsado cambia la dirección, así que Safari no debe
            sacar encima su menú de copiar/compartir ni seleccionar nada. */
         .map-fab.casa {
@@ -2923,13 +2917,8 @@ body.ar-abierta { overflow: hidden; }
 .map-fab.capas-mapa[data-capa="transporte"] { --fab-acento: #00a896; }
 .map-fab.capas-mapa[data-capa="callejero"]  { --fab-acento: #f76707; }
 .map-fab.capas-mapa[data-capa="satelite"]   { --fab-acento: #7c4dff; }
-.map-fab.capas-mapa {
-    background: radial-gradient(120% 90% at 50% -10%, rgba(255,255,255,.8), rgba(255,255,255,0) 55%),
-        linear-gradient(165deg, color-mix(in srgb, var(--fab-acento) 30%, #fff), color-mix(in srgb, var(--fab-acento) 55%, var(--card)));
-    border: 1px solid color-mix(in srgb, var(--fab-acento) 60%, #fff);
-    box-shadow: 0 6px 18px color-mix(in srgb, var(--fab-acento) 50%, transparent),
-        inset 0 1px 0 rgba(255,255,255,.9), inset 0 -3px 6px color-mix(in srgb, var(--fab-acento) 40%, transparent);
-}
+/* v223: el de capas va en grafito como el resto del raíl; su fondo propio
+   en turquesa lo sacaba de la columna. */
 .map-fab.capas-mapa .fab-ico { stroke: var(--fab-acento); filter: drop-shadow(0 1px 2px rgba(10,18,40,.25)); }
 .map-fab.capas-mapa .capa-ico path[fill] { fill-opacity: .45; }
 
@@ -2946,19 +2935,9 @@ body.ar-abierta { overflow: hidden; }
 .leaflet-pane.leaflet-red-pane path.red-linea,
 .leaflet-pane.leaflet-red-pane path.red-filo { visibility: visible; }
 
-/* Josep: fondo blanco y borde exterior gris oscuro en TMB, AMB y metro,
-   en todos los estados (encendido, apagado, hover y panel abierto). El
-   3D luminoso se queda en el resplandor y en la marca, no en el fondo. */
-.capa-btn[data-modo="bus"], .capa-btn[data-modo="amb"], .capa-btn[data-modo="metro"],
-.capa-btn[data-modo="bus"].on, .capa-btn[data-modo="amb"].on, .capa-btn[data-modo="metro"].on,
-.capa-btn[data-modo="bus"]:hover, .capa-btn[data-modo="amb"]:hover, .capa-btn[data-modo="metro"]:hover,
-.capa-btn[data-modo="bus"].abierto, .capa-btn[data-modo="amb"].abierto, .capa-btn[data-modo="metro"].abierto {
-    background: radial-gradient(120% 90% at 50% -10%, rgba(255,255,255,.95), rgba(255,255,255,0) 55%),
-        linear-gradient(165deg, #ffffff, #f2f4f7);
-    border: 2px solid #3d4451;
-    box-shadow: 0 0 0 1px #3d4451, 0 3px 9px rgba(10,18,40,.28),
-        inset 0 1px 0 #ffffff, inset 0 -3px 6px rgba(10,18,40,.10);
-}
+/* v223: la excepción de fondo blanco para TMB, AMB y metro se retira: con
+   ella, la misma franja tenía tres botones claros y cinco de color. Ahora el
+   fondo es neutro para TODOS y el color lo pone el logo. */
 .capa-btn[data-modo="bus"].on, .capa-btn[data-modo="amb"].on, .capa-btn[data-modo="metro"].on {
     box-shadow: 0 0 0 1px #343b47, 0 4px 14px color-mix(in srgb, var(--modo) 45%, transparent),
         inset 0 1px 0 #ffffff, inset 0 -3px 6px rgba(10,18,40,.10);
@@ -3803,24 +3782,25 @@ body.coger-abierta .map-fabs {
 }
 /* Sobre el disco, los detalles de acento del dibujo se vuelven luz blanca:
    un acento de color sobre color propio no se distingue de nada. */
-.map-fab, #tripRecenter.map-fab { --fab-acento: rgba(255, 255, 255, .62); }
+.map-fab { --fab-acento: rgba(255, 255, 255, .6); }
 .map-fab .fab-ico { position: relative; width: 25px; height: 25px; }
 .map-fab:hover { filter: brightness(1.08); border-color: transparent; box-shadow: 0 3px 10px rgba(0,0,0,.34); }
 .map-fab:hover .fab-ico { transform: none; }
 .map-fab:active { transform: scale(.92); }
 .map-fab:focus-visible { outline: none; box-shadow: 0 3px 10px rgba(0,0,0,.34), 0 0 0 3px color-mix(in srgb, var(--fab) 55%, transparent); }
 
-/* El color de cada uno: lo único que cambia de un botón a otro. */
-.map-fab.plegar     { --fab: #5a6169; width: 38px; height: 38px; }
+/* v223: TODA la columna en grafito, menos la casa.
+   Un color por botón convertía el raíl en un semáforo: ocho acentos pidiendo
+   atención a la vez, y ninguno diciendo nada, porque el color no distinguía
+   acciones parecidas (buscar, centrar, capas) sino que solo las coloreaba. En
+   grafito el dibujo manda, y el único rojo de la columna marca lo único que
+   es tuyo y no del mapa: tu casa. */
+.map-fab            { --fab: #3b4149; }
+.map-fab.plegar     { --fab: #4a515a; width: 38px; height: 38px; }
 .map-fab.plegar .fab-ico { width: 20px; height: 20px; }
-.map-fab.zoom       { --fab: #4a5159; width: 44px; height: 44px; }
-.map-fab.zoom.mas   { margin-bottom: -3px; }
-.map-fab.gps        { --fab: #1A73E6; }
-.map-fab.ar         { --fab: #5B3FD6; }
-.map-fab.capas-mapa { --fab: #0F9BB5; }
-.map-fab.lupa       { --fab: #EE7A12; }
+.map-fab.zoom       { width: 44px; height: 44px; }
+.map-fab.zoom.mas   { margin-bottom: -1px; }
 .map-fab.casa       { --fab: #CF2318; }
-.map-fab.brujula    { --fab: #0a84ff; }
 /* La casa dibuja en un lienzo de 48, no de 24. */
 .map-fab.casa .fab-ico-casa { width: 74%; height: 74%; }
 /* Sin casa guardada no promete una ruta que no puede dar. */
@@ -3867,13 +3847,7 @@ body.coger-abierta .map-fabs {
 /* De noche, TMB, AMB y metro llevaban fondo blanco fijo en todos sus estados:
    tres parches de luz en una franja oscura. De noche van como Renfe, FGC o
    TRAM; el fondo blanco se queda solo para el modo día, que es donde servía. */
-:root[data-tema="fosc"] .capa-btn[data-modo="bus"].on,
-:root[data-tema="fosc"] .capa-btn[data-modo="amb"].on,
-:root[data-tema="fosc"] .capa-btn[data-modo="metro"].on {
-    background: linear-gradient(165deg, color-mix(in srgb, var(--modo) 10%, var(--card)), var(--bg-deep));
-    border: 1px solid transparent;
-    box-shadow: inset 0 2px 5px rgba(10, 18, 40, .18), inset 0 -1px 0 rgba(255, 255, 255, .12);
-}
+
 :root[data-tema="fosc"] .capa-btn[data-modo="bus"].on,
 :root[data-tema="fosc"] .capa-btn[data-modo="amb"].on,
 :root[data-tema="fosc"] .capa-btn[data-modo="metro"].on {
@@ -3886,12 +3860,55 @@ body.coger-abierta .map-fabs {
         inset 0 1px 0 rgba(255, 255, 255, .7),
         inset 0 -3px 6px color-mix(in srgb, var(--modo) 45%, transparent);
 }
-:root[data-tema="fosc"] .capa-btn[data-modo="bus"][data-estado="parte"],
-:root[data-tema="fosc"] .capa-btn[data-modo="amb"][data-estado="parte"],
-:root[data-tema="fosc"] .capa-btn[data-modo="metro"][data-estado="parte"] {
-    background:
-        radial-gradient(120% 90% at 50% -10%, rgba(255, 255, 255, .4), rgba(255, 255, 255, 0) 55%),
-        linear-gradient(165deg, color-mix(in srgb, var(--modo) 18%, var(--card)),
-                                color-mix(in srgb, var(--modo) 34%, var(--bg-deep)));
-    border-color: color-mix(in srgb, var(--modo) 38%, #fff);
+
+/* Has arrastrado el mapa durante el trayecto: el botón de tu posición avisa
+   de que puedes volver a seguirte, en vez de sacar un segundo botón igual. */
+.map-fab.gps.suelto { box-shadow: 0 3px 10px rgba(0,0,0,.34), 0 0 0 3px rgba(26,115,230,.55); }
+
+/* ============================================================================
+   LA FRANJA, EN GRIS NEUTRO — EL COLOR LO PONE EL LOGO
+   ----------------------------------------------------------------------------
+   Antes el fondo intentaba decir dos cosas a la vez: de qué operador es (con
+   su color) y si está encendido (con su brillo). Y encima no lo hacía igual
+   para todos, porque TMB, metro y AMB llevaban fondo blanco fijo. Resultado:
+   una franja a medio pintar donde no se leía ni el operador ni el estado.
+   Ahora el fondo solo dice el ESTADO, en gris, y el color lo pone el logo,
+   que es donde ya vivía. «Gris claro» significa claro de día y grafito de
+   noche: un parche blanco en una franja oscura es tan ilegible como lo que
+   veníamos arreglando.
+   ========================================================================== */
+.capa-btn.on,
+.capa-btn[data-estado="parte"],
+.capa-btn[data-estado="todo"],
+.capa-btn[data-modo].on {
+    background: linear-gradient(165deg, #f4f6f9, #dfe4ea);
+    border: 1px solid #c3cad3;
+    box-shadow: 0 2px 8px rgba(10, 18, 40, .16),
+        inset 0 1px 0 rgba(255, 255, 255, .95), inset 0 -2px 4px rgba(10, 18, 40, .07);
 }
+:root[data-tema="fosc"] .capa-btn.on,
+:root[data-tema="fosc"] .capa-btn[data-estado="parte"],
+:root[data-tema="fosc"] .capa-btn[data-estado="todo"],
+:root[data-tema="fosc"] .capa-btn[data-modo].on {
+    background: linear-gradient(165deg, #525a66, #39404a);
+    border: 1px solid #2d343d;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .34),
+        inset 0 1px 0 rgba(255, 255, 255, .16), inset 0 -2px 4px rgba(0, 0, 0, .22);
+}
+/* Encendido: el logo a todo color, sin tocar. */
+.capa-btn.on .mk, .capa-btn[data-estado="todo"] .mk { filter: none; }
+/* A medias: el logo pierde fuerza, como la red que estás viendo. */
+.capa-btn[data-estado="parte"] .mk { filter: saturate(.45) opacity(.88); }
+/* El punto sigue siendo la luz de estado, y es lo único con color propio. */
+.capa-btn.abierto {
+    background: linear-gradient(165deg, #ffffff, #e7ebf1);
+    box-shadow: 0 4px 14px rgba(10, 18, 40, .22), inset 0 1px 0 #fff,
+        0 0 0 2px color-mix(in srgb, var(--modo) 70%, transparent);
+}
+:root[data-tema="fosc"] .capa-btn.abierto {
+    background: linear-gradient(165deg, #5c6572, #434b56);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, .4), inset 0 1px 0 rgba(255, 255, 255, .2),
+        0 0 0 2px color-mix(in srgb, var(--modo) 70%, transparent);
+}
+.capa-btn:hover { background: linear-gradient(165deg, #ffffff, #e9edf2); transform: translateY(-1px) scale(1.05); }
+:root[data-tema="fosc"] .capa-btn:hover { background: linear-gradient(165deg, #5c6572, #434b56); }
