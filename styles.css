@@ -3791,7 +3791,7 @@ body.coger-abierta .map-fabs {
 .map-fab.zoom.mas   { margin-bottom: -1px; }
 .map-fab.casa       { --fab: #CF2318; }
 /* La casa dibuja en un lienzo de 48, no de 24. */
-.map-fab.casa .fab-ico-casa { width: 74%; height: 74%; }
+.map-fab.casa .fab-ico-casa { width: 92%; height: 92%; }
 /* Sin casa guardada no promete una ruta que no puede dar. */
 /* Sin casa guardada se apaga, pero se sigue viendo: si desaparece, nadie
    descubre que ahí se guarda la dirección. */
