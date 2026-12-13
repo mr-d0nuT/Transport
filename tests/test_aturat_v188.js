@@ -54,7 +54,10 @@ assert(est.includes('v.faltanSig * 60 <= 3') && !est.includes('v.faltanSig * 60 
 
 // --- intro: título encima del logo, líneas sin taparlo -------------------
 const iNombre = html.indexOf('class="splash-name"');
-const iDonut = html.indexOf('class="img-donut"');
+// v225: la clase pasó a img-marca. El distintivo del dónut busca
+// img[class*="donut"] y se enganchaba a esta imagen del arranque, que
+// desaparece con la intro; el gancho ahora es #logo-donut en la cabecera.
+const iDonut = html.indexOf('class="img-marca"');
 assert(iNombre > 0 && iDonut > iNombre, 'intro: título antes (encima) del logo');
 assert(css.includes('.splash-name {') && css.includes('z-index: 2') &&
     css.includes('backdrop-filter: saturate(160%) blur(10px)'),

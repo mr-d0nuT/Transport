@@ -75,7 +75,15 @@ assert.ok(capas.includes("d.id = 'menuIzquierdo'"), 'id de la barra');
 assert.ok(capas.includes('Desplegar el menú izquierdo') && capas.includes('Plegar el menú izquierdo'),
     'etiqueta según acción');
 assert.ok(capas.includes('b.dataset.i18nLabel = clave'), 'retraducible al cambiar idioma');
-assert.ok(capas.includes('data-i18n="Menú"'), 'texto Menú visible');
+// v223: el rótulo «Menú» se fue. Las dos columnas se pliegan ahora con el
+// mismo botón -misma flecha, mismo gris-, y la flecha ya dice lo único que
+// hace; dos columnas iguales no pueden tener dos botones distintos. Lo que
+// sí hay que seguir garantizando es que el botón diga quién es para quien
+// no ve la flecha: eso lo cubren el aria-label y el aria-controls de
+// arriba. Aquí se vigila que la flecha exista y no se la lea en voz alta.
+assert.ok(capas.includes("b.className = 'menu-izq-toggle'") &&
+    capas.includes('class="menu-izq-flecha" aria-hidden="true"'),
+    'botón de plegar con flecha, gemelo del raíl');
 assert.ok(app.includes('Desplega el menú esquerre') && app.includes('Plega el menú esquerre'), 'ca');
 assert.ok(app.includes('Expand the left menu') && app.includes('Collapse the left menu'), 'en');
 assert.ok(capas.includes('if (menuPlegado) cierra();'), 'plegar cierra el panel de líneas');
@@ -95,8 +103,8 @@ assert.ok(css.includes('body[data-menu-izq="plegado"] .veh-pop'), 'ficha gana el
 
 // 6) Versión coherente y CI.
 const html = rd('index.html');
-assert.ok(html.includes('>v222<') && html.includes('capas.js?v=222') && html.includes('styles.css?v=222'), 'v194 assets');
-assert.ok(rd('sw.js').includes('transport-bcn-v222') && rd('intro.js').includes('somhi_intro_v222'), 'v194 SW/intro');
+assert.ok(html.includes('>v225<') && html.includes('capas.js?v=225') && html.includes('styles.css?v=225'), 'v194 assets');
+assert.ok(rd('sw.js').includes('transport-bcn-v225') && rd('intro.js').includes('somhi_intro_v225'), 'v194 SW/intro');
 assert.ok(rd('.github/workflows/ci.yml').includes('test_v194.js'), 'CI ejecuta v194');
 
 console.log('✓ v194: barra izquierda plegable, plegada por defecto y persistente');
