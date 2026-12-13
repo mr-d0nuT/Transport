@@ -698,6 +698,10 @@
             nombre: p.nom,
             en: Number.isFinite(p.en) ? p.en : ahora + p.min * 60000
         }));
+        // v217: si es TU vehículo, siguiente/hora/próximas de verdadViaje.
+        const verdadFicha = typeof window.verdadViajeFicha === 'function'
+            ? window.verdadViajeFicha({ linea: v.linea, destino: v.destino,
+                siguiente, lat: v.pos && v.pos[0], lon: v.pos && v.pos[1] }) : null;
         const datos = {
             linea: v.linea, destino: v.destino, origen: v.origen,
             color: c, tinta: tinta(c),
@@ -711,9 +715,10 @@
             salioDe: !v.parado ? (v.anterior || '') : '',
             salioEn: !v.parado && Number.isFinite(v.salioEn) ? v.salioEn : null,
             salioAprox: true,
-            siguiente,
-            llegaEn: v.parado && prox[1] ? (Number.isFinite(prox[1].en) ? prox[1].en : ahora + prox[1].min * 60000) : llegaEn,
-            proximas: resto,
+            siguiente: verdadFicha && verdadFicha.siguiente ? verdadFicha.siguiente : siguiente,
+            llegaEn: verdadFicha && verdadFicha.llegaEn != null ? verdadFicha.llegaEn
+                : (v.parado && prox[1] ? (Number.isFinite(prox[1].en) ? prox[1].en : ahora + prox[1].min * 60000) : llegaEn),
+            proximas: verdadFicha && verdadFicha.proximas.length ? verdadFicha.proximas : resto,
             coger: !!(v.cogible && v.cogible.length >= 2 && window.registraCogible),
             cogerClave: 'e:' + v.clave,
             chips: [{ texto: T('posición calculada') }]

@@ -8642,12 +8642,12 @@ window.PENA_CLIMA = function(it) {
             tripRestLayer.setLatLngs(queda);
             if (tripFlowLayer) tripFlowLayer.setLatLngs(queda);
 
-            const frac = Math.max(0, Math.min(1, proj.along / rt.total));
             const remDist = Math.max(0, rt.total - proj.along);
-            const remSecs = Math.round(activeTrip.it.duration * (1 - frac));
             activeTrip.lastProj = proj;
-            activeTrip.lastRemSecs = remSecs;
-            updateTripPanel(frac, remDist, remSecs, proj);
+            // v217: progreso, minutos y ETA de verdadViaje, no de
+            // repartir la duración por distancia.
+            const verdad = verdadViaje(proj, Date.now());
+            updateTripPanel(verdad.frac, verdad.remDist, verdad.remSecs, proj, verdad);
 
             // a qué paso andas de verdad: se mide en los tramos a pie del trayecto
             const legAhora = activeTrip.it.legs[activeTrip.estado ? activeTrip.estado.legIdx : rt.segLeg[proj.seg]];
@@ -8686,7 +8686,12 @@ window.PENA_CLIMA = function(it) {
                 || !!(activeTrip && activeTrip.it._esperaOk && e
                     && e.fase !== 'bordo' && e.fase !== 'bajada');
         }
-        function updateTripPanel(frac, remDist, remSecs, proj) {
+        function updateTripPanel(frac, remDist, remSecs, proj, verdad) {
+            // v217: si quien llama no trae la verdad calculada, se
+            // calcula aquí una sola vez y manda sobre los parámetros
+            // viejos (frac/remDist/remSecs quedan como compatibilidad).
+            verdad = verdad || verdadViaje(proj, Date.now());
+            if (verdad) { frac = verdad.frac; remDist = verdad.remDist; remSecs = verdad.remSecs; }
             // v216: esperando tu vehículo no hay progreso ni cuenta atrás
             // honestos: el % y los minutos serían inventados (la ETA es la
             // hora prevista del plan, ver pintaEta).
@@ -8697,8 +8702,8 @@ window.PENA_CLIMA = function(it) {
             document.getElementById('tripRemTime').innerText = espera ? '—'
                 : remSecs >= 60 ? Math.round(remSecs / 60) + ' min' : Math.max(0, Math.round(remSecs)) + ' s';
             document.getElementById('tripNext').innerHTML = nextStepHTML(proj);
-            pintaEta();
-            avisoParadas(proj);
+            pintaEta(verdad);
+            avisoParadas(proj, verdad);
             pintaInterior();
         }
 
@@ -8718,29 +8723,30 @@ window.PENA_CLIMA = function(it) {
                 paradas.sort((a, b) => a.along - b.along);
                 ref.paradas = paradas;
                 if (ref.paradasViaje) { ref.paradasViaje.length = 0; ref.paradasViaje.push(...paradas); }
-                if (activeTrip === ref) pintaInterior();
+                if (activeTrip === ref) { ref.verdad = null; pintaInterior(); }
             });
         }
 
         // "Quedan 4 paradas" y, en la penúltima, el aviso del timbre (con
         // vibración y voz: en el bus no se mira la pantalla)
-        function avisoParadas(proj) {
+        function avisoParadas(proj, verdad) {
             const caja = document.getElementById('tripStops');
             if (!caja || !activeTrip) return;
             const rt = activeTrip.rt, it = activeTrip.it;
             const li = activeTrip.estado ? activeTrip.estado.legIdx : rt.segLeg[proj.seg];
             const leg = it.legs[li];
             const faseAviso = activeTrip.estado && activeTrip.estado.fase;
+            verdad = verdad || activeTrip.verdad || verdadViaje(proj, Date.now());
             // v216 P0: el timbre solo a bordo/bajada. Esperando en la parada
             // (o andando hacia ella) no se pulsa ningún timbre.
-            if (!leg || !leg.transitLeg || !activeTrip.paradas
+            if (!leg || !leg.transitLeg || !verdad || !verdad.paradas.length
                 || (faseAviso !== 'bordo' && faseAviso !== 'bajada')) {
                 caja.textContent = ''; caja.classList.remove('timbre'); return;
             }
             // paradas que quedan por delante, contando aquella en la que bajas
-            const n = activeTrip.paradas.filter(p => p.li === li && p.along > proj.along + 40).length;
+            const n = verdad.futuras.length;
             const esBus = leg.mode === 'BUS';
-            const min = minutosHastaBajar(proj, li);
+            const min = verdad.minutosBajar;
             let txt, timbre = false;
             if (n === 0) {
                 txt = t('Bájate aquí: {x}', { x: leg.to.name });
@@ -8780,22 +8786,14 @@ window.PENA_CLIMA = function(it) {
             }
         }
 
-        // Cuánto falta para la parada de bajada de ESTE tramo. Se reparte el
-        // tiempo que queda de viaje según el trozo de trazado que falta hasta
-        // ella: así el minuto que se dice aquí es el mismo que el del reloj de
-        // llegada, y no dos cuentas distintas que se contradicen.
+        // Cuánto falta para la parada de bajada de ESTE tramo: el de
+        // verdadViaje (llegada a tu parada - ahora), el mismo minuto
+        // que HUD, interior y ficha. Sin cuenta paralela.
         function minutosHastaBajar(proj, li) {
-            if (!activeTrip || !activeTrip.paradas) return null;
-            const rt = activeTrip.rt;
-            const deTramo = activeTrip.paradas.filter(p => p.li === li);
-            if (!deTramo.length) return null;
-            const fin = deTramo[deTramo.length - 1].along;
-            const faltaTramo = fin - proj.along;
-            const faltaTodo = rt.total - proj.along;
-            if (faltaTramo <= 0 || faltaTodo <= 0) return 0;
-            const secs = (activeTrip.lastRemSecs != null ? activeTrip.lastRemSecs : activeTrip.it.duration)
-                * Math.min(1, faltaTramo / faltaTodo);
-            return Math.max(0, Math.round(secs / 60));
+            if (!activeTrip) return null;
+            const v = (activeTrip.verdad && activeTrip.verdad.li === li)
+                ? activeTrip.verdad : verdadViaje(proj, Date.now());
+            return v ? v.minutosBajar : null;
         }
 
         /* ---------------- SONIDOS Y VIBRACIÓN ----------------------------
@@ -9143,11 +9141,8 @@ window.PENA_CLIMA = function(it) {
             if (tripRestLayer) tripRestLayer.setLatLngs(queda);
             if (tripFlowLayer) tripFlowLayer.setLatLngs(queda);
             const restante = Math.max(0, rt.total - along);
-            const quedaSecs = leg.endTime ? Math.max(0, Math.round((leg.endTime - Date.now()) / 1000)) +
-                Math.round(it.legs.slice(li + 1).reduce((m, l) => m + (l.duration || 0), 0))
-                : Math.round(it.duration * restante / Math.max(1, rt.total));
-            activeTrip.lastRemSecs = quedaSecs;
-            updateTripPanel(Math.min(1, along / rt.total), restante, quedaSecs, proj);
+            const verdad = verdadViaje(proj, Date.now());
+            updateTripPanel(verdad.frac, restante, verdad.remSecs, proj, verdad);
             centraEnVisible(pt);
             showTripAlert(t('Sin señal GPS: posición estimada según el horario'), true);
             return true;
@@ -9188,10 +9183,12 @@ window.PENA_CLIMA = function(it) {
             const proj = { seg: segmentoEn(rt, along), along, dist: 0, t: 0 };
             activeTrip.lastProj = proj;
             activeTrip.sinGps = true;
+            // v217: la llegada en directo de tu vehículo entra en
+            // verdadViaje y desplaza HUD, interior y ficha a la vez.
+            activeTrip.etaVehiculoVivo = { li, at: llega, t: Date.now() };
             const restante = Math.max(0, rt.total - along);
-            const quedaSecs = Math.max(0, Math.round((llega - Date.now()) / 1000)) +
-                Math.round(((it.legs.slice(li + 1).reduce((m, l) => m + (l.duration || 0), 0)) || 0));
-            updateTripPanel(along / rt.total, restante, quedaSecs, proj);
+            const verdad = verdadViaje(proj, Date.now());
+            updateTripPanel(verdad.frac, restante, verdad.remSecs, proj, verdad);
         }, 20000);
 
         // TMB publica qué buses espera en cada parada. Si en tu parada de bajada
@@ -9242,7 +9239,8 @@ window.PENA_CLIMA = function(it) {
             const parada = (leg.to || {}).stopCode || String((leg.to || {}).codigo || '').split(':').pop() || '';
             const hash = `#sigue=${ficha.tipo}:${ficha.id}:${parada}:${encodeURIComponent(leg.to.name || '')}:${encodeURIComponent(leg.routeShortName || '')}`;
             const url = location.origin + location.pathname + hash;
-            const texto = t('Voy en {l}, llego a {x} sobre las {t}', { l: leg.routeShortName || '', x: leg.to.name || '', t: fmtTime(leg.endTime) });
+            const verdad = activeTrip.verdad || verdadViaje(lastProj, Date.now());
+            const texto = t('Voy en {l}, llego a {x} sobre las {t}', { l: leg.routeShortName || '', x: leg.to.name || '', t: fmtTime(verdad && verdad.llegadaLeg ? verdad.llegadaLeg : leg.endTime) });
             try {
                 if (navigator.share) await navigator.share({ title: t('¡Vamos! En transporte público'), text: texto, url });
                 else { await navigator.clipboard.writeText(`${texto} ${url}`); showToast(t('🔗 Enlace copiado')); }
@@ -9389,27 +9387,23 @@ window.PENA_CLIMA = function(it) {
                 const here = userPos || { lat: rt.pts[proj.seg][0], lon: rt.pts[proj.seg][1] };
                 return { lat: here.lat, lon: here.lon, name: t('tu posición'), when: now, legIdx: li, walking: true };
             }
-            // primera parada que quede por delante (del planner o de los tramos compuestos)
-            const ahead = ((leg.intermediateStops || leg._stops || []))
-                .filter(s => s.lat != null)
-                .map(s => ({ s, along: projectOnRoute(rt, s.lat, s.lon).along }))
-                .filter(x => x.along > proj.along + 40)
-                .sort((a, b) => a.along - b.along);
-            if (ahead.length) {
-                const x = ahead[0];
-                let when = x.s.arrival;
+            // v217: la próxima parada y su hora salen de verdadViaje.
+            const verdad = verdadViaje(proj, now);
+            if (verdad && verdad.proxima) {
+                const p = verdad.proxima;
+                let when = verdad.horas.has(p) ? verdad.horas.get(p) : null;
                 if (!when) {
-                    // sin horario por parada: estima con el ritmo previsto del resto del trayecto
-                    const remFrac = Math.max(0, Math.min(1, (x.along - proj.along) / Math.max(1, rt.total - proj.along)));
-                    when = now + (activeTrip.lastRemSecs != null ? activeTrip.lastRemSecs : it.duration) * 1000 * remFrac;
+                    const remFrac = Math.max(0, Math.min(1, (p.along - proj.along) / Math.max(1, rt.total - proj.along)));
+                    when = now + verdad.remSecs * 1000 * remFrac;
                 }
-                return { lat: x.s.lat, lon: x.s.lon, name: x.s.name, when: Math.max(now + 45000, when), legIdx: li };
+                return { lat: p.lat, lon: p.lon, name: p.nombre, when: Math.max(now + 45000, when), legIdx: li };
             }
             // sin intermedias (tramos compuestos): el próximo transbordo o bajada
             const end = (leg._pts && leg._pts[leg._pts.length - 1]) ||
                 (leg.to.lat != null ? [leg.to.lat, leg.to.lon] : null);
             if (!end) return null;
-            return { lat: end[0], lon: end[1], name: leg.to.name, when: Math.max(now + 60000, leg.endTime), legIdx: li };
+            return { lat: end[0], lon: end[1], name: leg.to.name,
+                when: Math.max(now + 60000, verdad && verdad.llegadaLeg ? verdad.llegadaLeg : leg.endTime), legIdx: li };
         }
 
         // Dónde bajarse del tramo en curso para cambiar de ruta: la próxima parada,
@@ -9432,9 +9426,11 @@ window.PENA_CLIMA = function(it) {
             // si el viaje va tarde, el tren llega tarde a todas las paradas que
             // quedan: sin esto, bajarse en el final previsto «ahorraba» justo el
             // retraso y se colaba como alternativa lo mismo que ya estás haciendo
-            const eta = now + (activeTrip.lastRemSecs != null ? activeTrip.lastRemSecs : it.duration) * 1000;
-            const retraso = Math.max(0, eta - it.endTime);
-            const legEndT = Math.max(now + 60000, (leg.endTime || next.when) + retraso);
+            const verdad = verdadViaje(proj, now);
+            const eta = verdad ? verdad.eta : now + it.duration * 1000;
+            const retraso = verdad ? Math.max(0, verdad.retrasoMs) : Math.max(0, eta - it.endTime);
+            const legEndT = Math.max(now + 60000,
+                verdad && verdad.llegadaLeg ? verdad.llegadaLeg : (leg.endTime || next.when) + retraso);
             // a falta de horario por parada, cuándo pasa el tren por un punto del camino
             const cuando = (lat, lon) => {
                 const a = getDistance(here.lat, here.lon, lat, lon), b = getDistance(lat, lon, end[0], end[1]);
@@ -9507,7 +9503,7 @@ window.PENA_CLIMA = function(it) {
             if (!activeTrip || !journeyDest) return [];
             const cands = await tripAlightCandidates();
             if (!cands.length) return [];
-            const curEta = Date.now() + (activeTrip.lastRemSecs != null ? activeTrip.lastRemSecs : activeTrip.it.duration) * 1000;
+            const curEta = etaViva() || Date.now() + activeTrip.it.duration * 1000;
             // la secuencia de líneas que queda del trayecto actual, para no re-proponerla
             const lineSig = it => it.legs.filter(l => l.transitLeg).map(l => l.routeShortName || l.mode).join('>');
             const curSig = lineSig({ legs: activeTrip.it.legs.slice(cands[0].legIdx) });
@@ -9593,28 +9589,32 @@ window.PENA_CLIMA = function(it) {
             RESTO_MIN: 480000     // con menos de 8 min por delante ya no hay nada que hacer
         };
 
-        // Lo que queda de ruta, con el retraso que llevas encima
+        // Lo que queda de ruta, con el retraso que llevas encima:
+        // la ETA de verdadViaje, un instante fijo hasta el próximo fix.
         function etaViva() {
             if (!activeTrip) return null;
-            const secs = activeTrip.lastRemSecs != null ? activeTrip.lastRemSecs : activeTrip.it.duration;
-            return Date.now() + secs * 1000;
+            if (activeTrip.verdad) return activeTrip.verdad.eta;
+            const v = verdadViaje(activeTrip.lastProj, Date.now());
+            return v ? v.eta : null;
         }
 
         // La hora a la que vas a llegar, que es el número que de verdad importa,
         // y cuánto se ha ido respecto a lo que decía el plan al salir.
-        function pintaEta() {
+        function pintaEta(verdad) {
             const caja = document.getElementById('tripEta');
             if (!caja || !activeTrip) return;
-            // v216: en espera la ETA es la hora prevista (endTime del plan),
+            verdad = verdad || activeTrip.verdad || verdadViaje(activeTrip.lastProj, Date.now());
+            // v216: en espera la ETA es la hora prevista del plan,
             // no ahora+duración, que fingía que ya ibas dentro.
             if (enEspera()) {
-                const fin = activeTrip.it.endTime;
+                const fin = verdad ? verdad.planEta : activeTrip.it.endTime;
                 caja.innerText = fin ? fmtTime(fin) : '—';
                 return 0;
             }
-            const eta = etaViva();
+            const eta = verdad ? verdad.eta : etaViva();
             if (!eta) { caja.innerText = '—'; return; }
-            const deriva = Math.round((eta - (activeTrip.etaPlan || activeTrip.it.endTime)) / 60000);
+            const deriva = verdad ? verdad.derivaMin
+                : Math.round((eta - (activeTrip.etaPlan || activeTrip.it.endTime)) / 60000);
             caja.innerHTML = esc(fmtTime(eta)) +
                 (deriva >= 2 ? ` <i class="trip-drift">+${deriva}</i>`
                  : deriva <= -2 ? ` <i class="trip-drift ok">${deriva}</i>` : '');
@@ -9779,12 +9779,17 @@ window.PENA_CLIMA = function(it) {
             const proj = activeTrip.lastProj || projectOnRoute(rt, rt.pts[0][0], rt.pts[0][1]);
             const sAlong = projectOnRoute(rt, s.lat, s.lon).along;
             const now = Date.now();
-            const remMs = (activeTrip.lastRemSecs != null ? activeTrip.lastRemSecs : activeTrip.it.duration) * 1000;
+            const verdad = verdadViaje(proj, now);
+            const remMs = (verdad ? verdad.remSecs : activeTrip.it.duration) * 1000;
             const ahead = sAlong > proj.along + 40;
+            const paradaVerdad = verdad && verdad.paradas.find(p =>
+                Math.abs(p.along - sAlong) < 80 || p.nombre === s.name);
             const when = ahead
-                ? now + remMs * Math.max(0, Math.min(1, (sAlong - proj.along) / Math.max(1, rt.total - proj.along)))
+                ? (paradaVerdad && verdad.horas.has(paradaVerdad)
+                    ? verdad.horas.get(paradaVerdad)
+                    : now + remMs * Math.max(0, Math.min(1, (sAlong - proj.along) / Math.max(1, rt.total - proj.along))))
                 : now;
-            const curEta = now + remMs;
+            const curEta = verdad ? verdad.eta : now + remMs;
             const lineSig = itn => itn.legs.filter(l => l.transitLeg).map(l => l.routeShortName || l.mode).join('>');
             const curSig = lineSig({ legs: activeTrip.it.legs.slice(li) });
 
@@ -9993,6 +9998,181 @@ window.PENA_CLIMA = function(it) {
             return out;
         }
 
+        /* v217: UNA sola fuente de verdad del viaje. Captura R16 09:22:
+           HUD decía 28 min y llegada 09:50 (-19), el interior llegada
+           10:09 con Sants 09:39 y Passeig 09:44. Tres cuentas: HUD
+           repartía la duración por distancia, interior corregía el
+           horario con el retraso observado y su cabecera enseñaba el
+           endTime del plan. Ahora todo sale de aquí: retraso observado
+           una vez, horas de parada = horario + ese retraso, llegada a
+           tu parada = hora de esa parada, ETA destino = esa llegada +
+           resto del plan, minutos restantes = ETA - ahora y deriva =
+           ETA - plan. HUD, interior, aviso de bajada y ficha de tu
+           vehículo leen este mismo objeto. */
+        function paradasDeTramoViaje(li, leg) {
+            const rt = activeTrip && activeTrip.rt;
+            const norm = (p, i, arr) => ({
+                li, nombre: p.nombre || p.name, name: p.nombre || p.name,
+                lat: p.lat, lon: p.lon, code: p.code || p.stopCode || null,
+                arrival: p.arrival != null ? p.arrival
+                    : (p.departure != null ? p.departure : (p.en != null ? p.en : null)),
+                along: p.along != null ? p.along
+                    : (rt && p.lat != null && typeof projectOnRoute === 'function'
+                        ? projectOnRoute(rt, p.lat, p.lon).along : null),
+                ultima: i === arr.length - 1
+            });
+            let deTramo = ((activeTrip && activeTrip.paradas) || [])
+                .filter(p => p.li === li && p.along != null);
+            if (deTramo.length >= 2)
+                return deTramo.map(norm).sort((a, b) => a.along - b.along);
+            let crudas = (leg && leg._stops && leg._stops.length > 1) ? leg._stops
+                : (leg && leg.intermediateStops && leg.intermediateStops.length
+                    ? [leg.from, ...leg.intermediateStops, leg.to] : []);
+            crudas = crudas.filter(p => p && p.lat != null);
+            return crudas.map(norm).filter(p => p.along != null)
+                .sort((a, b) => a.along - b.along);
+        }
+
+        function verdadViaje(proj, ahora) {
+            if (!activeTrip || !activeTrip.it || !activeTrip.rt) return null;
+            ahora = ahora != null ? ahora : Date.now();
+            const it = activeTrip.it, rt = activeTrip.rt;
+            proj = proj || activeTrip.lastProj || { along: 0, seg: 0 };
+            const liActual = activeTrip.estado ? activeTrip.estado.legIdx
+                : (rt.segLeg && proj.seg != null ? rt.segLeg[proj.seg] : 0);
+            let li = liActual, leg = it.legs[li];
+            if (!leg || !leg.transitLeg) {
+                const j = it.legs.findIndex((l, i) => i >= liActual && l.transitLeg);
+                if (j >= 0) { li = j; leg = it.legs[li]; }
+            }
+            const fase = activeTrip.estado ? activeTrip.estado.fase : null;
+            const aBordo = fase === 'bordo' || fase === 'bajada'
+                || !!(leg && leg.transitLeg && li === liActual && fase !== 'espera' && fase !== 'pie' && fase != null);
+            const paradas = leg && leg.transitLeg ? paradasDeTramoViaje(li, leg) : [];
+            const total = rt.total || (paradas.length ? paradas[paradas.length - 1].along : 0) || 0;
+            const along = Math.max(0, proj.along || 0);
+            const frac = total > 0 ? Math.max(0, Math.min(1, along / total)) : 0;
+            const remDist = Math.max(0, total - along);
+            const conHora = paradas.filter(p => p.arrival != null);
+            let retrasoMs = 0, planLeg = null, llegadaLeg = null;
+            const horas = new Map();
+            if (conHora.length >= 2) {
+                planLeg = conHora[conHora.length - 1].arrival;
+                if (aBordo) {
+                    const primera = conHora[0], ultima = conHora[conHora.length - 1];
+                    if (along <= primera.along) retrasoMs = ahora - primera.arrival;
+                    else if (along >= ultima.along) retrasoMs = ahora - ultima.arrival;
+                    else {
+                        for (let i = 1; i < conHora.length; i++) {
+                            if (along <= conHora[i].along) {
+                                const a = conHora[i - 1], b = conHora[i];
+                                const f = b.along > a.along ? (along - a.along) / (b.along - a.along) : 0;
+                                retrasoMs = ahora - (a.arrival + (b.arrival - a.arrival) * f);
+                                break;
+                            }
+                        }
+                    }
+                    // Ni adelantos ni retrasos absurdos por un GPS raro.
+                    retrasoMs = Math.max(-10 * 60000, Math.min(90 * 60000, retrasoMs));
+                }
+            }
+            // Tu vehículo en directo (modo túnel) manda sobre la
+            // estimación, pero entra por esta misma puerta: desplaza
+            // todas las horas igual, no solo una.
+            const vivo = activeTrip.etaVehiculoVivo;
+            if (aBordo && vivo && vivo.li === li && vivo.at != null
+                && ahora - (vivo.t || 0) < 90000 && vivo.at > ahora - 120000) {
+                if (planLeg != null)
+                    retrasoMs = Math.max(-30 * 60000, Math.min(180 * 60000, vivo.at - planLeg));
+                else llegadaLeg = vivo.at;
+            }
+            if (planLeg != null) {
+                llegadaLeg = planLeg + retrasoMs;
+                // A bordo y aún lejos de bajar, la llegada no puede
+                // quedar en el pasado: se desplaza el retraso entero.
+                if (aBordo && llegadaLeg < ahora + 30000 && remDist > 40) {
+                    retrasoMs += (ahora + 30000) - llegadaLeg;
+                    llegadaLeg = ahora + 30000;
+                }
+                conHora.forEach(p => horas.set(p, p.arrival + retrasoMs));
+            }
+            const sumaRestoMs = it.legs.slice(li + 1)
+                .reduce((m, l) => m + (l.duration || 0), 0) * 1000;
+            let esperaPlanMs = (it.endTime && leg && leg.endTime)
+                ? (it.endTime - leg.endTime) - sumaRestoMs : 0;
+            // Plan viejo incoherente con el horario por parada (el
+            // 10:09 de la captura): su espera inventada no se suma.
+            if (planLeg != null && leg && leg.endTime
+                && Math.abs(planLeg - leg.endTime) > 10 * 60000) esperaPlanMs = 0;
+            const restoMs = sumaRestoMs + Math.max(0, Math.min(2 * 3600000, esperaPlanMs));
+            const planEta = planLeg != null ? planLeg + restoMs
+                : (it.endTime || ahora + (it.duration || 0) * 1000);
+            let eta;
+            if (aBordo && llegadaLeg != null) eta = llegadaLeg + restoMs;
+            else if (aBordo) {
+                eta = ahora + Math.max(0, (it.duration || 0) * (1 - frac)) * 1000;
+                if (leg && leg.transitLeg) llegadaLeg = eta - restoMs;
+            } else eta = Math.max(planEta, ahora);
+            const remSecs = Math.max(0, Math.round((eta - ahora) / 1000));
+            const futuras = paradas.filter(p => p.along > along + 40);
+            const verdad = {
+                t: ahora, li, leg, fase, aBordo, along, paradas, horas,
+                frac, remDist, remSecs, eta, planEta,
+                derivaMin: Math.round((eta - planEta) / 60000),
+                retrasoMs, retrasoMin: Math.round(retrasoMs / 60000),
+                llegadaLeg, planLeg,
+                minutosBajar: llegadaLeg != null
+                    ? Math.max(0, Math.round((llegadaLeg - ahora) / 60000)) : null,
+                futuras, proxima: futuras[0] || null,
+                bajada: paradas.length ? paradas[paradas.length - 1] : null
+            };
+            activeTrip.verdad = verdad;
+            activeTrip.lastRemSecs = remSecs;
+            return verdad;
+        }
+
+        // La ficha de TU vehículo dice lo mismo que HUD e interior:
+        // misma siguiente parada, misma hora y mismo retraso. Solo si
+        // es de verdad el tuyo (línea + destino/siguiente + cercanía);
+        // otro tren de la misma línea conserva sus propios datos.
+        const normNombreViaje = s => String(s || '').toLowerCase()
+            .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+            .replace(/^(barcelona|bcn)\s*[-–]\s*/, '')
+            .replace(/[^a-z0-9]/g, '');
+        window.verdadViajeFicha = info => {
+            try {
+                if (!activeTrip || !info) return null;
+                const v = (activeTrip.verdad && Date.now() - activeTrip.verdad.t < 15000)
+                    ? activeTrip.verdad : verdadViaje(activeTrip.lastProj, Date.now());
+                if (!v || !v.aBordo || !v.leg) return null;
+                if (normNombreViaje(info.linea) !== normNombreViaje(v.leg.routeShortName)) return null;
+                const destinoOk = [v.leg.headsign, v.leg.to && v.leg.to.name]
+                    .some(n => n && normNombreViaje(n) === normNombreViaje(info.destino));
+                const siguienteOk = [v.proxima && v.proxima.nombre, v.bajada && v.bajada.nombre]
+                    .some(n => n && normNombreViaje(n) === normNombreViaje(info.siguiente));
+                let cerca = null;
+                if (info.lat != null && info.lon != null
+                    && typeof userPos !== 'undefined' && userPos) {
+                    const dx = (info.lon - userPos.lon) * 85000;
+                    const dy = (info.lat - userPos.lat) * 111000;
+                    cerca = Math.hypot(dx, dy) < 600;
+                }
+                if (cerca === false || (!destinoOk && !siguienteOk)
+                    || (cerca == null && !(destinoOk && siguienteOk))) return null;
+                const horaDe = p => p && v.horas.has(p) ? v.horas.get(p)
+                    : (p && v.bajada && p === v.bajada ? v.llegadaLeg : null);
+                return {
+                    siguiente: v.proxima ? v.proxima.nombre : '',
+                    llegaEn: horaDe(v.proxima),
+                    proximas: v.futuras.slice(1, 5)
+                        .map(p => ({ nombre: p.nombre, en: horaDe(p) }))
+                        .filter(p => p.en != null),
+                    retrasoMin: v.retrasoMin, derivaMin: v.derivaMin,
+                    eta: v.eta, llegadaLeg: v.llegadaLeg, remSecs: v.remSecs
+                };
+            } catch { return null; }
+        };
+
         function pintaInterior() {
             const caja = document.getElementById('pantallaInterior');
             if (!caja) return;
@@ -10017,20 +10197,20 @@ window.PENA_CLIMA = function(it) {
             const color = leg.routeColor ? '#' + String(leg.routeColor).replace(/^#/, '') : '#0a84ff';
             const destino = leg.headsign || leg.to.name;
             const fase = activeTrip.estado ? activeTrip.estado.fase : null;
-            const aBordo = fase === 'bordo' || fase === 'bajada' || (it.legs[liActual] && it.legs[liActual].transitLeg && li === liActual && fase !== 'espera' && fase !== 'pie');
-            // Directo fijado («Ya voy en él»): las paradas ya vienen en
-            // leg._stops; no se espera al cálculo asíncrono de
-            // preparaParadasTrayecto para enseñar las próximas.
-            let deTramo = (activeTrip.paradas || []).filter(p => p.li === li).sort((a, b) => a.along - b.along);
-            if (!deTramo.length && leg._stops && leg._stops.length > 1) {
-                deTramo = leg._stops.filter(st => st.lat != null).map((st, i, arr) => ({
-                    li, nombre: st.name, lat: st.lat, lon: st.lon,
-                    code: st.code || st.stopCode || null,
-                    arrival: st.arrival != null ? st.arrival : (st.departure != null ? st.departure : null),
-                    along: projectOnRoute(rt, st.lat, st.lon).along,
-                    ultima: i === arr.length - 1
-                })).sort((a, b) => a.along - b.along);
-            }
+            // v217: paradas, horas y llegada salen de verdadViaje, la
+            // misma cuenta que el HUD y la ficha de tu vehículo.
+            const conHoraAhora = (activeTrip.paradas || [])
+                .filter(p => p.li === li && p.arrival != null).length;
+            const verdad = (activeTrip.verdad && activeTrip.verdad.li === li
+                && activeTrip.verdad.fase === fase
+                && activeTrip.verdad.along === proj.along
+                && (!(activeTrip.paradas || []).some(p => p.li === li)
+                    || activeTrip.verdad.horas.size === conHoraAhora)
+                && Math.abs((activeTrip.verdad.t || 0) - Date.now()) < 15000)
+                ? activeTrip.verdad : verdadViaje(proj, Date.now());
+            const aBordo = verdad ? verdad.aBordo
+                : fase === 'bordo' || fase === 'bajada' || (it.legs[liActual] && it.legs[liActual].transitLeg && li === liActual && fase !== 'espera' && fase !== 'pie');
+            const deTramo = verdad && verdad.li === li ? verdad.paradas : [];
             const futuras = deTramo.filter(p => p.along > proj.along + 40);
             const pasadas = deTramo.filter(p => p.along <= proj.along + 40);
             const n = futuras.length;
@@ -10050,7 +10230,8 @@ window.PENA_CLIMA = function(it) {
                     ls = metroLinksAt(p, leg.routeShortName, metroEstCache);
                 ls = ls.slice(0, 5); interiorEnlacesCache.set(claveE, ls); return ls;
             };
-            const horas = horasInterior(deTramo, proj.along, aBordo, Date.now());
+            const horas = verdad && verdad.li === li ? verdad.horas
+                : horasInterior(deTramo, proj.along, aBordo, Date.now());
             const omitida = hueco ? futuras[5] : null;   // primera que no cabe tras el «···»
             const horaDe = p => horas.has(p) ? fmtTime(horas.get(p)) : '';
             const nodos = ventana.map((p, i) => {
@@ -10075,8 +10256,11 @@ window.PENA_CLIMA = function(it) {
             else if (n === 1) { banda = t('Prepárate para bajar en {x}', { x: leg.to.name }); claseBanda = ' alerta'; }
             else banda = t('Próxima parada: {x}', { x: proxima ? proxima.nombre : leg.to.name })
                 + ' · ' + t('Quedan {n} paradas', { n });
-            const llegada = leg.endTime && leg.endTime > Date.now() - 60000
-                ? ` · ${esc(t('llega a las {t}', { t: fmtTime(leg.endTime) }))}` : '';
+            // v217: la cabecera dice la llegada de verdadViaje (la hora
+            // de tu parada de bajada), no el endTime del plan.
+            const llegadaMs = verdad && verdad.li === li ? verdad.llegadaLeg : leg.endTime;
+            const llegada = llegadaMs && llegadaMs > Date.now() - 60000
+                ? ` · ${esc(t('llega a las {t}', { t: fmtTime(llegadaMs) }))}` : '';
             // v205: el vehículo, sobre la línea y encima de ella, donde
             // estimamos que va: proj.along ya es GPS proyectado o la
             // estimación sin GPS de v202. Solo a bordo; esperando no
@@ -10086,7 +10270,7 @@ window.PENA_CLIMA = function(it) {
             const iconoVeh = { tren: '🚆', metro: '🚇', tram: '🚊', bus: '🚌', ferry: '⛴️', vehiculo: '🚆' }[claveVeh] || '🚆';
             const marcadorVehiculo = pctVehiculo == null ? '' :
                 `<div class="pi-vehiculo pi-vehiculo-${claveVeh}${activeTrip.sinGps ? ' estimado' : ''}" style="left:${pctVehiculo.toFixed(2)}%" aria-hidden="true"><span class="pi-vehiculo-pulse"></span><span class="pi-vehiculo-core">${iconoVeh}</span></div>`;
-            const firma = [interiorManual ? 'manual' : 'auto', li, fase, n, proxima && proxima.nombre, ventana.map(p => p.nombre + '@' + horaDe(p)).join('|'), omitida ? horaDe(omitida) : '', banda, fmtTime(Date.now()), lang, claveVeh, activeTrip.sinGps ? 'sinGps' : 'gps'].join('§');
+            const firma = [interiorManual ? 'manual' : 'auto', li, fase, n, proxima && proxima.nombre, ventana.map(p => p.nombre + '@' + horaDe(p)).join('|'), omitida ? horaDe(omitida) : '', llegada, banda, fmtTime(Date.now()), lang, claveVeh, activeTrip.sinGps ? 'sinGps' : 'gps'].join('§');
             if (firma === interiorFirma && caja.style.display !== 'none') {
                 // Mismo panel: solo se mueve el vehículo, con transición
                 // CSS, sin repintar paradas ni perder el pulse.

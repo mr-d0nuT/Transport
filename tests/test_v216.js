@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-/* v216: paquete cerrado de auditorías (6 expertos).
+/* v217: paquete cerrado de auditorías (6 expertos).
    Conductual: clave cogible (solo ficha abierta registra y el botón la
    lleva), espera sin timbre + He baixat, estimados con edad/umbral y
    barre que no rejuvenece, contador solo carga/cero/fallo, icono capa
@@ -216,9 +216,9 @@ const V = sandbox.Vehiculos._test;
         && rd('estimados.js').includes('keyboard: false'), 'marcadores keyboard:false');
     assert(rd('intro.js').includes("e.key !== 'Enter'"), 'intro solo Enter/Espacio/Escape');
     assert(!app.includes('<div class="bus-next">'), 'fuera d.next duplicado en tarjeta');
-    assert(idx.includes('>v216<') && idx.includes('?v=216')
-        && rd('sw.js').includes('transport-bcn-v216')
-        && rd('intro.js').includes('somhi_intro_v216'), 'v216 coherente index/sw/intro');
+    assert(idx.includes('>v217<') && idx.includes('?v=217')
+        && rd('sw.js').includes('transport-bcn-v217')
+        && rd('intro.js').includes('somhi_intro_v217'), 'v217 coherente index/sw/intro');
     // --- raíl derecho: orden, aire, consistencia, sin tapar paneles ---
     const ordenRail = ['map-fab lupa', 'map-fab gps', 'map-fab casa',
         'map-fab capas-mapa', 'map-fab ar', 'id="tripRecenter"']
@@ -240,6 +240,6 @@ const V = sandbox.Vehiculos._test;
         && app.includes('if (veniaSinGps) hideTripAlert();'),
         'recalcula automático al recuperar GPS, sin botón');
     console.log('ok raíl derecho + pastilla sin GPS');
-    console.log('ok plano/diseño/accesibilidad/v216');
-    console.log('test_v216 OK');
+    console.log('ok plano/diseño/accesibilidad/v217');
+    console.log('test_v217 OK');
 })().catch(e => { console.error(e); process.exit(1); });

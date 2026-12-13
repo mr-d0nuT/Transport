@@ -276,24 +276,34 @@
         var rideMs = Math.max(60000, dist / velocidad * 1000 + (tramo.length - 1) * 20000);
         var ahora = op.ahora != null ? op.ahora : Date.now();
         var dep = op.arriveAt != null && op.arriveAt > ahora - 3 * 3600000 ? op.arriveAt : ahora; // v200: tren ya en marcha
+        // v206/v217: la hora real de cada parada viaja con el directo:
+        // arrival/en en ms si la fuente la da, o horaMin (minutos del
+        // servicio) anclada a la salida de tu parada. Sin hora de la
+        // fuente no se inventa ninguna. Y si la parada de bajada tiene
+        // hora, ESA es el fin del plan: antes endTime salía de
+        // distancia/velocidad (R16 captura 09:22: plan 10:09) mientras
+        // las paradas decían Sants 09:39 y Passeig 09:44; tres cuentas
+        // distintas en la misma pantalla.
+        var stops = tramo.map(function (n) {
+            var llegada = n.arrival != null ? n.arrival
+                : (n.en != null ? n.en
+                : (n.horaMin != null && tramo[0].horaMin != null
+                    ? dep + (n.horaMin - tramo[0].horaMin) * 60000 : null));
+            return { name: n.name, lat: n.lat, lon: n.lon, code: n.code || null, arrival: llegada };
+        });
+        var iniHorario = stops[0].arrival, finHorario = stops[stops.length - 1].arrival;
+        if (iniHorario != null && iniHorario > ahora - 3 * 3600000) dep = iniHorario;
+        var fin = finHorario != null && finHorario > dep ? finHorario : dep + rideMs;
+        rideMs = Math.max(60000, fin - dep);
         var leg = {
             transitLeg: true, mode: op.mode || 'BUS', _est: true, _directo: true,
             routeShortName: op.linea, routeColor: String(op.color || '').replace(/^#/, '') || null,
             headsign: op.dest || tramo[tramo.length - 1].name,
             from: { name: tramo[0].name, lat: tramo[0].lat, lon: tramo[0].lon },
             to: { name: tramo[tramo.length - 1].name, lat: tramo[tramo.length - 1].lat, lon: tramo[tramo.length - 1].lon },
-            startTime: dep, endTime: dep + rideMs, duration: rideMs / 1000, distance: dist,
+            startTime: dep, endTime: fin, duration: rideMs / 1000, distance: dist,
             intermediateStops: null,
-            // v206: la hora real de cada parada viaja con el directo:
-            // arrival en ms si la fuente la da, o horaMin (minutos del
-            // servicio) anclada a la salida de tu parada. Sin hora de
-            // la fuente no se inventa ninguna.
-            _stops: tramo.map(function (n) {
-                var llegada = n.arrival != null ? n.arrival
-                    : (n.horaMin != null && tramo[0].horaMin != null
-                        ? dep + (n.horaMin - tramo[0].horaMin) * 60000 : null);
-                return { name: n.name, lat: n.lat, lon: n.lon, code: n.code || null, arrival: llegada };
-            }),
+            _stops: stops,
             _pts: tramo.map(function (n) { return [n.lat, n.lon]; }),
         };
         return {

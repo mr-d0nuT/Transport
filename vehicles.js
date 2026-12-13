@@ -429,10 +429,16 @@
     function ficha(v, vivo, registra) {
         const c = colorDe(v.linea, v.red);
         const chips = [];
+        // v217: si es TU vehículo, la ficha lee verdadViaje (misma
+        // siguiente, hora y retraso que HUD e interior).
+        const verdadFicha = typeof window.verdadViajeFicha === 'function'
+            ? window.verdadViajeFicha({ linea: v.linea, destino: v.destino,
+                siguiente: v.parado || v.siguiente, lat: v.lat, lon: v.lon }) : null;
+        const retrasoFicha = verdadFicha ? verdadFicha.retrasoMin : v.retraso;
         // Sin dato de retraso no se afirma «en hora»: chip fuera.
         if (v.red === 'renfe') {
-            if (v.retraso != null) chips.push(v.retraso > 0
-                ? { texto: `+${v.retraso} min`, clase: 'vp-chip-mal' }
+            if (retrasoFicha != null) chips.push(retrasoFicha > 0
+                ? { texto: `+${retrasoFicha} min`, clase: 'vp-chip-mal' }
                 : { texto: T('en hora'), clase: 'vp-chip-ok' });
         } else if (v.enHora != null) chips.push(v.enHora
             ? { texto: T('en hora'), clase: 'vp-chip-ok' }
@@ -461,9 +467,12 @@
             salioDe: !v.parado ? ((salida && salida.de) || v.saliendoDe || '') : '',
             salioEn: !v.parado && salida ? salida.en : null,
             salioAprox: !!(salida && salida.aprox),
-            siguiente: v.siguiente && !mismoNombre(v.siguiente, v.parado) ? v.siguiente : '',
-            llegaEn: etaUtil(etaMs(v), Date.now(),
-                eSig ? distM(v.lat, v.lon, eSig.lat, eSig.lon) : null),
+            siguiente: verdadFicha && verdadFicha.siguiente ? verdadFicha.siguiente
+                : (v.siguiente && !mismoNombre(v.siguiente, v.parado) ? v.siguiente : ''),
+            llegaEn: verdadFicha && verdadFicha.llegaEn != null ? verdadFicha.llegaEn
+                : etaUtil(etaMs(v), Date.now(),
+                    eSig ? distM(v.lat, v.lon, eSig.lat, eSig.lon) : null),
+            proximas: verdadFicha ? verdadFicha.proximas : [],
             // v214: «Voy a cogerlo» también en trenes GPS; app.js encadena
             // las estaciones reales de la línea hacia su destino.
             coger: !!((v.parado || v.siguiente) && v.destino && window.registraCogible),
