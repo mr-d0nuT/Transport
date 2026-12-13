@@ -89,7 +89,7 @@
         #splash-screen button:focus-visible {
             outline: none; box-shadow: var(--ring), var(--shadow-sm);
         }
-        #splash-screen .img-donut { -webkit-user-drag: none; }
+        #splash-screen .img-marca { -webkit-user-drag: none; }
         #splash-screen.intro-fuera { opacity: 0; transform: scale(1.04); pointer-events: none; }
         .intro-lineas {
             /* v188: las líneas convergen en el dónut, bajo el título:
@@ -104,7 +104,7 @@
         .intro-punto { opacity: 0; animation: intro-punto .2s ease-out .12s forwards; }
         @keyframes intro-dibuja { to { stroke-dashoffset: 0; } }
         @keyframes intro-punto { to { opacity: 1; } }
-        .img-donut {
+        .img-marca {
             position: relative; z-index: 1; width: 128px; border-radius: 30px; box-shadow: var(--shadow-lg);
             animation: intro-donut 1.5s cubic-bezier(.2,.9,.3,1.25) both;
         }
@@ -176,7 +176,7 @@
         .intro-sonido-on .intro-tacha { display: none; }
         .intro-saltar:hover, .intro-sonido:hover { color: var(--text); }
         @media (prefers-reduced-motion: reduce) {
-            .intro-trazo, .intro-punto, .img-donut, .splash-name, .intro-toca, .intro-toca-punto { animation: none; }
+            .intro-trazo, .intro-punto, .img-marca, .splash-name, .intro-toca, .intro-toca-punto { animation: none; }
             .intro-trazo { stroke-dashoffset: 0; }
             .intro-punto { opacity: 1; }
             #splash-screen { transition: none; }

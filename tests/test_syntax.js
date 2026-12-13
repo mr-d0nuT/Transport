@@ -151,8 +151,8 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v223<') &&
-    swSrc.includes('transport-bcn-v223') && swSrc.includes("const VER = 'v=223'"),
+assert(html.includes('<html lang="ca">') && html.includes('>v224<') &&
+    swSrc.includes('transport-bcn-v224') && swSrc.includes("const VER = 'v=224'"),
     'document, versió i caché en v223 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
@@ -779,7 +779,10 @@ console.log('✓ v188: ficha contenida y bloques de iconos compactos');
 const veh188 = fs.readFileSync(path.join(ROOT, 'vehicles.js'), 'utf8');
 assert(veh188.includes('function estaParado') && veh188.includes('DESLIZA_PARADO'),
     'v188: parada con evidencia GPS/velocidad, icono que llega ya');
-assert(html.indexOf('class="splash-name"') < html.indexOf('class="img-donut"') &&
+// v224: la clase pasó a img-marca. El distintivo del dónut busca
+// img[class*="donut"] y se enganchaba a esta imagen del arranque, que
+// desaparece con la intro; el gancho ahora es #logo-donut en la cabecera.
+assert(html.indexOf('class="splash-name"') < html.indexOf('class="img-marca"') &&
     cssSrc.includes('top: calc(50% + 42px)'),
     'v188: título de intro encima del logo, líneas convergiendo en el dónut');
 console.log('✓ v188: aturat coherente e intro sin título tapado');
