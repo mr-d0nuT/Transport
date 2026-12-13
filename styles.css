@@ -3904,3 +3904,6 @@ body.coger-abierta .map-fabs {
 /* «arriba en 2 min 41 s»: la cuenta de abajo es el mismo dato vivo que la de
    arriba, en pequeño, para que no desaparezca cuando el grande dice ARRIBANT. */
 .vp-llega-cuenta { font-variant-numeric: tabular-nums; font-weight: 700; }
+/* La cuenta de la banda de espera: el número manda sobre el rótulo. */
+.pi-espera-cuenta { font-variant-numeric: tabular-nums; font-weight: 900; letter-spacing: .01em; }
+.pi-espera-cuenta.llegando { animation: fab-latido 1s ease-in-out infinite; }

@@ -1476,11 +1476,32 @@
     window.VehiculoTipo = tipoDe;
     window.VehiculoSobreBlanco = sobreBlanco;
     window.reparteVehiculos = reparteVehiculos;
+    // v223: cuánto le falta a UN vehículo concreto para su próxima parada.
+    // La guía de espera lo necesita: cuando fijas un tren y te quedas en el
+    // andén, la pantalla te decía «espera el R16» y nada más, y lo único que
+    // querías saber era si te daba tiempo a bajar de la pasarela.
+    function etaDe(clave) {
+        if (!/^v:/.test(String(clave || ''))) return null;   // los estimados no son nuestros
+        const vivo = vivos.get(String(clave).slice(2));
+        const v = vivo && vivo.datos;
+        if (!v) return null;
+        // El mismo cálculo que la ficha: ETA de la fuente si la hay, acotada
+        // por la distancia que le queda. ficha() devuelve HTML, no sirve.
+        const eSig = v.siguiente ? estacionDe(v, v.sigCodigo, v.siguiente) : null;
+        const llegaEn = etaUtil(etaMs(v), Date.now(),
+            eSig ? distM(v.lat, v.lon, eSig.lat, eSig.lon) : null);
+        return {
+            siguiente: (v.siguiente && !mismoNombre(v.siguiente, v.parado)) ? v.siguiente : '',
+            llegaEn, paradoEn: v.parado || '', linea: v.linea || ''
+        };
+    }
+
     window.Vehiculos = {
         enciende,
         aplicaCapas,
         refresca: tira,
         destaca,
+        etaDe,
         marcadoresVisibles,
         get cuantos() { return vivos.size; },
         _test: { estaParado, situacion, perfilDesliza, perfilDerivada, durDesliza,
