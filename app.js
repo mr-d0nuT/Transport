@@ -143,7 +143,6 @@
             'Espera en {x} el {l} hacia {d}. Cuando subas, pulsa OK.':
                 'Espera a {x} el {l} cap a {d}. Quan pugis, prem OK.',
             'OK · Ya he subido': 'OK · Ja he pujat',
-            'OK · Ya voy en este {l} hasta {x}': 'OK · Ja vaig en aquest {l} fins a {x}',
             'Ya voy en él': 'Ja hi vaig',
             'en marcha · salió hace {m} min': 'en marxa · va sortir fa {m} min',
             'OK · He subido al {l}': 'OK · He pujat al {l}',
@@ -156,7 +155,6 @@
             'Espera en {x} el {l} hacia {d}. Cuando subas, pulsa OK.':
                 'Wait at {x} for the {l} towards {d}. When you board, tap OK.',
             'OK · Ya he subido': 'OK · I have boarded',
-            'OK · Ya voy en este {l} hasta {x}': 'OK · I am on this {l} to {x}',
             'Ya voy en él': 'I am on it',
             'en marcha · salió hace {m} min': 'under way · left {m} min ago',
             'OK · He subido al {l}': 'OK · I boarded the {l}',
@@ -1432,8 +1430,20 @@
             const diOperador = !!currentStop &&
                 (currentStop.type === 'hbus' || currentStop.type === 'cbus' || currentStop.type === 'nap');
             // Sin listado inicial duplicado: directamente las tarjetas
-            // expandibles de cada salida, ordenadas por llegada.
-            departures.sort((a, b) => a.arriveAt - b.arriveAt);
+            // expandibles de cada salida. v218: al abrir la parada manda
+            // el próximo a llegar (primer futuro/inminente), no los «en
+            // marxa» salidos hace 110/68/47 min tapando la ficha (foto
+            // Passeig de Gràcia 11:34). Futuros/inminentes primero por
+            // hora; los ya salidos quedan debajo, el más reciente
+            // primero, accesibles con scroll y seleccionables igual.
+            const ahora = Date.now();
+            const yaSalio = d => !(d.arriveAt >= ahora - 30000);
+            departures.sort((a, b) => {
+                const sa = yaSalio(a), sb = yaSalio(b);
+                if (sa !== sb) return sa ? 1 : -1;
+                return sa ? b.arriveAt - a.arriveAt : a.arriveAt - b.arriveAt;
+            });
+            const iProxima = departures.findIndex(d => !yaSalio(d));
             window._departures = departures; // referencia para los desplegables
             const linea = timelineHTML(departures);
             const wSecs = walkSeconds();
@@ -1442,8 +1452,8 @@
                 const isExpanded = activeRoute && activeRoute.key === d.itinKey;
                 const tight = wSecs && !d.enMarcha && d.arriveAt > Date.now() && (d.arriveAt - Date.now()) / 1000 < wSecs;
                 html += `
-                    <div class="bus-card ${isExpanded ? 'open' : ''}" style="--line:${d.color}; --i:${i}">
-                        <div class="bus-card-content ${isSilent ? 'blink' : ''}" role="button" tabindex="0" aria-label="${esc(d.line)} ${esc(t('hacia'))} ${esc(d.dest)}" onclick="toggleItinerary(${i}, this.parentElement)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleItinerary(${i}, this.parentElement)}">
+                    <div class="bus-card ${isExpanded ? 'open' : ''}${i === iProxima ? ' proxima' : ''}"${i === iProxima ? ' data-proxima="1"' : ''} style="--line:${d.color}; --i:${i}">
+                        <div class="bus-card-content ${isSilent ? 'blink' : ''}" role="button" tabindex="0" aria-label="${esc(d.line)} ${esc(t('hacia'))} ${esc(d.dest)}${i === iProxima ? ' · ' + esc(t('Siguiente')) : ''}" onclick="toggleItinerary(${i}, this.parentElement)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleItinerary(${i}, this.parentElement)}">
                             <div class="bus-line" style="background:${d.color}${d.textColor ? ';color:' + d.textColor : ''}">${esc(d.line)}</div>
                             <div class="bus-info">
                                 <div class="bus-dest-label">${t('hacia')}${
@@ -1467,6 +1477,22 @@
                 ? `<div class="nap-aviso">🌙 ${esc(departures.aviso)}</div>` : '';
             container.innerHTML = avisoCon + linea + html;
             if (window.Linea) window.Linea.monta(container);
+            // Al abrir (no en refresco silencioso): foco visual en el
+            // próximo. El panel vuelve arriba para que se vea bajo la
+            // cabecera de la parada, sin robar el foco del teclado.
+            if (!isSilent) {
+                const enfocaProxima = () => {
+                    const panel = container.closest && container.closest('.sheet-content');
+                    if (panel) panel.scrollTop = 0;
+                    const tarjeta = container.querySelector &&
+                        container.querySelector('.bus-card.proxima');
+                    if (tarjeta && tarjeta.scrollIntoView)
+                        tarjeta.scrollIntoView({ block: 'nearest' });
+                };
+                if (typeof requestAnimationFrame === 'function')
+                    requestAnimationFrame(enfocaProxima);
+                else enfocaProxima();
+            }
         }
 
         // --- AVISOS DE TMB: LO QUE HOY NO FUNCIONA ---
@@ -4222,13 +4248,11 @@
                     modo: d.itin.mode, vehiculo: d.itin.vehiculo, arriveAt: d.arriveAt, enMarcha: !!d.enMarcha,
                     origenIdx: iAqui >= 0 ? iAqui : 0 };
 
-                // v200: decir «voy en él» no depende de que exista
-                // marcador del vehículo ni de haber iniciado el viaje
-                // antes de salir. Desde el recorrido desplegado, un
-                // toque entra a bordo hacia el final de esta expedición;
-                // para bajar antes, se toca esa parada y «Ya voy en él».
-                let html = '<div><div class="node-ask itin-ya">' +
-                    `<button type="button" class="na-ya" onclick="confirmaBajada(${nodes.length - 1}, true)">${esc(t('OK · Ya voy en este {l} hasta {x}', { l: d.line, x: nodes[nodes.length - 1].name }))}</button></div>` + (nodes.aviso
+                // v218: sin botón de «ya voy en este» arriba del
+                // recorrido (Josep). Si vas en él, tocas tu
+                // parada concreta de bajada y ahí «Ya voy en él», como
+                // hasta ahora; nada de entrar a bordo sin elegir parada.
+                let html = '<div>' + (nodes.aviso
                     ? `<div style="color:var(--text-soft); padding:8px 10px; font-weight:600;">${esc(nodes.aviso)}</div>` : '');
                 const latlngs = [];
                 nodes.forEach((n, i) => {

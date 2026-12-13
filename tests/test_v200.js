@@ -7,16 +7,18 @@
 // así que al salir el tren su tarjeta desaparecía de la ficha; y el
 // OK «ya he subido» solo existía tras iniciar el viaje en espera.
 // Ahora el último tren salido por línea+destino sigue como «en
-// marcha», el recorrido desplegado trae «OK · Ya voy en este…» y
-// entrar a bordo no depende de que exista marcador del vehículo.
+// marcha» y entrar a bordo no depende de que exista marcador del
+// vehículo. v218: sin botón «ya voy en este» arriba del recorrido;
+// se toca la parada concreta de bajada y ahí «Ya voy en él».
 const fs = require('fs');
 const path = require('path');
 const assert = require('assert');
 const vm = require('vm');
 const ROOT = path.join(__dirname, '..');
 const app = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
-assert(app.includes("confirmaBajada(${nodes.length - 1}, true)"),
-    'botón Ya voy en este tren en el recorrido desplegado');
+assert(!app.includes("confirmaBajada(${nodes.length - 1}, true)") &&
+    !app.includes('OK · Ya voy en este'),
+    'v218: sin botón Ya voy en este arriba del recorrido');
 assert(app.includes('confirmaBajada(${i}, true)'),
     'botón Ya voy en él al elegir parada de bajada');
 assert(app.includes('en marcha · salió hace {m} min'), 'tarjeta en marcha');
