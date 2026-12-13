@@ -125,7 +125,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v221'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v222'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -149,8 +149,8 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v221<') &&
-    swSrc.includes('transport-bcn-v221') && swSrc.includes("const VER = 'v=221'"),
+assert(html.includes('<html lang="ca">') && html.includes('>v222<') &&
+    swSrc.includes('transport-bcn-v222') && swSrc.includes("const VER = 'v=222'"),
     'document, versió i caché en v215 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
@@ -415,8 +415,8 @@ console.log('✓ v165: ficha de parada legible en móvil');
 // con OK al subir; nunca recalcular a otro transporte en ese caso.
 assert(appSrc.includes('Viaje.itinerarioDirecto({') && appSrc.includes('journeyItins = [directo]') &&
     appSrc.includes('await startTrip(0);              // guiado ya, en espera de tu OK al subir'),
-    'confirmaBajada arranca el directo fijado, sin planificador general');
-assert(!/function confirmaBajada[\s\S]{0,900}planTo\(n\.lat, n\.lon, n\.name\);\s*\}/.test(appSrc.replace('if (!directo) { planTo(n.lat, n.lon, n.name); return; }', '')),
+    'confirmaParadaBajada arranca el directo fijado, sin planificador general');
+assert(!/function confirmaParadaBajada[\s\S]{0,1400}planTo\(n\.lat, n\.lon, n\.name\);\s*\}/.test(appSrc.replace('if (!directo) { planTo(n.lat, n.lon, n.name); return; }', '')),
     'el caso directo no pasa por planTo');
 assert(appSrc.includes("t('OK · Ya he subido')") && appSrc.includes('function confirmaEmbarqueOk()') &&
     appSrc.includes('Viaje.confirmaEmbarque(activeTrip.maquina'),
@@ -652,7 +652,7 @@ console.log('✓ v182: vehículos siempre opacos y legibles, sin fantasmas');
 
 // v183: al confirmar el trayecto directo (OK al subir), el menú de la
 // derecha se cierra y no tapa la guía ni el mapa (foto v180 de Josep:
-// la ficha L3 seguía abierta sobre el guiado). confirmaBajada cierra el
+// la ficha L3 seguía abierta sobre el guiado). confirmaParadaBajada cierra el
 // panel al instante y startTrip lo vuelve a cerrar antes de enseñar la
 // guía; body.en-viaje lo mantiene oculto salvo reapertura intencionada.
 assert(appSrc.includes('function cierraPanelDerecho()') &&
@@ -661,8 +661,8 @@ assert(appSrc.includes('function cierraPanelDerecho()') &&
     appSrc.includes("document.getElementById('journeySection').style.display = 'none';") &&
     appSrc.includes('window.Sheet.repasa()'),
     'v183: cierraPanelDerecho cierra ficha, recorrido, buscador y rutas');
-assert(/cierraPanelDerecho\(\);[^\n]*\n\s*(?:await )?startTrip\(0\);/.test(appSrc),
-    'v183: confirmaBajada cierra el panel derecho antes de arrancar el guiado');
+assert(/function confirmaParadaBajada[\s\S]{0,1600}cierraPanelDerecho\(\);[\s\S]{0,500}await startTrip\(0\);/.test(appSrc),
+    'v183/v222: confirmaParadaBajada cierra el panel derecho antes de arrancar el guiado');
 assert(/cierraPanelDerecho\(\);\s*\n\s*document\.body\.classList\.add\('en-viaje'\);\s*\n\s*document\.getElementById\('tripPanel'\)\.style\.display = 'block';/.test(appSrc),
     'v183: startTrip cierra el panel y marca en-viaje antes de enseñar la guía');
 assert(appSrc.includes("document.body.classList.remove('en-viaje')"),

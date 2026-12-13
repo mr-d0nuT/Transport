@@ -16,10 +16,10 @@ const assert = require('assert');
 const vm = require('vm');
 const ROOT = path.join(__dirname, '..');
 const app = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
-assert(!app.includes("confirmaBajada(${nodes.length - 1}, true)") &&
+assert(!app.includes("confirmaParadaBajada(${nodes.length - 1}, true)") &&
     !app.includes('OK · Ya voy en este'),
     'v221: sin botón Ya voy en este arriba del recorrido');
-assert(app.includes('confirmaBajada(${i}, true)'),
+assert(app.includes('confirmaParadaBajada(${i}, true)'),
     'botón Ya voy en él al elegir parada de bajada');
 assert(app.includes('en marcha · salió hace {m} min'), 'tarjeta en marcha');
 
@@ -64,7 +64,7 @@ const trozo = (desde, hasta) => {
     assert(a >= 0 && b > a, 'trozo ' + desde);
     return app.slice(a, b);
 };
-const codigo = trozo('const mismoSitio =', 'async function confirmaBajada')
+const codigo = trozo('const mismoSitio =', 'async function confirmaParadaBajada')
     + trozo('// Recorrido de una salida NAP.', 'async function renfeItinerary');
 const d = JSON.parse(fs.readFileSync(path.join(ROOT, 'renfe-md.json'), 'utf8'));
 d._cum = d.pats.map(p => { const c = [0]; p[3].forEach(m => c.push(c[c.length - 1] + m)); return c; });
