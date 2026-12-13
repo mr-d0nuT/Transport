@@ -4,9 +4,9 @@
 const fs = require('fs'), path = require('path'), assert = require('assert'), vm = require('vm');
 const ROOT = path.join(__dirname, '..'), rd = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const html = rd('index.html'), css = rd('styles.css'), fichasSrc = rd('fichas.js');
-assert(html.includes('>v213<') && html.includes('app.js?v=213') &&
-    rd('sw.js').includes('transport-bcn-v213') && rd('intro.js').includes('somhi_intro_v213'),
-    'v213 coherente');
+assert(html.includes('>v214<') && html.includes('app.js?v=214') &&
+    rd('sw.js').includes('transport-bcn-v214') && rd('intro.js').includes('somhi_intro_v214'),
+    'v214 coherente');
 
 // Layout móvil: anclada a ambos márgenes seguros, no a un marcador.
 assert(css.includes('left: calc(10px + env(safe-area-inset-left))') &&

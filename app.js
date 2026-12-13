@@ -163,6 +163,24 @@
             'Espera el {l} · pulsa OK al subir': 'Wait for the {l} · tap OK when boarding'
         });
 
+        // v214 («Voy a cogerlo»: dos toques, sin exceso de información)
+        Object.assign(I18N.ca, {
+            'Voy a cogerlo': 'El vull agafar',
+            '¿Dónde bajas?': 'On baixes?',
+            'Sube en {x}': 'Puja a {x}',
+            'Cerrar': 'Tanca',
+            'No tengo el recorrido de este transporte para elegir destino.':
+                'No tinc el recorregut d\'aquest transport per triar destí.'
+        });
+        Object.assign(I18N.en, {
+            'Voy a cogerlo': 'I\'ll take this one',
+            '¿Dónde bajas?': 'Where do you get off?',
+            'Sube en {x}': 'Board at {x}',
+            'Cerrar': 'Close',
+            'No tengo el recorrido de este transporte para elegir destino.':
+                'I do not have this vehicle\'s route to choose a destination.'
+        });
+
         // v184 (ficha de vehículo: salida con hora y cuenta atrás viva)
         Object.assign(I18N.ca, {
             'Salió de': 'Va sortir de',
@@ -4304,6 +4322,180 @@
                 if (userPos) map.panTo([userPos.lat, userPos.lon], { animate: true, duration: .5 });
             }
         }
+
+
+        /* ------- v214: «VOY A COGERLO» EN DOS TOQUES ---------------------
+           Josep: seleccionas el transporte que se acerca a tu ubicación,
+           pulsas «El vull agafar» y solo salen las estaciones de destino
+           siguientes de ESE transporte; eliges una y arranca el viaje
+           directo en espera, con tu OK al subir. Nada más en pantalla:
+           ni listados, ni explicación, ni recalcular a otro transporte.
+           La parada de subida es la siguiente del recorrido más cercana
+           a tu ubicación (si estás a tiro de ella); sin GPS, la próxima
+           parada del vehículo. Los destinos son paradas reales del
+           recorrido, nunca inventadas. */
+        // INICIO v214 coger
+        let cogibleActual = null;   // lo registra la ficha abierta
+        let cogerSel = null;        // { info, nodes, sube } mientras eliges
+        let cogerEl = null;
+        window.registraCogible = info => { cogibleActual = info || null; };
+
+        // Estaciones reales que le quedan a un tren GPS: se encadena
+        // estación a estación de su línea hacia la terminal (como
+        // renfeChain), sin inventar ninguna.
+        function nodosTrenCogible(info) {
+            const esRenfe = info.red === 'renfe';
+            const lista = esRenfe ? RENFE_STATIONS : FGC_STATIONS;
+            const deLinea = x => esRenfe
+                ? (x[4] || []).some(dd => dd[0] === info.linea)
+                : ((typeof FGC_LINES_BY_ST !== 'undefined' && FGC_LINES_BY_ST[x[0]]) || [])
+                    .includes(info.linea);
+            const busca = (codigo, nombre) => {
+                let e = codigo ? lista.find(x => x[0] == codigo) : null;
+                if (!e && nombre) e = lista.find(x => mismoSitio(x[1], nombre));
+                if (!e && nombre) e = lista.find(x =>
+                    mismoSitio(x[1].replace(/^(Barcelona|BCN)\s*[-–]\s*/i, ''), nombre) ||
+                    mismoSitio(nombre.replace(/^(Barcelona|BCN)\s*[-–]\s*/i, ''), x[1]));
+                return e ? { code: e[0], name: e[1], lat: e[2], lon: e[3] } : null;
+            };
+            const inicio = busca(info.sigCodigo, info.siguiente);
+            const term = busca('', info.destino);
+            if (!inicio || !term || inicio.code === term.code) return null;
+            const quedan = new Map(lista
+                .filter(x => x[0] != inicio.code && deLinea(x))
+                .map(x => [x[0], { code: x[0], name: x[1], lat: x[2], lon: x[3] }]));
+            quedan.set(term.code, term);
+            const nodes = [{ ...inicio, en: info.eta || null }];
+            let cur = inicio;
+            for (let i = 0; i < 80 && cur.code != term.code; i++) {
+                const dCurTerm = getDistance(cur.lat, cur.lon, term.lat, term.lon);
+                let best = null, bestD = Infinity;
+                quedan.forEach(x => {
+                    if (getDistance(x.lat, x.lon, term.lat, term.lon) > dCurTerm - 200) return;
+                    const dd = getDistance(cur.lat, cur.lon, x.lat, x.lon);
+                    if (dd < bestD) { bestD = dd; best = x; }
+                });
+                if (!best) break;
+                quedan.delete(best.code);
+                cur = best;
+                nodes.push({ ...best });
+            }
+            if (cur.code != term.code) nodes.push({ ...term });
+            return nodes.length >= 2 ? nodes : null;
+        }
+
+        function aseguraCogerEl() {
+            if (cogerEl) return cogerEl;
+            cogerEl = document.createElement('section');
+            cogerEl.id = 'cogerSheet';
+            cogerEl.className = 'coger-sheet';
+            cogerEl.hidden = true;
+            cogerEl.setAttribute('role', 'dialog');
+            cogerEl.setAttribute('aria-modal', 'false');
+            document.body.appendChild(cogerEl);
+            ['pointerdown', 'touchstart', 'mousedown', 'click', 'dblclick', 'wheel'].forEach(ev =>
+                cogerEl.addEventListener(ev, e => { if (e && e.stopPropagation) e.stopPropagation(); },
+                    { passive: true }));
+            document.addEventListener('keydown', e => {
+                if (e && e.key === 'Escape' && cogerSel) cierraCoger();
+            });
+            return cogerEl;
+        }
+
+        function cierraCoger() {
+            cogerSel = null;
+            if (cogerEl) { cogerEl.hidden = true; cogerEl.innerHTML = ''; }
+            if (document.body && document.body.classList)
+                document.body.classList.remove('coger-abierta');
+        }
+        window.cierraCoger = cierraCoger;
+
+        // Toque 1: «Voy a cogerlo» -> solo destinos siguientes.
+        function cogerVehiculo() {
+            const info = cogibleActual;
+            if (!info) return;
+            const nodes = (info.nodes && info.nodes.length >= 2)
+                ? info.nodes : nodosTrenCogible(info);
+            if (!nodes || nodes.length < 2) {
+                if (typeof showToast === 'function')
+                    showToast(t('No tengo el recorrido de este transporte para elegir destino.'));
+                return;
+            }
+            // Parada de subida: la del recorrido más cercana a ti si está
+            // a tiro (2 km); si no, la próxima del vehículo. Siempre debe
+            // quedar al menos un destino por delante.
+            let sube = 0;
+            if (userPos) {
+                let mejorD = Infinity;
+                nodes.forEach((n, i) => {
+                    if (i >= nodes.length - 1) return;
+                    const d = getDistance(userPos.lat, userPos.lon, n.lat, n.lon);
+                    if (d < mejorD) { mejorD = d; sube = i; }
+                });
+                if (mejorD > 2000) sube = 0;
+            }
+            cogerSel = { info, nodes, sube };
+            // Fuera la ficha del vehículo: en pantalla solo la elección.
+            if (window.Fichas && window.Fichas.cierraVehiculo) window.Fichas.cierraVehiculo();
+            if (typeof map !== 'undefined' && map && map.closePopup) map.closePopup();
+            const el = aseguraCogerEl();
+            const hora = ms => {
+                if (!Number.isFinite(ms)) return '';
+                const d = new Date(ms);
+                return isNaN(d) ? '' : d.toTimeString().slice(0, 5);
+            };
+            el.setAttribute('aria-label', t('¿Dónde bajas?'));
+            el.innerHTML =
+                '<div class="vehiculo-sheet-asa" aria-hidden="true"></div>'
+                + `<button type="button" class="coger-cerrar" aria-label="${esc(t('Cerrar'))}" onclick="cierraCoger()">✕</button>`
+                + '<div class="coger-cab">'
+                + `<span class="coger-linea" style="--c:${esc(info.color || '#333')}">${esc(info.linea || '')}</span>`
+                + `<div class="coger-tit">${esc(t('¿Dónde bajas?'))}</div>`
+                + `<div class="coger-sube">${esc(t('Sube en {x}', { x: nodes[sube].name }))}</div>`
+                + '</div>'
+                + '<div class="coger-lista" role="listbox" aria-label="' + esc(t('¿Dónde bajas?')) + '">'
+                + nodes.slice(sube + 1).map((n, k) => {
+                    const i = sube + 1 + k;
+                    const h = hora(n.en);
+                    return `<button type="button" class="coger-dest" role="option" onclick="eligeDestinoCoger(${i})">`
+                        + `<span class="coger-dest-n">${esc(n.name)}</span>`
+                        + (h ? `<span class="coger-dest-h">${esc(h)}</span>` : '')
+                        + '</button>';
+                }).join('')
+                + '</div>';
+            el.hidden = false;
+            if (document.body && document.body.classList)
+                document.body.classList.add('coger-abierta');
+            const primero = el.querySelector('.coger-dest');
+            if (primero && primero.focus) {
+                try { primero.focus({ preventScroll: true }); } catch (e) { /* foco opcional */ }
+            }
+        }
+        window.cogerVehiculo = cogerVehiculo;
+
+        // Toque 2: destino elegido -> viaje directo en espera, OK al subir.
+        async function eligeDestinoCoger(i) {
+            const sel = cogerSel;
+            const n = sel && sel.nodes[i];
+            if (!sel || !n || !(i > sel.sube)) return;
+            const directo = window.Viaje && Viaje.itinerarioDirecto({
+                linea: sel.info.linea, dest: sel.info.destino, color: sel.info.color,
+                mode: sel.info.modo || 'BUS', nodes: sel.nodes,
+                desde: sel.sube, hasta: i,
+                arriveAt: sel.nodes[sel.sube].en || sel.info.eta || null
+            });
+            cierraCoger();
+            if (!directo) return;
+            planSeq++;                       // ningún plan en vuelo puede pisarlo
+            journeyDest = { name: n.name, lat: n.lat, lon: n.lon };
+            journeyItins = [directo];
+            journeyManana = false;
+            marcaDestino(n.lat, n.lon, n.name);
+            cierraPanelDerecho();            // paneles cerrados: guía mínima
+            await startTrip(0);              // espera en tu parada, OK al subir
+        }
+        window.eligeDestinoCoger = eligeDestinoCoger;
+        // FIN v214 coger
 
         // Recorrido de un tren de Renfe: no hay orden oficial de estaciones en los
         // datos, así que se encadena estación a estación hacia la terminal por

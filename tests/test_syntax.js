@@ -111,9 +111,9 @@ assert(Fichas.cuentaHTML(Date.now() + 60000).includes('data-ficha-cuenta'),
 assert(Fichas.recorridoHTML([{ nombre: '<b>x</b>' }, { nombre: 'Destino' }]).includes('&lt;b&gt;'),
     'la tira de recorrido escapa nombres');
 assert(!appSrc.includes('heroParadaHTML') && !appSrc.includes('hero-grupos'),
-    'v213: sin listado inicial duplicado en la ficha de parada');
+    'v214: sin listado inicial duplicado en la ficha de parada');
 assert(appSrc.includes('container.innerHTML = avisoCon + linea + html;'),
-    'v213: tarjetas expandibles directamente tras la cabecera');
+    'v214: tarjetas expandibles directamente tras la cabecera');
 assert(html.includes('fichas.js'), 'index.html debe cargar fichas.js');
 assert(swSrc.includes('fichas.js'), 'el SW debe cachear fichas.js en la carcasa');
 assert(html.includes('trayecto.js'), 'index.html debe cargar trayecto.js');
@@ -125,7 +125,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v213'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v214'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -149,9 +149,9 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v213<') &&
-    swSrc.includes('transport-bcn-v213') && swSrc.includes("const VER = 'v=213'"),
-    'document, versió i caché en v213 amb lang=ca');
+assert(html.includes('<html lang="ca">') && html.includes('>v214<') &&
+    swSrc.includes('transport-bcn-v214') && swSrc.includes("const VER = 'v=214'"),
+    'document, versió i caché en v214 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
 

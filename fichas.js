@@ -104,6 +104,11 @@
             + '</div>'
             + (d.estadoTipo ? estadoPill(d.estadoTipo, d.estadoDesde, d.estadoUmbral) : '')
             + '</div>';
+        // v214: un toque y a elegir dónde bajas. Sin texto de relleno:
+        // la acción va arriba, grande, antes que el detalle del tramo.
+        if (d.coger) h += '<button type="button" class="vp-coger" '
+            + 'onclick="event.stopPropagation();cogerVehiculo()">'
+            + esc(T('Voy a cogerlo')) + '</button>';
 
         const filas = [];
         if (d.paradoEn) {

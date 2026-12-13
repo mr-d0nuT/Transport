@@ -449,8 +449,15 @@
             siguiente: v.siguiente && !mismoNombre(v.siguiente, v.parado) ? v.siguiente : '',
             llegaEn: etaUtil(etaMs(v), Date.now(),
                 eSig ? distM(v.lat, v.lon, eSig.lat, eSig.lon) : null),
+            // v214: «Voy a cogerlo» también en trenes GPS; app.js encadena
+            // las estaciones reales de la línea hacia su destino.
+            coger: !!((v.parado || v.siguiente) && v.destino && window.registraCogible),
             chips
         };
+        if (datos.coger) window.registraCogible({
+            linea: v.linea, destino: v.destino, color: c, modo: 'RAIL', red: v.red,
+            siguiente: v.parado || v.siguiente, sigCodigo: v.parado ? '' : (v.sigCodigo || ''),
+            eta: datos.llegaEn });
         if (window.Fichas && window.Fichas.vehiculoHTML) return window.Fichas.vehiculoHTML(datos);
         return `<div class="veh-pop" style="--c:${c};--ct:${tinta(c)};--cg:${sobreBlanco(c)}">`
             + `<div class="vp-h"><span class="vp-l">${esc(v.linea)}</span></div></div>`;
