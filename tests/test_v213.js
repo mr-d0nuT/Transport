@@ -1,13 +1,13 @@
-// v213: foto Pau Claris-Aragó. La ficha abría con un hero/listado
+// v214: foto Pau Claris-Aragó. La ficha abría con un hero/listado
 // inicial y debajo repetía las mismas salidas en tarjetas. Josep pide
 // quitar ese listado: directamente las fichas de cada línea/salida,
 // ordenadas por llegada y expandibles, tras la cabecera de la parada.
 const fs = require('fs'), path = require('path'), assert = require('assert'), vm = require('vm');
 const ROOT = path.join(__dirname, '..'), rd = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const html = rd('index.html'), app = rd('app.js');
-assert(html.includes('>v213<') && html.includes('app.js?v=213') &&
-    rd('sw.js').includes('transport-bcn-v213') && rd('intro.js').includes('somhi_intro_v213'),
-    'v213 coherente');
+assert(html.includes('>v214<') && html.includes('app.js?v=214') &&
+    rd('sw.js').includes('transport-bcn-v214') && rd('intro.js').includes('somhi_intro_v214'),
+    'v214 coherente');
 assert(!app.includes('heroParadaHTML') && !app.includes('stop-hero') && !app.includes('hero-grupos'),
     'sin hero ni listado inicial duplicado');
 // La cabecera de parada sigue en index.html, antes de #results.
@@ -69,4 +69,4 @@ assert.strictEqual((out.match(/class="bus-chevron"/g) || []).length, 4,
 assert(out.includes('Pau Claris') === false && out.includes('Pl. Urquinaona'),
     'datos de destino conservados en las tarjetas');
 
-console.log('✓ v213: sin listado inicial; tarjetas directas ordenadas y expandibles tras la cabecera');
+console.log('✓ v214: sin listado inicial; tarjetas directas ordenadas y expandibles tras la cabecera');

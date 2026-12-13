@@ -682,8 +682,12 @@
             siguiente,
             llegaEn: v.parado && prox[1] ? (Number.isFinite(prox[1].en) ? prox[1].en : ahora + prox[1].min * 60000) : llegaEn,
             proximas: resto,
+            coger: !!(v.cogible && v.cogible.length >= 2 && window.registraCogible),
             chips: [{ texto: T('posición calculada') }]
         };
+        if (datos.coger) window.registraCogible({
+            linea: v.linea, destino: v.destino, color: c,
+            modo: v.modo === 'metro' ? 'SUBWAY' : 'BUS', nodes: v.cogible });
         if (window.Fichas && window.Fichas.vehiculoHTML) return window.Fichas.vehiculoHTML(datos);
         return `<div class="veh-pop" style="--c:${c};--ct:${tinta(c)};--cg:${datos.sobre}">`
             + `<div class="vp-h"><span class="vp-l">${esc(v.linea)}</span></div></div>`;
@@ -1249,6 +1253,16 @@
                     acumMin += Math.max(0.4, r.times[m] || 1);
                 }
                 v.proximas = proximas;
+                // v214: recorrido real que le queda a este vehículo, para
+                // «Voy a cogerlo»: paradas siguientes con su hora estimada.
+                v.cogible = [];
+                let acumCoger = v.faltanSig;
+                for (let m = j + 1; m < r.stops.length; m++) {
+                    const par = tabla.par.get(r.stops[m]);
+                    if (par) v.cogible.push({ name: par[0], lat: par[1], lon: par[2],
+                        en: ahoraMs + acumCoger * 60000 });
+                    acumCoger += Math.max(0.4, r.times[m] || 1);
+                }
                 // v188: aturat solo al llegar. v192: y u queda exactamente
                 // en la parada, para que icono, deslizamiento y ficha
                 // digan lo mismo (antes u<parada con pos pegada a ella).
