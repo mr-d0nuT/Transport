@@ -149,9 +149,9 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v222<') &&
-    swSrc.includes('transport-bcn-v222') && swSrc.includes("const VER = 'v=222'"),
-    'document, versió i caché en v215 amb lang=ca');
+assert(html.includes('<html lang="ca">') && html.includes('>v223<') &&
+    swSrc.includes('transport-bcn-v223') && swSrc.includes("const VER = 'v=223'"),
+    'document, versió i caché en v223 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
 
@@ -406,7 +406,11 @@ const css165 = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8');
 assert(css165.includes('.hero-quien { order: 3; flex: 1 1 100%; }') &&
     css165.includes('.hero-destino { overflow-wrap: normal;'),
     'hero en dos filas: destino entero debajo, sin partir letra a letra');
-assert(css165.includes('width: min(78vw, 340px)') && css165.includes('overscroll-behavior: contain'),
+// v223: el ancho ya no se mide en vw a secas: el panel se queda ENTRE las dos
+// columnas, así que descuenta la franja de filtros y el carril del raíl. Lo
+// que seguimos vigilando es lo mismo: que quepa y que tenga scroll propio.
+assert(css165.includes('width: min(calc(100vw - 58px - var(--carril-dreta)), 340px)') &&
+    css165.includes('overscroll-behavior: contain'),
     'panel móvil con ancho sensato y scroll propio');
 console.log('✓ v165: ficha de parada legible en móvil');
 
@@ -750,9 +754,12 @@ assert(cssSrc.includes('width: min(300px, calc(100vw - 116px))') &&
     cssSrc.includes('.veh-pop .ficha-estado { order: 3;') &&
     cssSrc.includes('max-height: calc(100dvh - 150px)'),
     'v188: ficha contenida, cabecera en dos filas y alto acotado');
+// v223: el raíl ya no se coloca botón a botón ni mide 42 px: es UNA columna
+// de discos. Lo que seguimos vigilando es lo mismo de la v188, que en pantalla
+// pequeña los bloques de iconos no se coman el mapa.
 assert(cssSrc.includes('.capa-btn { width: 36px; height: 32px;') &&
-    cssSrc.includes('.map-fab, #tripRecenter { width: 42px; height: 42px;'),
-    'v188: bloques de iconos más pequeños');
+    cssSrc.includes('.map-fab { width: 40px; height: 40px; }'),
+    'v188/v223: bloques de iconos más pequeños en pantalla baja');
 console.log('✓ v188: ficha contenida y bloques de iconos compactos');
 
 // v188: aturat solo cuando realmente parado (foto v185) e intro con el

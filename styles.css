@@ -315,6 +315,7 @@
         /* Capas: un icono por estado, sin reescribir el botón */
         .map-fab.capas-mapa .capa-ico { display: none; }
         .map-fab.capas-mapa[data-capa="transporte"] .capa-transporte,
+        .map-fab.capas-mapa[data-capa="plano"] .capa-transporte,
         .map-fab.capas-mapa[data-capa="callejero"] .capa-callejero,
         .map-fab.capas-mapa[data-capa="satelite"] .capa-satelite { display: block; }
         /* el aviso del mapa, dentro del mapa: ocupaba una línea entera de la pantalla */
@@ -1231,9 +1232,6 @@
         .trip-start-btn:active { transform: scale(.97); }
 
         /* Segundo FAB (AR), capa de mapa y lupa apilados sobre el de GPS */
-        .map-fab.ar { bottom: 68px; font-size: 20px; }
-        .map-fab.capas-mapa { bottom: 124px; font-size: 19px; }
-        .map-fab.lupa { bottom: 180px; font-size: 19px; }
         /* El de casa no es una tarjeta con un icono dentro: el icono ES el
            botón, así que se le quita el fondo, el borde y el desenfoque y se
            deja que el SVG ocupe todo el hueco. */
@@ -1502,12 +1500,6 @@
         body { overflow: hidden; background: var(--bg); }
         #map { position: fixed !important; top: 0; left: 0; width: 100vw !important; height: 100vh !important; z-index: 1 !important; border-radius: 0 !important; }
         
-        .map-fab { position: fixed !important; z-index: 50 !important; top: 80px !important; right: 20px !important; }
-        .map-fab.ar { top: 130px !important; }
-        .map-fab.capas-mapa { top: 180px !important; }
-        .map-fab.lupa { top: 230px !important; }
-        .map-fab.casa { top: 280px !important; }
-        #tripRecenter { position: fixed !important; z-index: 50 !important; top: 330px !important; right: 20px !important; }
         .map-hint-pill { position: fixed !important; z-index: 50 !important; top: 20px !important; bottom: auto !important; left: 50% !important; transform: translateX(-50%) !important; }
 
         .bottom-sheet {
@@ -1596,7 +1588,6 @@
         box-shadow: 0 10px 40px rgba(0,0,0,0.3);
     }
     .sheet-drag-handle { display: none; }
-    .map-fab { right: 20px; }
 }
 
 /* ============================================================================
@@ -1649,11 +1640,12 @@
        es solo el buscador y el mapa se queda con la pantalla entera para que
        te muevas y elijas tú. */
     top: calc(56px + 8px); bottom: auto; max-height: calc(100vh - 80px);
-    right: 0; left: auto;
-    width: clamp(220px, 54%, 365px);
+    /* Flotante, entre las dos columnas: el raíl de la derecha queda libre. */
+    right: var(--carril-dreta); left: auto;
+    width: clamp(200px, calc(54% - var(--carril-dreta) / 2), 360px);
     height: auto !important;
     transform: none !important;
-    border-radius: 20px 0 0 20px;
+    border-radius: 20px;
     padding: 10px 11px 12px;
     touch-action: auto;
     box-shadow: -10px 0 36px rgba(0, 0, 0, .34);
@@ -1696,25 +1688,16 @@ body.buscando .bottom-sheet:not(:has(.stop-section.on)):not(:has(#journeySection
 .bottom-sheet:not(:has(.stop-section.on)):not(:has(#journeySection[style*="block"])) footer {
     display: none;
 }
-/* Con el panel plegado y sin buscar, los botones del mapa vuelven al borde:
-   no hay panel del que apartarse. */
-/* Ojo: la regla base de .map-fab lleva !important (viene del arreglo de
-   posición), así que apartarse del panel también tiene que llevarlo o los
-   botones se quedan DEBAJO del panel, invisibles. */
-body.buscando .map-fab,
-body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .map-fab {
-    right: calc(clamp(220px, 54%, 365px) + 12px) !important;
-}
+
 .bottom-sheet[data-lado="dreta"] .sheet-content { touch-action: pan-y; }
 /* Los botones y créditos del mapa se apartan solo cuando el panel es visible */
 body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leaflet-control-container .leaflet-right {
-    right: calc(clamp(220px, 54%, 365px) + 4px);
+    right: calc(clamp(200px, calc(54% - var(--carril-dreta) / 2), 360px) + var(--carril-dreta) + 4px);
 }
 /* En pantalla grande el panel mide 365 px pegado al borde derecho */
 @media (min-width: 700px) {
-    body.buscando .map-fab,
-    body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .map-fab { right: 377px !important; }
-    body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leaflet-control-container .leaflet-right { right: 369px; }
+
+    body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leaflet-control-container .leaflet-right { right: calc(360px + var(--carril-dreta) + 4px); }
 }
 
 /* Los mandos del mapa se quedan siempre dentro del trozo que se ve */
@@ -2531,7 +2514,9 @@ html, body { height: 100%; height: 100dvh; }
 .bottom-sheet { height: 92vh; height: 92dvh; }
 .bottom-sheet[data-lado="dreta"] {
     top: calc(56px + 8px + env(safe-area-inset-top));
-    right: env(safe-area-inset-right);
+    /* El carril del raíl, también con el notch de por medio: la ventana se
+       queda a su izquierda, nunca encima. */
+    right: calc(var(--carril-dreta) + env(safe-area-inset-right));
     max-height: calc(100dvh - 80px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     padding-bottom: calc(12px + env(safe-area-inset-bottom));
 }
@@ -2539,13 +2524,6 @@ html, body { height: 100%; height: 100dvh; }
     .bottom-sheet { max-height: calc(100dvh - 100px); }
 }
 /* Rail fora del notch i de l'indicador d'inici, també en horitzontal */
-.map-fab, #tripRecenter { right: calc(20px + env(safe-area-inset-right)) !important; }
-.map-fab.gps { top: calc(80px + env(safe-area-inset-top)) !important; }
-.map-fab.ar { top: calc(130px + env(safe-area-inset-top)) !important; }
-.map-fab.capas-mapa { top: calc(180px + env(safe-area-inset-top)) !important; }
-.map-fab.lupa { top: calc(230px + env(safe-area-inset-top)) !important; }
-.map-fab.casa { top: calc(280px + env(safe-area-inset-top)) !important; }
-#tripRecenter { top: calc(330px + env(safe-area-inset-top)) !important; }
 .map-hint-pill { top: calc(20px + env(safe-area-inset-top)) !important; }
 .topbar { padding-left: calc(16px + env(safe-area-inset-left)); padding-right: calc(16px + env(safe-area-inset-right)); }
 #splash-screen { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
@@ -2575,22 +2553,26 @@ input, select, textarea { font-size: max(16px, 1rem); }
 @media (display-mode: standalone) { #installFab { display: none !important; } }
 
 /* ===== v160: AR coherente, raíl sin recortes, pantalla interior ===== */
-/* Raíl derecho: columna con safe-areas, por encima de la hoja inferior
-   (la casa ya no queda semitapada) y sin salirse en pantallas bajas. */
-.map-fab, #tripRecenter { z-index: 130 !important; right: max(12px, env(safe-area-inset-right)) !important; }
-.map-fab { top: calc(env(safe-area-inset-top) + 78px) !important; }
-.map-fab.ar { top: calc(env(safe-area-inset-top) + 132px) !important; }
-.map-fab.capas-mapa { top: calc(env(safe-area-inset-top) + 186px) !important; }
-.map-fab.lupa { top: calc(env(safe-area-inset-top) + 240px) !important; }
-.map-fab.casa { top: calc(env(safe-area-inset-top) + 294px) !important; }
-#tripRecenter { top: calc(env(safe-area-inset-top) + 348px) !important; }
-@media (max-height: 560px) {
-    .map-fab { top: calc(env(safe-area-inset-top) + 64px) !important; }
-    .map-fab.ar { top: calc(env(safe-area-inset-top) + 112px) !important; }
-    .map-fab.capas-mapa { top: calc(env(safe-area-inset-top) + 160px) !important; }
-    .map-fab.lupa { top: calc(env(safe-area-inset-top) + 208px) !important; }
-    .map-fab.casa { top: calc(env(safe-area-inset-top) + 256px) !important; }
-    #tripRecenter { top: calc(env(safe-area-inset-top) + 304px) !important; }
+/* Raíl derecho: ahora es UNA columna, así que las safe-areas se las pone el
+   contenedor y no hay que colocar cada botón a mano a su altura exacta. */
+/* v223: EL RAÍL NO SE MUEVE. Nunca. Antes se apartaba de cada panel que
+   apareciera, y eso significaba que los botones te bailaban por la pantalla
+   según lo que estuvieras mirando: justo cuando ibas a tocar uno, cambiaba de
+   sitio. Ahora el raíl manda y son las ventanas las que se colocan entre las
+   dos columnas (regla --carril-dreta, más abajo). */
+:root { --carril-dreta: 70px; }   /* 46 del disco + aire a los dos lados */
+.map-fabs {
+    z-index: 130;
+    top: calc(env(safe-area-inset-top) + 78px);
+    right: max(12px, env(safe-area-inset-right)) !important;
+}
+@media (max-height: 620px) { :root { --carril-dreta: 62px; } }
+@media (max-height: 620px) {
+    .map-fabs { top: calc(env(safe-area-inset-top) + 64px); gap: 2px; }
+    .map-fabs-lista { gap: 2px; }
+    .map-fab { width: 40px; height: 40px; }
+    .map-fab.zoom { width: 38px; height: 38px; }
+    .map-fab .fab-ico { width: 22px; height: 22px; }
 }
 /* Controles izquierdos (zoom + capas) bajo la cabecera, dentro de pantalla */
 .leaflet-top.leaflet-left { top: calc(env(safe-area-inset-top) + 70px); left: max(6px, env(safe-area-inset-left)); }
@@ -2793,15 +2775,12 @@ body.ar-abierta { overflow: hidden; }
     /* Panel sensato: deja ver mapa e iconos de la izquierda, con scroll
        propio y sin pasar de la pantalla en alto. */
     .bottom-sheet[data-lado="dreta"] {
-        width: min(78vw, 340px);
+        width: min(calc(100vw - 58px - var(--carril-dreta)), 340px);
         max-height: calc(100dvh - 72px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
         padding: 8px 9px calc(10px + env(safe-area-inset-bottom));
     }
     .bottom-sheet[data-lado="dreta"] .sheet-content { overflow-y: auto; overscroll-behavior: contain; }
-    body.buscando .map-fab,
-    body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .map-fab {
-        right: calc(min(78vw, 340px) + 10px) !important;
-    }
+
     .stop-section.on, #journeySection { padding: 8px 7px 7px; }
     .stop-name { font-size: 1.08rem; line-height: 1.22; }
     .stop-card { padding: 2px 2px 7px; }
@@ -3008,9 +2987,7 @@ body.en-viaje:not(.buscando) .bottom-sheet:not(:has(.stop-section.on)) {
     visibility: hidden !important;
     pointer-events: none !important;
 }
-body.en-viaje .map-fab, body.en-viaje #tripRecenter {
-    right: max(12px, env(safe-area-inset-right)) !important;
-}
+
 body.en-viaje #tripPanel { z-index: 1300; }
 
 /* ===== v184: ficha de vehículo bonita y legible (foto R16 de Josep) =====
@@ -3242,24 +3219,10 @@ body.en-viaje #tripPanel { z-index: 1300; }
 
 /* Raíl derecho: botones algo menores y paso más junto, sin solapes con
    cabecera ni contador; el icono casa no cambia de dibujo. */
-.map-fab, #tripRecenter { width: 42px; height: 42px; border-radius: 13px; }
 .map-fab .fab-ico, #tripRecenter .fab-ico { width: 24px; height: 24px; }
-.map-fab { top: calc(env(safe-area-inset-top) + 70px) !important; }
-.map-fab.ar { top: calc(env(safe-area-inset-top) + 118px) !important; }
-.map-fab.capas-mapa { top: calc(env(safe-area-inset-top) + 166px) !important; }
-.map-fab.lupa { top: calc(env(safe-area-inset-top) + 214px) !important; }
-.map-fab.casa { top: calc(env(safe-area-inset-top) + 262px) !important; }
-#tripRecenter { top: calc(env(safe-area-inset-top) + 310px) !important; }
 @media (max-height: 620px) {
     .capa-btn { width: 33px; height: 29px; }
     .capa-btn .mk { width: 19px; height: 19px; }
-    .map-fab, #tripRecenter { width: 38px; height: 38px; }
-    .map-fab { top: calc(env(safe-area-inset-top) + 62px) !important; }
-    .map-fab.ar { top: calc(env(safe-area-inset-top) + 106px) !important; }
-    .map-fab.capas-mapa { top: calc(env(safe-area-inset-top) + 150px) !important; }
-    .map-fab.lupa { top: calc(env(safe-area-inset-top) + 194px) !important; }
-    .map-fab.casa { top: calc(env(safe-area-inset-top) + 238px) !important; }
-    #tripRecenter { top: calc(env(safe-area-inset-top) + 282px) !important; }
     .leaflet-popup.veh-popup .leaflet-popup-content-wrapper { max-height: calc(100dvh - 120px); }
 }
 /* Cabecera compacta en móvil: título, idioma y tema sin apretarse */
@@ -3384,23 +3347,41 @@ body[data-vista-mapa="paradas"] #envivo-estado { display: none !important; }
    gana todo ese espacio. Desplegada, la flecha gira a «‹» para plegar.
    Sin solapes en móvil: el botón vive donde vivía la barra, con
    safe-areas heredadas de .leaflet-top.leaflet-left. */
+/* v223: gemelo del botón que pliega el raíl de la derecha: mismo disco gris,
+   misma flecha. El rojo lo reclamaba como si fuera la acción principal del
+   mapa, y lo único que hace es plegar una columna. */
 .menu-izq-toggle {
-    width: 36px; min-height: 42px; padding: 5px 2px 4px;
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
-    border: 1px solid color-mix(in srgb, var(--primary) 55%, #fff); border-radius: 12px; cursor: pointer;
-    color: #fff; font: 800 .52rem/1 system-ui, sans-serif; letter-spacing: .02em;
-    background:
-        radial-gradient(120% 90% at 50% -10%, rgba(255,255,255,.75), rgba(255,255,255,0) 55%),
-        linear-gradient(165deg, color-mix(in srgb, var(--primary) 82%, #fff), var(--primary) 58%, var(--primary-dark, var(--primary)));
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.55), inset 0 -3px 0 rgba(0,0,0,.18),
-        0 3px 10px color-mix(in srgb, var(--primary) 42%, transparent);
+    --fab: #5a6169;
+    width: 38px; height: 38px; padding: 0;
+    display: grid; place-items: center;
+    border: 2.5px solid #b9c0c7; border-radius: 50%; cursor: pointer;
+    color: #fff;
+    background: var(--fab);
+    box-shadow: 0 3px 10px rgba(0, 0, 0, .34);
     -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+    position: relative; overflow: visible;
 }
-.menu-izq-toggle:hover { filter: saturate(1.15); }
-.menu-izq-toggle:active { box-shadow: inset 0 3px 7px rgba(10,18,40,.3); }
-.menu-izq-toggle:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 48%, transparent); }
+@supports (background: color-mix(in srgb, red 50%, white)) {
+    .menu-izq-toggle {
+        border-color: transparent;
+        background:
+            radial-gradient(circle at 38% 24%, color-mix(in srgb, var(--fab) 56%, #fff) 0%,
+                            var(--fab) 46%, color-mix(in srgb, var(--fab) 58%, #000) 100%) padding-box,
+            linear-gradient(145deg, #fff 0%, #b6bdc4 26%, #7f878f 46%,
+                            #eef0f2 62%, #9aa2a9 84%, #d9dde1 100%) border-box;
+    }
+}
+.menu-izq-toggle::before {
+    content: ''; position: absolute; left: 11%; right: 11%; top: 4%; height: 44%;
+    border-radius: 50%; pointer-events: none;
+    background: linear-gradient(rgba(255, 255, 255, .56), rgba(255, 255, 255, 0));
+}
+.menu-izq-flecha svg { position: relative; }
+.menu-izq-toggle:hover { filter: brightness(1.08); }
+.menu-izq-toggle:active { transform: scale(.92); }
+.menu-izq-toggle:focus-visible { outline: none; box-shadow: 0 3px 10px rgba(0,0,0,.34), 0 0 0 3px color-mix(in srgb, var(--fab) 60%, transparent); }
 .menu-izq-flecha { display: flex; transition: transform .22s cubic-bezier(.34,1.4,.5,1); }
-.menu-izq-flecha svg { width: 18px; height: 18px; filter: drop-shadow(0 1px 2px rgba(0,0,0,.3)); }
+.menu-izq-flecha svg { width: 20px; height: 20px; filter: drop-shadow(0 1px 2px rgba(0,0,0,.3)); }
 .menu-izq-txt { max-width: 34px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Desplegada: la flecha apunta a la izquierda (plegar). */
 body[data-menu-izq="desplegado"] .menu-izq-flecha { transform: rotate(180deg); }
@@ -3640,12 +3621,11 @@ body.coger-abierta #envivo-estado { display: none !important; }
    izquierdo ni los fabs; el raíl derecho se aparta lo mismo. */
 @media (max-width: 699px) {
     .bottom-sheet[data-lado="dreta"] {
-        width: min(calc(100vw - 112px), 340px) !important;
+        /* El hueco de la derecha ya lo reserva «right», así que aquí solo hay
+           que dejar pasar la franja de filtros de la izquierda. */
+        width: min(calc(100vw - 58px - var(--carril-dreta)), 340px) !important;
     }
-    body.buscando .map-fab,
-    body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .map-fab {
-        right: calc(min(calc(100vw - 112px), 340px) + 10px) !important;
-    }
+
 }
 /* Ficha de vehículo: sin canalón de 58px (solo la cabecera esquiva el
    botón cerrar) y sin asa falsa que no arrastra nada. */
@@ -3695,26 +3675,14 @@ body[data-menu-izq="plegado"] .vehiculo-sheet .veh-pop {
    panel de parada se desplaza a su izquierda (regla v216 anterior). */
 :root { --rail-top: calc(var(--topbar-h, 64px) + 12px); --rail-paso: 50px; }
 .map-fab, #tripRecenter {
-    width: 44px !important; height: 44px !important;
-    min-width: 44px; min-height: 44px;
-    border-radius: 14px;
-    right: max(12px, env(safe-area-inset-right)) !important;
+    min-width: 40px; min-height: 40px;
 }
 .map-fab .fab-ico, #tripRecenter .fab-ico { width: 24px; height: 24px; }
-.map-fab.lupa { top: var(--rail-top) !important; }
-.map-fab.gps { top: calc(var(--rail-top) + var(--rail-paso)) !important; }
-.map-fab.casa { top: calc(var(--rail-top) + var(--rail-paso) * 2) !important; }
-.map-fab.capas-mapa { top: calc(var(--rail-top) + var(--rail-paso) * 3 + 12px) !important; }
-.map-fab.ar { top: calc(var(--rail-top) + var(--rail-paso) * 4 + 12px) !important; }
-#tripRecenter { top: calc(var(--rail-top) + var(--rail-paso) * 5 + 12px) !important; }
 @media (max-height: 620px) {
     :root { --rail-paso: 47px; }
-    .map-fab.capas-mapa { top: calc(var(--rail-top) + var(--rail-paso) * 3 + 8px) !important; }
-    .map-fab.ar { top: calc(var(--rail-top) + var(--rail-paso) * 4 + 8px) !important; }
-    #tripRecenter { top: calc(var(--rail-top) + var(--rail-paso) * 5 + 8px) !important; }
 }
-body.vehiculo-sheet-abierta .map-fab, body.vehiculo-sheet-abierta #tripRecenter,
-body.coger-abierta .map-fab, body.coger-abierta #tripRecenter {
+body.vehiculo-sheet-abierta .map-fabs,
+body.coger-abierta .map-fabs {
     transform: translateX(64px); opacity: 0; pointer-events: none;
 }
 /* Pastilla sin GPS: pequeña, una sola línea entera en móvil, sin botón. */
@@ -3753,4 +3721,177 @@ body.coger-abierta .map-fab, body.coger-abierta #tripRecenter {
 .capa-btn:not(.on) .capa-sigla { filter: grayscale(.85); opacity: .65; }
 @media (forced-colors: active) {
     .capa-btn .capa-sigla { border: 1px solid ButtonText; }
+}
+
+/* ============================================================================
+   LA FRANJA DE FILTROS: TRES ESTADOS
+   ----------------------------------------------------------------------------
+   Apagado va en gris, encendido entero va en color sólido, y en medio queda el
+   caso que antes no se veía: encendido pero con líneas ocultas. Ese sale en
+   color lavado y con el punto a medias, porque ver media red creyendo que la
+   ves entera es peor que no verla.
+   ========================================================================== */
+.capa-btn[data-estado="apagado"] .mk { filter: grayscale(1) opacity(.45); }
+.capa-btn[data-estado="parte"] {
+    background:
+        radial-gradient(120% 90% at 50% -10%, rgba(255, 255, 255, .7), rgba(255, 255, 255, 0) 55%),
+        linear-gradient(165deg, color-mix(in srgb, var(--modo) 15%, #fff),
+                                color-mix(in srgb, var(--modo) 33%, var(--card)));
+    border-color: color-mix(in srgb, var(--modo) 34%, #fff);
+    box-shadow:
+        0 3px 10px color-mix(in srgb, var(--modo) 24%, transparent),
+        inset 0 1px 0 rgba(255, 255, 255, .8),
+        inset 0 -3px 6px color-mix(in srgb, var(--modo) 18%, transparent);
+}
+.capa-btn[data-estado="parte"] .mk { filter: saturate(.5) opacity(.92); }
+/* El punto, partido por la mitad: medio encendido, medio no. */
+.capa-btn[data-estado="parte"]::after {
+    background: linear-gradient(90deg, var(--modo) 0 50%, rgba(255, 255, 255, .9) 50% 100%);
+    box-shadow: 0 0 5px color-mix(in srgb, var(--modo) 45%, transparent), 0 1px 2px rgba(10, 18, 40, .38);
+}
+
+/* ============================================================================
+   EL RAÍL DERECHO — UN SOLO OBJETO, REPETIDO
+   ----------------------------------------------------------------------------
+   Hasta ahora eran tarjetas blancas con un dibujo de color, menos el de casa,
+   que era un disco rojo con aro metálico. Ahora todos son ese disco: el color
+   dice de qué es cada uno, la forma dice que todos se tocan igual. El + y el −
+   del zoom se mudan aquí desde la esquina opuesta, y el raíl se pliega entero.
+   ========================================================================== */
+.map-fabs {
+    position: fixed; z-index: 50;
+    top: 78px; right: 16px;
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+    transition: right .28s cubic-bezier(.22, 1, .26, 1);
+}
+.map-fabs-lista { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.map-fabs.plegado .map-fabs-lista { display: none; }
+.map-fabs.plegado .plegar .fab-ico { transform: rotate(180deg); }
+
+.map-fab, #tripRecenter.map-fab {
+    position: relative !important;
+    top: auto !important; right: auto !important; bottom: auto !important; left: auto !important;
+    width: 46px; height: 46px; flex: 0 0 auto; margin: 0; padding: 0;
+    border-radius: 50%;
+    border: 2.5px solid #b9c0c7;          /* respaldo sin degradado en el borde */
+    background: var(--fab, #4a5159);      /* respaldo sin color-mix */
+    color: #fff;
+    display: grid; place-items: center;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, .34);
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+    -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+    overflow: visible;
+}
+@supports (background: color-mix(in srgb, red 50%, white)) {
+    .map-fab {
+        border-color: transparent;
+        background:
+            radial-gradient(circle at 38% 24%,
+                color-mix(in srgb, var(--fab, #4a5159) 56%, #fff) 0%,
+                var(--fab, #4a5159) 46%,
+                color-mix(in srgb, var(--fab, #4a5159) 58%, #000) 100%) padding-box,
+            /* El aro: la luz entra por arriba-izquierda y rebota abajo. */
+            linear-gradient(145deg, #fff 0%, #b6bdc4 26%, #7f878f 46%,
+                            #eef0f2 62%, #9aa2a9 84%, #d9dde1 100%) border-box;
+    }
+}
+/* El brillo del cristal, que se apaga hacia el ecuador. */
+.map-fab::before {
+    content: ''; position: absolute; left: 11%; right: 11%; top: 4%; height: 44%;
+    border-radius: 50%; pointer-events: none;
+    background: linear-gradient(rgba(255, 255, 255, .56), rgba(255, 255, 255, 0));
+}
+/* Sobre el disco, los detalles de acento del dibujo se vuelven luz blanca:
+   un acento de color sobre color propio no se distingue de nada. */
+.map-fab, #tripRecenter.map-fab { --fab-acento: rgba(255, 255, 255, .62); }
+.map-fab .fab-ico { position: relative; width: 25px; height: 25px; }
+.map-fab:hover { filter: brightness(1.08); border-color: transparent; box-shadow: 0 3px 10px rgba(0,0,0,.34); }
+.map-fab:hover .fab-ico { transform: none; }
+.map-fab:active { transform: scale(.92); }
+.map-fab:focus-visible { outline: none; box-shadow: 0 3px 10px rgba(0,0,0,.34), 0 0 0 3px color-mix(in srgb, var(--fab) 55%, transparent); }
+
+/* El color de cada uno: lo único que cambia de un botón a otro. */
+.map-fab.plegar     { --fab: #5a6169; width: 38px; height: 38px; }
+.map-fab.plegar .fab-ico { width: 20px; height: 20px; }
+.map-fab.zoom       { --fab: #4a5159; width: 44px; height: 44px; }
+.map-fab.zoom.mas   { margin-bottom: -3px; }
+.map-fab.gps        { --fab: #1A73E6; }
+.map-fab.ar         { --fab: #5B3FD6; }
+.map-fab.capas-mapa { --fab: #0F9BB5; }
+.map-fab.lupa       { --fab: #EE7A12; }
+.map-fab.casa       { --fab: #CF2318; }
+.map-fab.brujula    { --fab: #0a84ff; }
+/* La casa dibuja en un lienzo de 48, no de 24. */
+.map-fab.casa .fab-ico-casa { width: 74%; height: 74%; }
+/* Sin casa guardada no promete una ruta que no puede dar. */
+/* Sin casa guardada se apaga, pero se sigue viendo: si desaparece, nadie
+   descubre que ahí se guarda la dirección. */
+.map-fab.casa.sin-casa { --fab: #6b7179; opacity: .9; }
+.map-fab.casa.sin-casa .hb-chapa { fill: #6b7179; }
+/* La brújula solo existe durante un trayecto. */
+#tripRecenter { display: none; }
+#tripRecenter.on { display: grid; }
+/* Mientras el GPS contesta, el botón late: un botón mudo parece roto. */
+.map-fab.gps.buscando { animation: fab-latido 1s ease-in-out infinite; }
+@keyframes fab-latido { 50% { filter: brightness(1.35); transform: scale(1.06); } }
+@media (prefers-reduced-motion: reduce) { .map-fab.gps.buscando { animation: none; opacity: .8; } }
+
+/* ============================================================================
+   LOS FILTROS APAGADOS, LEGIBLES — Y DE NOCHE, SIN PARCHES BLANCOS
+   ----------------------------------------------------------------------------
+   Apagado no quiere decir invisible: quiere decir «esto no está en el mapa».
+   Con grayscale + opacidad, las marcas que son blancas (TMB, metro, AMB) se
+   borraban del todo mientras las oscuras (Renfe, FGC, TRAM) seguían leyéndose,
+   así que la misma franja tenía iconos legibles e iconos fantasma. Ahora todos
+   los apagados van al mismo gris, el que contrasta con el fondo de cada tema.
+   ========================================================================== */
+/* Nada de retocar el brillo del dibujo: subirlo borraba los logos claros y
+   bajarlo los oscuros, porque las marcas no son todas del mismo tono. Lo que
+   se cambia es el FONDO, que sí controlamos: un gris medio igual para todos,
+   donde tanto un logo blanco como uno negro se siguen leyendo. */
+.capa-btn[data-estado="apagado"] .mk,
+.capa-btn:not(.on) .mk { filter: grayscale(1) opacity(.95); }
+.capa-btn[data-estado="apagado"],
+.capa-btn:not(.on) {
+    background: linear-gradient(165deg, #c6ccd3, #aab2bb);
+    border-color: #98a1ab;
+    box-shadow: inset 0 2px 5px rgba(10, 18, 40, .22), inset 0 -1px 0 rgba(255, 255, 255, .45);
+}
+:root[data-tema="fosc"] .capa-btn[data-estado="apagado"],
+:root[data-tema="fosc"] .capa-btn:not(.on) {
+    background: linear-gradient(165deg, #767f8a, #596270);
+    border-color: #4b5460;
+    box-shadow: inset 0 2px 5px rgba(0, 0, 0, .3), inset 0 -1px 0 rgba(255, 255, 255, .18);
+}
+
+/* De noche, TMB, AMB y metro llevaban fondo blanco fijo en todos sus estados:
+   tres parches de luz en una franja oscura. De noche van como Renfe, FGC o
+   TRAM; el fondo blanco se queda solo para el modo día, que es donde servía. */
+:root[data-tema="fosc"] .capa-btn[data-modo="bus"].on,
+:root[data-tema="fosc"] .capa-btn[data-modo="amb"].on,
+:root[data-tema="fosc"] .capa-btn[data-modo="metro"].on {
+    background: linear-gradient(165deg, color-mix(in srgb, var(--modo) 10%, var(--card)), var(--bg-deep));
+    border: 1px solid transparent;
+    box-shadow: inset 0 2px 5px rgba(10, 18, 40, .18), inset 0 -1px 0 rgba(255, 255, 255, .12);
+}
+:root[data-tema="fosc"] .capa-btn[data-modo="bus"].on,
+:root[data-tema="fosc"] .capa-btn[data-modo="amb"].on,
+:root[data-tema="fosc"] .capa-btn[data-modo="metro"].on {
+    background:
+        radial-gradient(120% 90% at 50% -10%, rgba(255, 255, 255, .55), rgba(255, 255, 255, 0) 55%),
+        linear-gradient(165deg, color-mix(in srgb, var(--modo) 42%, #fff), color-mix(in srgb, var(--modo) 78%, var(--card)));
+    border-color: color-mix(in srgb, var(--modo) 65%, #fff);
+    box-shadow:
+        0 4px 14px color-mix(in srgb, var(--modo) 55%, transparent),
+        inset 0 1px 0 rgba(255, 255, 255, .7),
+        inset 0 -3px 6px color-mix(in srgb, var(--modo) 45%, transparent);
+}
+:root[data-tema="fosc"] .capa-btn[data-modo="bus"][data-estado="parte"],
+:root[data-tema="fosc"] .capa-btn[data-modo="amb"][data-estado="parte"],
+:root[data-tema="fosc"] .capa-btn[data-modo="metro"][data-estado="parte"] {
+    background:
+        radial-gradient(120% 90% at 50% -10%, rgba(255, 255, 255, .4), rgba(255, 255, 255, 0) 55%),
+        linear-gradient(165deg, color-mix(in srgb, var(--modo) 18%, var(--card)),
+                                color-mix(in srgb, var(--modo) 34%, var(--bg-deep)));
+    border-color: color-mix(in srgb, var(--modo) 38%, #fff);
 }

@@ -272,6 +272,10 @@
 
     function avisa() {
         guarda();
+        // Por aquí pasa todo cambio de capas o de líneas, venga del icono, del
+        // panel o de otro módulo: el único sitio donde los botones se enteran
+        // siempre de en qué estado han quedado.
+        refrescaBotones();
         aplicaParadas();
         window.dispatchEvent(new CustomEvent('capaschange', { detail: { ...estado, vista } }));
     }
@@ -317,13 +321,30 @@
     // --- el desplegable de líneas, a la derecha del botón --------------------
     let abierto = null;   // id del modo con el panel abierto
 
+    // v223: TRES estados, no dos. Un operador encendido pero con la mitad de
+    // sus líneas ocultas se veía exactamente igual que uno entero, así que no
+    // había forma de saber que estabas viendo media red.
+    //   apagado · gris          no hay nada suyo en el mapa
+    //   parte   · color lavado  encendido, con líneas apagadas
+    //   todo    · color entero  entero
+    function comoEsta(id) {
+        if (!on(id)) return 'apagado';
+        return (ocultas[id] && ocultas[id].size) ? 'parte' : 'todo';
+    }
     function refrescaBotones() {
         MODOS.forEach(m => {
             const b = document.querySelector(`.capa-btn[data-modo="${m.id}"]`);
             if (!b) return;
-            b.classList.toggle('on', on(m.id));
+            const e = comoEsta(m.id);
+            b.dataset.estado = e;
+            b.classList.toggle('on', e !== 'apagado');
             b.classList.toggle('abierto', abierto === m.id);
-            b.setAttribute('aria-pressed', String(on(m.id)));
+            b.setAttribute('aria-pressed', String(e !== 'apagado'));
+            const T2 = x => (typeof window.t === 'function' ? window.t(x) : x);
+            const cola = e === 'apagado' ? T2('apagado')
+                : (e === 'parte' ? T2('algunas líneas') : T2('todas las líneas'));
+            b.title = T2(m.nombre) + ' · ' + cola + ' · '
+                + T2('toca para activar o desactivar, mantén para las líneas');
         });
     }
 
@@ -497,11 +518,15 @@
         b.type = 'button';
         b.className = 'menu-izq-toggle';
         b.setAttribute('aria-controls', 'menuIzquierdo');
+        // v223: el mismo botón que pliega el raíl de la derecha, con su misma
+        // flecha y su mismo gris. Dos columnas que se pliegan igual no pueden
+        // tener dos botones distintos; y el rótulo «Menú» sobraba, porque la
+        // flecha ya dice lo único que hace.
         b.innerHTML = '<span class="menu-izq-flecha" aria-hidden="true">'
             + '<svg viewBox="0 0 24 24" focusable="false" fill="none" stroke="currentColor"'
-            + ' stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">'
-            + '<path d="M9 4.5 16.5 12 9 19.5"/></svg></span>'
-            + '<span class="menu-izq-txt" data-i18n="Menú">' + T('Menú') + '</span>';
+            + ' stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'
+            + '<path d="M6.5 14.5 12 9l5.5 5.5"/></svg></span>';
+        b.setAttribute('aria-label', T('Desplegar o recoger el panel'));
         b.addEventListener('click', e => {
             e.preventDefault(); e.stopPropagation();
             setMenuPlegado(!menuPlegado);
