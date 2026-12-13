@@ -883,8 +883,6 @@
         .node-ask button { padding: 9px 14px; border: none; border-radius: 10px; font-weight: 800; cursor: pointer; font-size: .84rem; }
         .node-ask .na-si { background: var(--blue); color: #fff; flex: 1; }
         .node-ask .na-ya { background: var(--green, #0a8f4e); color: #fff; flex: 1; }
-        .itin-ya { margin: 8px 10px; }
-        .itin-ya .na-ya { width: 100%; padding: 11px 14px; border: none; border-radius: 10px; font-weight: 800; cursor: pointer; font-size: .9rem; }
         .node-ask .na-no { background: var(--bg-deep); color: var(--text-soft); }
         .pop-ir {
             margin-top: 7px; padding: 7px 12px; border: none; border-radius: 9px;
@@ -3729,3 +3727,15 @@ body.coger-abierta .map-fab, body.coger-abierta #tripRecenter {
 }
 .trip-alert.sin-gps #tripAlertText { white-space: nowrap; }
 .trip-alert.sin-gps .trip-alert-recalcula { display: none !important; }
+
+/* ===== v218: próximo a llegar en foco al abrir la parada =====
+   La primera tarjeta futura/inminente se destaca con el color de su
+   línea; los «en marxa» ya salidos quedan debajo, con scroll. */
+.bus-card.proxima {
+    border-color: var(--line, var(--primary));
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--line, var(--primary)) 55%, transparent),
+        var(--shadow-lg);
+}
+@media (forced-colors: active) {
+    .bus-card.proxima { outline: 3px solid Highlight; outline-offset: 1px; }
+}
