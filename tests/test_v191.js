@@ -90,8 +90,8 @@ assert.ok(capas.includes('verParadas() && (modo'), 'pines de app.js obedecen');
 
 // 6) Versión coherente y CI.
 const html = rd('index.html');
-assert.ok(html.includes('>v219<') && html.includes('capas.js?v=219') && html.includes('styles.css?v=219'), 'v201 assets');
-assert.ok(rd('sw.js').includes('transport-bcn-v219') && rd('intro.js').includes('somhi_intro_v219'), 'v201 SW/intro');
+assert.ok(html.includes('>v220<') && html.includes('capas.js?v=220') && html.includes('styles.css?v=220'), 'v201 assets');
+assert.ok(rd('sw.js').includes('transport-bcn-v220') && rd('intro.js').includes('somhi_intro_v220'), 'v201 SW/intro');
 assert.ok(rd('.github/workflows/ci.yml').includes('test_v191.js'), 'CI ejecuta v191');
 
 console.log('✓ v191: tres posiciones persistentes y accesibles, capas intactas');

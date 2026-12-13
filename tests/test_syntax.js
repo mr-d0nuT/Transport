@@ -125,7 +125,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v219'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v220'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -149,8 +149,8 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v219<') &&
-    swSrc.includes('transport-bcn-v219') && swSrc.includes("const VER = 'v=219'"),
+assert(html.includes('<html lang="ca">') && html.includes('>v220<') &&
+    swSrc.includes('transport-bcn-v220') && swSrc.includes("const VER = 'v=219'"),
     'document, versió i caché en v215 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
@@ -347,8 +347,8 @@ assert(appSrc.includes("Siguiente: {t} · en {m} min"),
 const capas160 = fs.readFileSync(path.join(ROOT, 'capas.js'), 'utf8');
 assert(capas160.includes('CATALOGO') && capas160.includes('cl-reintenta') && !capas160.includes("'<span class=\"cl-vacio\">—</span>'"),
     'panel de líneas nunca vacío con un guion');
-assert(capas160.includes('estado[m.id] = true; ocultas[m.id].clear(); avisa(); pideGeometria(m.id);'),
-    'tocar Bus TMB apagado lo enciende y pide su geometría');
+assert(capas160.includes('estado[m.id] = !on(m.id);') && capas160.includes('pideGeometria(m.id);'),
+    'v220: toque alterna cualquier modo y al encender pide geometría');
 assert(cssSrc.includes('env(safe-area-inset-right)') && cssSrc.includes('.map-fab.casa'),
     'raíl con safe-areas, casa visible');
 assert(appSrc.includes('fichaTrenVivo') && appSrc.includes('<button type="button" class="lv-train'),

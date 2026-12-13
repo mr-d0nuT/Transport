@@ -1,4 +1,4 @@
-// v219: foto Passeig de Gràcia 11:34. La ficha abría con los «en
+// v220: foto Passeig de Gràcia 11:34. La ficha abría con los «en
 // marxa» salidos hace 110/68/47 min arriba tapando el próximo a
 // llegar. Josep: todos los transportes de la parada, pero al abrir
 // foco en el próximo por tiempo; el resto accesible con scroll.
@@ -7,9 +7,9 @@
 const fs = require('fs'), path = require('path'), assert = require('assert'), vm = require('vm');
 const ROOT = path.join(__dirname, '..'), rd = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const html = rd('index.html'), app = rd('app.js'), css = rd('styles.css');
-assert(html.includes('>v219<') && html.includes('app.js?v=219') &&
-    rd('sw.js').includes('transport-bcn-v219') && rd('intro.js').includes('somhi_intro_v219'),
-    'v219 coherente');
+assert(html.includes('>v220<') && html.includes('app.js?v=220') &&
+    rd('sw.js').includes('transport-bcn-v220') && rd('intro.js').includes('somhi_intro_v220'),
+    'v220 coherente');
 assert(!app.includes('OK · Ya voy en este') && !app.includes('Ja vaig en aquest') &&
     !app.includes('itin-ya') && !css.includes('itin-ya'),
     'sin botón «ya voy en este» ni equivalentes arriba del recorrido');
@@ -132,4 +132,4 @@ assert(m3.container.innerHTML.indexOf('CERBÈRE') <
     m3.container.innerHTML.indexOf('BARCELONA ESTACIÓ DE FRANÇA'),
     'solo en marxa: el más reciente primero');
 
-console.log('✓ v219: próximo en foco al abrir, en marxa debajo con scroll, sin botón «ya voy en este»');
+console.log('✓ v220: próximo en foco al abrir, en marxa debajo con scroll, sin botón «ya voy en este»');

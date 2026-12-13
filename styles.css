@@ -3739,3 +3739,18 @@ body.coger-abierta .map-fab, body.coger-abierta #tripRecenter {
 @media (forced-colors: active) {
     .bus-card.proxima { outline: 3px solid Highlight; outline-offset: 1px; }
 }
+
+/* ===== v220: CAT (verde) y ES (azul) no son el mismo bus =====
+   Sigla mínima sobre la esquina del icono genérico compartido. */
+.capa-btn .capa-sigla {
+    position: absolute; left: 2px; bottom: 2px; z-index: 2;
+    padding: 1px 3px; border-radius: 4px;
+    background: var(--modo); color: #fff;
+    font-size: 7px; font-weight: 900; line-height: 1; letter-spacing: .04em;
+    box-shadow: 0 1px 3px rgba(10,18,40,.45), inset 0 1px 0 rgba(255,255,255,.55);
+    pointer-events: none;
+}
+.capa-btn:not(.on) .capa-sigla { filter: grayscale(.85); opacity: .65; }
+@media (forced-colors: active) {
+    .capa-btn .capa-sigla { border: 1px solid ButtonText; }
+}
