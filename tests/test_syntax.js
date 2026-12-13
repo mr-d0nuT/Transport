@@ -151,8 +151,8 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v224<') &&
-    swSrc.includes('transport-bcn-v224') && swSrc.includes("const VER = 'v=224'"),
+assert(html.includes('<html lang="ca">') && html.includes('>v225<') &&
+    swSrc.includes('transport-bcn-v225') && swSrc.includes("const VER = 'v=225'"),
     'document, versió i caché en v223 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
