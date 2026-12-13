@@ -240,6 +240,21 @@
         return resultado(est);
     }
 
+    /* Bajada confirmada por el usuario («He baixat»): manda su palabra.
+     * Si quedan transportes, a pie hacia el siguiente; si solo queda el
+     * tramo a pie final, pie-final; si el destino era la parada, llegado
+     * (la app cierra el viaje directo). Nunca retrocede de tramo. */
+    function confirmaBajada(est) {
+        if (est.fase !== 'bordo' && est.fase !== 'bajada') return resultado(est);
+        var siguiente = proximoTransporte({ ruta: est.ruta, rangos: est.rangos, legIdx: est.legIdx + 1 });
+        est.alerta = null;
+        est.rapidoSeguido = 0;
+        if (siguiente >= 0) { est.legIdx = Math.max(est.legIdx, siguiente - 1); est.fase = 'pie'; }
+        else if (est.legIdx + 1 < est.ruta.legs.length) { est.legIdx = est.legIdx + 1; est.fase = 'pie-final'; }
+        else est.fase = 'llegado';
+        return resultado(est);
+    }
+
     /* Trayecto directo fijado: parada → transporte elegido → destino que es
      * parada de ese mismo transporte en ese sentido. Un solo tramo, esa
      * línea y ninguna otra: no se recalcula ni se manda a coger otro
@@ -294,7 +309,7 @@
     }
 
     var api = { crea: crea, actualiza: actualiza, tick: tick, distM: distM,
-                confirmaEmbarque: confirmaEmbarque, itinerarioDirecto: itinerarioDirecto };
+                confirmaEmbarque: confirmaEmbarque, confirmaBajada: confirmaBajada, itinerarioDirecto: itinerarioDirecto };
     raiz.Viaje = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

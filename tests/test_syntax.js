@@ -125,7 +125,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v215'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v216'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -149,8 +149,8 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v215<') &&
-    swSrc.includes('transport-bcn-v215') && swSrc.includes("const VER = 'v=215'"),
+assert(html.includes('<html lang="ca">') && html.includes('>v216<') &&
+    swSrc.includes('transport-bcn-v216') && swSrc.includes("const VER = 'v=216'"),
     'document, versió i caché en v215 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
@@ -461,7 +461,7 @@ const veh172 = fs.readFileSync(path.join(ROOT, 'vehicles.js'), 'utf8');
 assert(est172.includes('https://api.tmb.cat/v1/itransit/bus/parades/') &&
     est172.includes('https://api.tmb.cat/v1/imetro/estacions/') &&
     est172.includes('ambLiveStop') && !est172.includes('PLAZO_TOTAL') &&
-    !est172.includes('pideTmb') && est172.includes('vehicles en directe'),
+    !est172.includes('pideTmb') && est172.includes('Buscando vehículos en directo'),
     'v172: estimados original restaurado con contador');
 assert(veh172.includes('posicionament') || veh172.includes('dadesobertes.fgc.cat'),
     'v172: vehicles original Renfe/FGC restaurado');

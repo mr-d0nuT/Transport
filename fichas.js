@@ -106,8 +106,11 @@
             + '</div>';
         // v214: un toque y a elegir dónde bajas. Sin texto de relleno:
         // la acción va arriba, grande, antes que el detalle del tramo.
+        // v216: el botón lleva la clave del vehículo de ESTA ficha; si un
+        // refresco registró otro, app.js lo rechaza en vez de coger otro bus.
         if (d.coger) h += '<button type="button" class="vp-coger" '
-            + 'onclick="event.stopPropagation();cogerVehiculo()">'
+            + 'onclick="event.stopPropagation();cogerVehiculo(decodeURIComponent(\''
+            + encodeURIComponent(String(d.cogerClave || '')) + '\'))">'
             + esc(T('Voy a cogerlo')) + '</button>';
 
         const filas = [];
@@ -205,8 +208,7 @@
         sheetEl.setAttribute('role', 'dialog');
         sheetEl.setAttribute('aria-modal', 'false');
         sheetEl.setAttribute('aria-label', T('Ficha del vehículo'));
-        sheetEl.innerHTML = '<div class="vehiculo-sheet-asa" aria-hidden="true"></div>'
-            + `<button type="button" class="vehiculo-sheet-cerrar" aria-label="${esc(T('Cerrar'))}">✕</button>`
+        sheetEl.innerHTML = `<button type="button" class="vehiculo-sheet-cerrar" aria-label="${esc(T('Cerrar'))}">✕</button>`
             + '<div class="vehiculo-sheet-contenido"></div>';
         document.body.appendChild(sheetEl);
         sheetContent = sheetEl.querySelector('.vehiculo-sheet-contenido');
