@@ -61,7 +61,9 @@ console.log('✓ Diccionarios LANGS e I18N verificados (ca / es / en)');
 const vehSrc = fs.readFileSync(path.join(ROOT, 'vehicles.js'), 'utf8');
 assert(!vehSrc.includes("Capas.on('tren')"), "vehicles.js no debe usar el modo obsoleto 'tren'");
 const parSrc = fs.readFileSync(path.join(ROOT, 'paradas.js'), 'utf8');
-assert(parSrc.includes("activo('altres')) quiereCat = true"), "paradas.js debe activar quiereCat con 'altres'");
+// v223: además del botón, el índice catalán pide ver Catalunya.
+assert(parSrc.includes("activo('altres') && miraCatalunya(b)) quiereCat = true"),
+    "paradas.js debe activar quiereCat con 'altres' y solo mirando Catalunya");
 assert(parSrc.includes('slice(0, 4)'), 'paradas.js debe admitir hasta 4 colores de línea en intercambiadores');
 const netSrc = fs.readFileSync(path.join(ROOT, 'network.js'), 'utf8');
 assert(netSrc.includes("=== 'amb'"), "network.js debe tratar 'amb' con trazo fino de autobús");
@@ -445,7 +447,9 @@ console.log('✓ bocas Renfe compartidas');
 // arrancan apagados y el estado persistido no puede apagar los modos en
 // vivo ni dejar un filtro de líneas que oculte todos los vehículos.
 const capasSrc = fs.readFileSync(path.join(ROOT, 'capas.js'), 'utf8');
-assert(capasSrc.includes("const APAGADOS = { altres: 1 };") &&
+// v223: ya no arranca nada apagado. «altres» lo hacía por ser el segundo
+// botón de bus; ahora es el único, y fuera de Catalunya es la única red.
+assert(capasSrc.includes("const APAGADOS = {};") &&
     capasSrc.includes("const VIVOS = { renfe: 1, fgc: 1, metro: 1, bus: 1, amb: 1, tram: 1 }") &&
     capasSrc.includes('if (VIVOS[k]) { estado[k] = true; return; }') &&
     capasSrc.includes('Object.keys(VIVOS).forEach(k => { if (ocultas[k]) ocultas[k].clear(); });'),
@@ -527,14 +531,19 @@ console.log('✓ v176: panel NAP compacto y legible');
 const css177 = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8');
 const capas177 = fs.readFileSync(path.join(ROOT, 'capas.js'), 'utf8');
 const red177 = fs.readFileSync(path.join(ROOT, 'network.js'), 'utf8');
-assert(capas177.includes("setProperty('--modo'") && (capas177.match(/color: '#[0-9a-f]{6}'/g) || []).length >= 8,
+// v223: siete modos, no ocho: los dos botones de bus («CAT» y «ES») son uno.
+assert(capas177.includes("setProperty('--modo'") && (capas177.match(/color: '#[0-9a-f]{6}'/g) || []).length >= 7,
     'v177: cada modo con su color para el icono 3D');
 assert(css177.includes('.capa-btn.on') && css177.includes('radial-gradient(120% 90%') &&
     css177.includes('box-shadow:') && css177.includes('var(--modo)'),
     'v177: tesela glossy con resplandor del color del modo');
-assert(css177.includes('[data-capa="transporte"]') && css177.includes('[data-capa="callejero"]') &&
-    css177.includes('[data-capa="satelite"]') && css177.includes('.map-fab.capas-mapa .fab-ico'),
-    'v177: selector de capa con color vivo por tipo, nada gris');
+// v223: el selector de capa ya NO cambia de color según la capa (era el único
+// botón del raíl que cambiaba de color al tocarlo). Lo que importa sigue
+// siendo que cada capa enseñe SU dibujo, no el de otra.
+assert(css177.includes('[data-capa="plano"] .capa-transporte') &&
+    css177.includes('[data-capa="callejero"] .capa-callejero') &&
+    css177.includes('[data-capa="satelite"] .capa-satelite'),
+    'v223: el selector de capa enseña el dibujo de la capa activa');
 assert(red177.includes("createPane('redPane')") && red177.includes("p.style.zIndex = '450'") &&
     red177.includes("pane: 'redPane'") && red177.includes('estado:'),
     'v177: trazados en pane propio z450 sobre MapLibre, con estado comprobable');
@@ -576,7 +585,8 @@ const red180 = fs.readFileSync(path.join(ROOT, 'network.js'), 'utf8');
 const css180 = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8');
 const veh180 = fs.readFileSync(path.join(ROOT, 'vehicles.js'), 'utf8');
 const est180 = fs.readFileSync(path.join(ROOT, 'estimados.js'), 'utf8');
-assert(capas180.includes("if (abierto === 'nap') return;") &&
+// v223: el panel de regiones cuelga ahora del botón único de bus («altres»).
+assert(capas180.includes("if (abierto === 'altres') return;") &&
     capas180.includes("'pointerdown','touchstart','mousedown','click','dblclick','wheel'"),
     'v180: redlista no recrea el panel NAP ni el toque llega al mapa (select no se cierra)');
 assert(nap180.includes('somhi_nap_region_elegida') &&

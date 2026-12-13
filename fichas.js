@@ -143,8 +143,15 @@
                 + `<div class="vp-tramo-txt"><div class="vp-rotulo">${esc(T('Siguiente parada'))}</div>`
                 + `<div class="vp-parada vp-n">${esc(limpia(d.siguiente))}</div></div>`
                 + (Number.isFinite(d.llegaEn)
+                    // v223: debajo va «arriba en» con la cuenta viva, no la hora.
+                    // Cuando el vehículo está llegando, el contador grande pasa
+                    // a «ARRIBANT» y se quedaba sin número: justo en el momento
+                    // en que quieres saber si te da tiempo a bajar al andén,
+                    // la ficha dejaba de decirte cuánto falta.
                     ? '<div class="vp-cuenta-caja">' + cuentaLargaHTML(d.llegaEn)
-                        + `<div class="vp-llega-hora">${esc(T('llega a las {t}', { t: horaTexto(d.llegaEn) }))}</div></div>`
+                        + `<div class="vp-llega-hora"${d.llegaEn - Date.now() <= 0 ? ' hidden' : ''}>`
+                        + `${esc(T('llega en'))} `
+                        + cuentaLargaHTML(d.llegaEn, 'vp-llega-cuenta') + '</div></div>'
                     : '')
                 + '</div>');
         }
@@ -338,7 +345,13 @@
         document.querySelectorAll('[data-ficha-cuenta-larga]').forEach(el => {
             const txt = cuentaLargaTexto(Number(el.dataset.fichaCuentaLarga), ahora);
             if (el.textContent !== txt) el.textContent = txt;
-            el.classList.toggle('llegando', txt === T('Llegando'));
+            const llega = txt === T('Llegando');
+            el.classList.toggle('llegando', llega);
+            // «arriba en Llegando» no es una frase: cuando ya no quedan
+            // segundos que contar, la línea de abajo se calla y el contador
+            // grande dice ARRIBANT, que es lo único que hay que saber.
+            if (el.parentElement && el.parentElement.classList.contains('vp-llega-hora'))
+                el.parentElement.hidden = llega;
         });
         document.querySelectorAll('[data-ficha-progreso]').forEach(el => {
             const [a, b] = String(el.dataset.fichaProgreso).split(',').map(Number);

@@ -30,7 +30,7 @@
         tram: '#008e78', bus: '#DA291C', amb: '#F5B300', hbus: '#7b3fa0', cbus: '#5B6B7B', nap: '#5B6B7B'
     };
     const MODO = { train: 'renfe', fgc: 'fgc', metro: 'metro', tram: 'tram',
-                   bus: 'bus', hbus: 'altres', cbus: 'altres', nap: 'nap' };
+                   bus: 'bus', hbus: 'altres', cbus: 'altres', nap: 'altres' };
     // TMB y AMB comparten el tipo 'bus' (la misma señal, la misma ficha), así
     // que el operador no se sabe por el tipo: va marcado en la parada (s.amb).
     const capaDe = s => (s.amb ? 'amb' : (MODO[s.type] || 'renfe'));
@@ -48,6 +48,16 @@
     let capa = null, puestas = new Map(), pendiente = null;
     // El índice de toda Catalunya no se pide hasta que el zoom lo justifica
     let quiereCat = false;
+    // Caja de Catalunya (la misma que usa nap.js para la región homónima).
+    // «Mirar Catalunya» es que lo que se ve se solape con ella, no que el
+    // centro caiga dentro: desde Fraga o desde el Delta se ve media comarca.
+    const CAJA_CAT = [40.5, 42.9, 0.1, 3.4];
+    function miraCatalunya(b) {
+        if (!b) return true;
+        const [s0, n0, o0, e0] = CAJA_CAT;
+        return b.getNorth() >= s0 && b.getSouth() <= n0 &&
+               b.getEast() >= o0 && b.getWest() <= e0;
+    }
     const elMapa = () => window.map || (typeof map !== 'undefined' ? map : null);
     const activo = m => !window.Capas || window.Capas.on(m);
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
@@ -507,7 +517,7 @@
         }
         // España entera (NAP) va la última: donde ya hay señal propia, la
         // propia manda y la del NAP ni se pinta (ver ocupadas en pinta()).
-        if (activo('nap') && window.Nap) mete(window.Nap.paradasCargadas());
+        if (activo('altres') && window.Nap) mete(window.Nap.paradasCargadas());
         out._incompleto = incompleto;
         return out;
     }
@@ -639,7 +649,7 @@
         if (z >= DESDE.fgc) cargaFgc();
         // Las celdas del NAP que intersectan lo que se mira (nap.js pone
         // el tope y la caché); sin esto, fuera de Catalunya no hay paradas.
-        if (activo('nap') && window.Nap) await window.Nap.aseguraViewport(b, z);
+        if (activo('altres') && window.Nap) await window.Nap.aseguraViewport(b, z);
         if (miGeneracion !== generacionPinta) return;
         if (z >= ZOOM_BOCA) {
             await cargaBocas();
@@ -647,7 +657,12 @@
             // de una pieza y al llegar se repinta.
             cargaBocasRenfe(b).then(n => { if (n && elMapa() && elMapa().getZoom() >= ZOOM_BOCA) pinta(); });
         }
-        if (z >= DESDE.cbus && activo('altres')) quiereCat = true;
+        // v223: el índice catalán (2,6 MB) solo se baja si estás MIRANDO
+        // Catalunya. Antes bastaba con tener el bus encendido, así que quien
+        // abriera el mapa en Sevilla se descargaba las paradas de Girona para
+        // no pintar ninguna. Cada sitio baja lo suyo: dentro de Catalunya la
+        // fuente propia, fuera las celdas del NAP de lo que tengas delante.
+        if (z >= DESDE.cbus && activo('altres') && miraCatalunya(b)) quiereCat = true;
 
         const lista = await listado();
         if (miGeneracion !== generacionPinta) return;
@@ -899,6 +914,22 @@
             const p = m.latLngToContainerPoint(mk.getLatLng());
             items.push({ k, mk, pd, x: p.x, y: p.y, prio: ORDEN_TIPO[mk._tipo] ?? 9 });
         });
+        // v223: los VEHÍCULOS también ocupan sitio. El abanico separaba las
+        // paradas entre sí, pero un bus parado justo encima de su marquesina
+        // las tapaba igual y no había manera de tocar ninguna de las dos.
+        // La cápsula no se mueve -lleva desde la v181 clavada sobre su línea,
+        // y moverla era sacarla de su recorrido-, así que entra en el grupo
+        // como un obstáculo fijo y son las paradas las que se apartan de ella.
+        if (window.Vehiculos && window.Vehiculos.marcadoresVisibles) {
+            try {
+                window.Vehiculos.marcadoresVisibles().forEach(v => {
+                    if (!v || !v.marker || !v.marker.getLatLng) return;
+                    const q = m.latLngToContainerPoint(v.marker.getLatLng());
+                    items.push({ k: v.clave, mk: v.marker, pd: null, x: q.x, y: q.y,
+                                 prio: -1, fijo: true });
+                });
+            } catch { /* si vehicles aún no ha montado, el abanico va solo */ }
+        }
 
         // Rejilla espacial: vecinos solo en celdas contiguas.
         const rejilla = new Map();
@@ -926,11 +957,15 @@
                 }
             }
             if (grupo.length === 1) {
-                grupo[0].pd.classList.remove('pd-desplazada');
-                grupo[0].pd.style.removeProperty('--dx');
-                grupo[0].pd.style.removeProperty('--dy');
+                if (grupo[0].pd) {
+                    grupo[0].pd.classList.remove('pd-desplazada');
+                    grupo[0].pd.style.removeProperty('--dx');
+                    grupo[0].pd.style.removeProperty('--dy');
+                }
                 continue;
             }
+            // Un grupo que solo son vehículos no tiene nada que separar.
+            if (!grupo.some(it => it.pd)) continue;
             grupo.sort((a, b) => (a.prio - b.prio) || a.k.localeCompare(b.k));
             const n = grupo.length;
             grupo.forEach((it, idx) => {
@@ -944,6 +979,7 @@
                     dx = Math.round(Math.cos(ang) * r);
                     dy = Math.round(Math.sin(ang) * r * 0.8);
                 }
+                if (!it.pd) return;   // el vehículo ocupa su hueco y no se mueve
                 it.pd.classList.toggle('pd-desplazada', dx !== 0 || dy !== 0);
                 it.pd.style.setProperty('--dx', dx + 'px');
                 it.pd.style.setProperty('--dy', dy + 'px');

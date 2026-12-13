@@ -286,7 +286,6 @@
         .map-fab, #tripRecenter { --fab-acento: var(--blue); -webkit-tap-highlight-color: transparent; }
         .map-fab.gps { --fab-acento: var(--blue); }
         .map-fab.ar { --fab-acento: #7c4dff; }
-        .map-fab.capas-mapa { --fab-acento: var(--tram); }
         .map-fab.lupa { --fab-acento: var(--primary); }
         #tripRecenter { --fab-acento: var(--primary); }
         .map-fab .fab-ico, #tripRecenter .fab-ico {
@@ -2913,14 +2912,9 @@ body.ar-abierta { overflow: hidden; }
 .cl-chip:active { transform: scale(.94); }
 
 /* Selector de capa del mapa: color vivo por tipo, jamás gris */
-.map-fab.capas-mapa { color: var(--fab-acento); }
-.map-fab.capas-mapa[data-capa="transporte"] { --fab-acento: #00a896; }
-.map-fab.capas-mapa[data-capa="callejero"]  { --fab-acento: #f76707; }
-.map-fab.capas-mapa[data-capa="satelite"]   { --fab-acento: #7c4dff; }
-/* v223: el de capas va en grafito como el resto del raíl; su fondo propio
-   en turquesa lo sacaba de la columna. */
-.map-fab.capas-mapa .fab-ico { stroke: var(--fab-acento); filter: drop-shadow(0 1px 2px rgba(10,18,40,.25)); }
-.map-fab.capas-mapa .capa-ico path[fill] { fill-opacity: .45; }
+/* v223: el de capas va en grafito y en blanco como el resto del raíl. Su
+   acento naranja/morado/verde según la capa lo sacaba de la columna: tres
+   botones blancos y uno de un color distinto cada vez que lo tocabas. */
 
 /* ===== v180: trazados visibles sí o sí + botones TMB/AMB/metro =====
    Pane propio con CSS explícito (no solo el de Leaflet): sobre el canvas
@@ -3624,11 +3618,6 @@ body[data-menu-izq="plegado"] .vehiculo-sheet .veh-pop {
 }
 .map-hint-pill.fuera { opacity: 0; pointer-events: none; transform: translate(-50%, -8px) !important; }
 /* Icono de capa plano bien visible: trazo y relleno con presencia. */
-.map-fab.capas-mapa { color: var(--text); }
-.map-fab.capas-mapa .fab-ico { width: 29px; height: 29px; stroke-width: 2.1; }
-.map-fab.capas-mapa[data-capa="transporte"] .capa-transporte path:first-child {
-    fill: var(--fab-acento); fill-opacity: .38;
-}
 /* Destino de la cápsula legible. */
 .veh-r2 { font-size: 10.5px; max-width: 168px; }
 .veh-d { max-width: 140px; white-space: nowrap; }
@@ -3912,3 +3901,6 @@ body.coger-abierta .map-fabs {
 }
 .capa-btn:hover { background: linear-gradient(165deg, #ffffff, #e9edf2); transform: translateY(-1px) scale(1.05); }
 :root[data-tema="fosc"] .capa-btn:hover { background: linear-gradient(165deg, #5c6572, #434b56); }
+/* «arriba en 2 min 41 s»: la cuenta de abajo es el mismo dato vivo que la de
+   arriba, en pequeño, para que no desaparezca cuando el grande dice ARRIBANT. */
+.vp-llega-cuenta { font-variant-numeric: tabular-nums; font-weight: 700; }

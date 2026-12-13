@@ -624,7 +624,7 @@
         panel.innerHTML = `<div class="nap-panel"><p class="nap-detalle">…</p></div>`;
         await cargaManifiesto();
         if (!document.body.contains(panel)) return;
-        const encendida = !window.Capas || window.Capas.on('nap');
+        const encendida = !window.Capas || window.Capas.on('altres');
         const total = manifiesto ? manifiesto.paradas : 0;
         const opciones = [`<option value=""${regionElegida === '' ? ' selected' : ''}>` + esc(T('Automática')) + '</option>']
             .concat(Object.keys(REGIONES).sort().map(nombre =>
@@ -632,7 +632,7 @@
             )).join('');
         panel.innerHTML =
             `<div class="nap-panel">` +
-            `<div class="nap-cab"><strong>${esc(T('España · NAP'))}</strong>` +
+            `<div class="nap-cab"><strong>${esc(T('Bus interurbano'))}</strong>` +
             `<button type="button" class="nap-cerrar" data-nap-cerrar aria-label="${esc(T('Cerrar'))}" title="${esc(T('Cerrar'))}">✕</button></div>` +
             `<p class="nap-cifra"><b>${esc(total.toLocaleString(locale()))}</b> ${esc(T('paradas en toda España'))}</p>` +
             `<p class="nap-sub">${esc(T('Solo se baja la zona que miras.'))}</p>` +
@@ -668,7 +668,7 @@
             if (cierra) cierra(); else panel.remove();
         });
         panel.querySelector('[data-nap-toggle]').addEventListener('click', () => {
-            if (window.Capas) window.Capas.set('nap', !encendida);
+            if (window.Capas) window.Capas.set('altres', !encendida);
             refresca();
         });
         select.addEventListener('change', () => {
