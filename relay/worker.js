@@ -237,6 +237,10 @@ async function tmbProxy(subpath, searchParams, env) {
 
 const FLOTA_URL = 'https://tiempo-real.renfe.com/renfe-visor/flota.json';
 let flotaMem = { exp: 0, trenes: [], hora: '' };
+// v215: si fechaActualizacion no avanza entre sondeos, la fuente está
+// congelada aunque responda 200: se marca obsoleta pasado 90 s con la
+// misma hora, para que el cliente no pinte fantasmas como GPS fresco.
+let flotaHoraVista = { hora: '', desde: 0 };
 
 async function flotaRenfe() {
     if (flotaMem.exp > Date.now()) return flotaMem;
@@ -281,7 +285,10 @@ async function flotaRenfe() {
                 acc: !!t.accesible
             };
         });
-    flotaMem = { exp: Date.now() + TTL.flota * 1000, trenes, hora: d.fechaActualizacion || '', obsoleto: false };
+    const hora = d.fechaActualizacion || '';
+    if (hora !== flotaHoraVista.hora) flotaHoraVista = { hora, desde: Date.now() };
+    const congelada = !hora || Date.now() - flotaHoraVista.desde > 90000;
+    flotaMem = { exp: Date.now() + TTL.flota * 1000, trenes, hora, obsoleto: congelada };
     return flotaMem;
 }
 

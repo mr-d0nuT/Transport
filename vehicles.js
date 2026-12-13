@@ -427,6 +427,7 @@
         } else if (v.enHora != null) chips.push(v.enHora
             ? { texto: T('en hora'), clase: 'vp-chip-ok' }
             : { texto: T('con retraso'), clase: 'vp-chip-mal' });
+        if (v.degradado) chips.push({ texto: T('Directo no fiable hoy'), clase: 'vp-chip-mal' });
         if (v.via) chips.push({ texto: T('vía') + ' ' + v.via });
         if (v.ocupacion != null) chips.push({ texto: `👥 ${v.ocupacion}%` });
         if (v.accesible) chips.push({ texto: '♿' });
@@ -440,7 +441,11 @@
             // confirmó parado), no desde el último sondeo: una posición
             // repetida por caché/túnel envejece en la ficha aunque el
             // sondeo siga respondiendo.
-            estadoTipo: 'gps', estadoDesde: vivo ? (vivo.datoDesde || vivo.visto) : null, estadoUmbral: 50000,
+            // v215: fuente degradada no se vende como GPS en vivo.
+            estadoTipo: v.degradado ? 'estimado' : 'gps',
+            estadoDesde: vivo ? Math.min(vivo.datoDesde || vivo.visto || Infinity,
+                v.datoHora || Infinity) : (v.datoHora || null),
+            estadoUmbral: 50000,
             paradoEn: v.parado || '',
             paradoDesde: v.parado && vivo ? vivo.paradoDesde : null,
             salioDe: !v.parado ? ((salida && salida.de) || v.saliendoDe || '') : '',
@@ -623,6 +628,53 @@
         return lista;
     }
 
+
+    // v215: Renfe y Adif beben de la misma fuente; si esa fuente enferma
+    // (13-12-2026: R16 «en Tarragona» a las 09:03 cuando el horario
+    // compilado lo ponía en Cambrils a las 09:05, ETA 09:12 a Vila-seca
+    // con retraso +4, saltos de 8,6 km en 21 s pegados a estaciones y
+    // ETAs vencidas hacía 18 min), no hay segunda fuente en directo que
+    // la contradiga. La única cordura es plausibilidad física/temporal,
+    // edad del payload y el horario. Lo imposible no se pinta; lo
+    // incoherente se degrada y la ficha lo declara, no finge GPS.
+    function horaFlotaMs(d) {
+        const h = d && d.hora;
+        if (!h) return null;
+        const t = new Date(h).getTime();
+        return Number.isFinite(t) ? t : null;
+    }
+    // Cordura de un tren del visor. Devuelve null si es imposible
+    // (fantasma: no se pinta) o {eta, sospechoso} con la ETA saneada.
+    function sanidadRenfe(t, horaMs) {
+        let sospechoso = false;
+        let eta = t.eta || '';
+        const etaT = eta ? new Date(eta).getTime() : NaN;
+        if (eta && !Number.isFinite(etaT)) { eta = ''; sospechoso = true; }
+        if (horaMs && Number.isFinite(etaT)) {
+            // ETA vencida hace >10 min: el tren ya no está donde dice
+            // (captura real: R3 con ETA de hacía 18 min). Fantasma fuera.
+            if (etaT < horaMs - 600000) return null;
+            if (etaT < horaMs - 180000) { eta = ''; sospechoso = true; }
+            if (etaT > horaMs + 3600000) { eta = ''; sospechoso = true; }
+        }
+        const eAct = t.act && typeof renfeStation === 'function' ? renfeStation(t.act) : null;
+        const eSig = t.sig && typeof renfeStation === 'function' ? renfeStation(t.sig) : null;
+        const lat = Number(t.lat), lon = Number(t.lon);
+        if (eAct && eSig) {
+            const tramo = distM(eAct.lat, eAct.lon, eSig.lat, eSig.lon);
+            const dAct = distM(lat, lon, eAct.lat, eAct.lon);
+            const dSig = distM(lat, lon, eSig.lat, eSig.lon);
+            // Ni cerca de la actual ni de la siguiente ni entre ambas:
+            // posición imposible para ese tramo, no se pinta.
+            if (Math.min(dAct, dSig) > tramo + 3000) return null;
+            // ETA que exige >60 m/s (216 km/h) hasta la siguiente: la
+            // ETA miente, se retira y el tren queda degradado.
+            if (eta && horaMs && Number.isFinite(etaT) && etaT > horaMs
+                && dSig / ((etaT - horaMs) / 1000) > 60) { eta = ''; sospechoso = true; }
+        }
+        return { eta, sospechoso };
+    }
+
     async function deRenfe(bbox) {
         const R = rele();
         if (!R) return [];                       // sin relé, Renfe no se puede leer
@@ -634,7 +686,12 @@
         // el origen caído: antes el cliente lo ignoraba y esos trenes
         // congelados se pintaban como GPS en vivo para siempre. Ahora la
         // marca viaja con cada tren y coloca() no rejuvenece el dato.
-        const obsoleto = !!d.obsoleto;
+        // Edad real del payload: antes d.hora se ignoraba y una flota
+        // congelada en origen se pintaba como GPS fresco para siempre.
+        const horaMs = horaFlotaMs(d);
+        const edadSeg = horaMs ? (Date.now() - horaMs) / 1000 : null;
+        const obsoleto = !!d.obsoleto || horaMs == null
+            || edadSeg > 120 || edadSeg < -120;
         const crudos = (d.trenes || []).filter(t => {
             if (t.lat == null || t.lon == null || t.lat === '' || t.lon === '') return false;
             const lat = Number(t.lat), lon = Number(t.lon);
@@ -659,18 +716,37 @@
             reclamados.add(id);
             conId.push([t, id]);
         }
-        return conId.map(([t, id]) => {
-            const retraso = (t.r == null || t.r === '' || !Number.isFinite(Number(t.r)))
+        const saneados = [];
+        let incoherentes = 0;
+        for (const [t, id] of conId) {
+            const san = sanidadRenfe(t, horaMs);
+            if (!san) { incoherentes++; continue; }   // imposible: no se pinta
+            if (san.sospechoso) incoherentes++;
+            saneados.push([t, id, san]);
+        }
+        // Salud de la fuente: si una parte seria de la flota es
+        // incoherente, o el payload ya nace viejo, el directo de hoy no
+        // es fiable: todo se degrada y la ficha lo declara (posición
+        // calculada + aviso), en vez de vender GPS en vivo.
+        // Captura real: 5 incoherentes de 54 (1 fantasma + 4 con la
+        // misma coordenada lejos de su tramo). Tres ya es fuente enferma.
+        const enferma = incoherentes >= 3
+            || (incoherentes >= 2 && incoherentes / Math.max(1, conId.length) >= 0.2)
+            || (edadSeg != null && edadSeg > 60);
+        return saneados.map(([t, id, san]) => {
+            let retraso = (t.r == null || t.r === '' || !Number.isFinite(Number(t.r)))
                 ? null : Number(t.r);
+            if (retraso != null && (retraso < -30 || retraso > 240)) retraso = null;
             return {
                 id,
                 red: 'renfe', linea: t.l || '?', lat: Number(t.lat), lon: Number(t.lon),
                 destino: nombreRenfe(t.dst) || '',
                 siguiente: nombreRenfe(t.sig) || '',
                 deCodigo: t.act || '', sigCodigo: t.sig || '',
-                eta: t.eta || '', via: t.via || '', accesible: !!t.acc,
+                eta: san.eta, via: t.via || '', accesible: !!t.acc,
                 retraso, enHora: retraso == null ? null : retraso < 3, ocupacion: null,
-                obsoleto,
+                obsoleto, degradado: enferma || san.sospechoso,
+                datoHora: horaMs,
                 ...situacion(t, previoDeId(id))
             };
         });
@@ -855,7 +931,20 @@
             // id reutilizado), se acepta encajando en la vía. Antes el
             // tren se teletransportaba al pico y volvía al ciclo siguiente.
             let saltoConfirmado = false;
-            if (!mismoCrudo && esImplausible(distCrudo, dtDatosMs / 1000)) {
+            // v215: el visor no da GPS continuo, da presencia en
+            // estación: la coordenada salta de andén a andén (8,6 km en
+            // 21 s en la captura del 13-12). Si el salto aterriza en la
+            // siguiente estación que el propio visor anunciaba, no es un
+            // pico: es el tren llegando, y se desliza por la vía a
+            // velocidad de tren en vez de retenerse y teletransportarse.
+            let saltoEstacion = false;
+            if (!mismoCrudo && esImplausible(distCrudo, dtDatosMs / 1000)
+                && vivo.datos.sigCodigo && v.deCodigo === vivo.datos.sigCodigo
+                && typeof renfeStation === 'function') {
+                const e = renfeStation(v.deCodigo);
+                if (e && distM(v.lat, v.lon, e.lat, e.lon) <= 300) saltoEstacion = true;
+            }
+            if (!mismoCrudo && !saltoEstacion && esImplausible(distCrudo, dtDatosMs / 1000)) {
                 const sos = vivo.sospechosa;
                 const confirma = sos && distM(sos.lat, sos.lon, v.lat, v.lon)
                     <= 95 * Math.max(1, (ahoraMs - sos.cuando) / 1000) + 400;
@@ -912,9 +1001,12 @@
                 if (fichaAbierta(vivo.marker)) actualizaFicha(vivo.marker, ficha(v, vivo));
                 return;
             }
-            const camino = (!saltoConfirmado && proyA)
+            const camino = ((!saltoConfirmado || saltoEstacion) && proyA)
                 ? caminoGPS(v, proyectaGPS(v, p.lat, p.lng), proyA,
-                    dtDatosMs / 1000, distIcono) : null;
+                    // salto entre estaciones: el camino es el tramo entero,
+                    // se le da el tiempo que un tren tarda en recorrerlo
+                    saltoEstacion ? Math.max(dtDatosMs / 1000, distIcono / 28)
+                        : dtDatosMs / 1000, distIcono) : null;
             let de = [p.lat, p.lng];
             if (camino && camino.pts && camino.pts.length) {
                 // El deslizamiento por arco empieza en la proyección del
@@ -929,11 +1021,14 @@
             // salto confirmado, o hay vía pero no camino razonable y la
             // recta cortaría la curva fuera de la línea. Un AVE a 1,6 km
             // por lectura se desliza: es su velocidad real, no un salto.
-            const directo = saltoConfirmado || distIcono > 6000
+            const directo = (saltoConfirmado && !saltoEstacion)
+                || (distIcono > 6000 && !saltoEstacion)
                 || (!camino && !!proyA && distIcono > 350);
             const eta = etaMs(v);
             const eSig = v.siguiente ? estacionDe(v, v.sigCodigo, v.siguiente) : null;
-            vivo.dur = directo ? DESLIZA : durDesliza({
+            vivo.dur = directo ? DESLIZA : saltoEstacion
+                ? Math.round(clamp(largo / 28 * 1000, 8000, 38000))
+                : durDesliza({
                 parado: !!v.parado, eraParado: !!vivo.datos.parado,
                 dtDatosMs, dist: largo, velPrev: vivo.velLectura,
                 etaEnSeg: eta ? (eta - ahoraMs) / 1000 : null,
@@ -1271,7 +1366,8 @@
         get cuantos() { return vivos.size; },
         _test: { estaParado, situacion, perfilDesliza, perfilDerivada, durDesliza,
             etaMs, etaUtil, esImplausible, iconoCambia, idEstableSinId,
-            coloca, barreLosIdos, deFgc, deRenfe, ficha, registraSalida, vivos },
+            coloca, barreLosIdos, deFgc, deRenfe, ficha, registraSalida, vivos,
+            sanidadRenfe, horaFlotaMs },
         apaga() {
             encendido = false;
             clearInterval(reloj); reloj = null;
