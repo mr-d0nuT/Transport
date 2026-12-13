@@ -5,15 +5,15 @@
 const fs = require('fs'), path = require('path'), assert = require('assert'), vm = require('vm');
 const ROOT = path.join(__dirname, '..'), rd = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const html = rd('index.html'), app = rd('app.js'), fichas = rd('fichas.js');
-assert(html.includes('>v215<') && html.includes('app.js?v=215') &&
-    rd('sw.js').includes('transport-bcn-v215') && rd('intro.js').includes('somhi_intro_v215'),
+assert(html.includes('>v216<') && html.includes('app.js?v=216') &&
+    rd('sw.js').includes('transport-bcn-v216') && rd('intro.js').includes('somhi_intro_v216'),
     'v214 coherente');
 assert(app.includes("'Voy a cogerlo': 'El vull agafar'") &&
     app.includes("'¿Dónde bajas?': 'On baixes?'") &&
     app.includes("'Voy a cogerlo': 'I\\'ll take this one'"),
     'ca/es/en del flujo');
 assert(fichas.includes('vp-coger') && fichas.includes("T('Voy a cogerlo')") &&
-    fichas.includes('cogerVehiculo()'), 'botón en la ficha de vehículo');
+    fichas.includes('cogerVehiculo(decodeURIComponent'), 'botón en la ficha de vehículo');
 assert(rd('estimados.js').includes('v.cogible') && rd('vehicles.js').includes('registraCogible'),
     'estimados y GPS registran su recorrido real');
 const css = rd('styles.css');

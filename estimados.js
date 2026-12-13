@@ -30,6 +30,34 @@
         .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
     let capa = null, reloj = null, cuadro = null, pidiendo = false, encendido = false;
+    // v216: error de fuente ≠ vacío válido. fetchJson devuelve null si la
+    // petición falla y []/{} si la fuente responde sin vehículos; se
+    // cuentan las sondas caídas para que el contador lo declare.
+    let sondasCaidas = 0, sondasTotales = 0, refrescaGen = 0, yaPinto = false;
+    function apuntaSondas(res) {
+        sondasTotales += res.length;
+        sondasCaidas += res.filter(x => x == null).length;
+    }
+    function pintaContador(estado) {
+        try {
+            let el = document.getElementById('envivo-estado');
+            if (!el) {
+                el = document.createElement('div'); el.id = 'envivo-estado';
+                el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite');
+                el.innerHTML = '<span class="ev-punto"></span><span class="ev-txt"></span>';
+                document.body.appendChild(el);
+            }
+            const trenes = (window.Vehiculos && window.Vehiculos.cuantos) || 0;
+            const n = vivos.size + trenes;
+            // Solo carga / cero / fallo: con vehículos pintados se retira.
+            if (estado === 'pintado' && n > 0) { el.className = ''; return; }
+            el.className = 'on ' + (estado === 'fallo' ? 'mal' : '');
+            el.querySelector('.ev-txt').textContent =
+                estado === 'fallo' ? T('Una fuente en directo no responde')
+                : estado === 'cero' ? T('Sin vehículos en esta zona ahora')
+                : T('Buscando vehículos en directo…');
+        } catch (e) { /* el contador nunca rompe el pintado */ }
+    }
     let ultimoReparto = 0;
     const vivos = new Map();
 
@@ -534,24 +562,24 @@
         return recto;
     }
 
+    // v216: pega sobre los trozos ya cacheados por trazosDe (antes recorría
+    // TODAS las capas de la red en cada frame de cada vehículo). La caché
+    // se invalida con 'redlista' y también si cambia el nº de capas.
     function pegaAlTrazado(p, linea, modo) {
-        const red = window.Red && window.Red.capa;
-        if (!red) return p;
-        const nom = String(linea || '').toUpperCase();
+        const trozos = trazosDe(linea, modo);
+        if (!trozos || !trozos.length) return p;
         let mejor = null, mejorD = Infinity;
-        const cos = Math.cos(p[0] * Math.PI / 180);
-        red.eachLayer(l => {
-            if (l._nombre !== nom || !l.getLatLngs) return;
-            if (modo && l._modo && l._modo !== modo) return;
-            const pts = l.getLatLngs();
-            for (let i = 1; i < pts.length; i++) {
-                const q = cercaDelSegmento(p, pts[i - 1], pts[i], cos);
-                if (q.d2 < mejorD) { mejorD = q.d2; mejor = q.p; }
-            }
+        for (const tr of trozos) {
+            const pr = proyecta(tr, p[0], p[1]);
+            if (pr.d < mejorD) { mejorD = pr.d; mejor = { tr, s: pr.s }; }
+        }
+        if (!mejor || mejorD > SALTO) return p;
+        return enMetro(mejor.tr, mejor.s);
+    }
+    if (typeof window !== 'undefined' && window.addEventListener) {
+        window.addEventListener('redlista', () => {
+            TRAZO.clear(); CAMINO_PAR.clear(); trazoSello = -1;
         });
-        if (!mejor) return p;
-        const metros = Math.sqrt(mejorD) * 111320;
-        return metros <= SALTO ? mejor : p;
     }
 
     function cercaDelSegmento(p, a, b, cos) {
@@ -578,7 +606,7 @@
 
     function corta(d) {
         d = String(d || '').trim();
-        return d.length > 20 ? d.slice(0, 19).trimEnd() + '…' : d;
+        return d.length > 27 ? d.slice(0, 26).trimEnd() + '…' : d;
     }
 
     const T = (s, v) => (typeof window.t === 'function' ? window.t(s, v) : s);
@@ -598,18 +626,19 @@
             seleccionado === undefined ? fichaAbierta(mk) : !!seleccionado);
     }
     // v212: móvil bottom sheet fija (fichas.js), escritorio popup normal.
-    function enganchaTapa(mk, getHTML) {
+    function enganchaTapa(mk, getHTML, clave) {
         const abre = () => {
             tapa(mk, true);
-            if (typeof window.reparteVehiculos === 'function') window.reparteVehiculos();
+            if (typeof window.reparteVehiculos === 'function') window.reparteVehiculos(true);
         };
         const cierra = () => {
             tapa(mk, false);
-            if (typeof window.reparteVehiculos === 'function') window.reparteVehiculos();
+            if (typeof window.reparteVehiculos === 'function') window.reparteVehiculos(true);
+            if (window.registraCogible) window.registraCogible(null, clave);
         };
         if (window.Fichas && window.Fichas.enganchaVehiculo)
             window.Fichas.enganchaVehiculo(mk, getHTML, abre, cierra);
-        else if (mk.bindPopup) mk.bindPopup(getHTML(), { className: 'veh-popup', closeButton: false });
+        else if (mk.bindPopup) mk.bindPopup(getHTML, { className: 'veh-popup', closeButton: false });
     }
 
     const relojPill = min => !Number.isFinite(min) ? ''
@@ -658,7 +687,7 @@
     // La ficha (v184): mismo diseño que trenes GPS (fichas.js). La salida
     // de la parada anterior y la llegada a la siguiente salen del modelo
     // de tiempos entre paradas: cuenta atrás viva en minutos y segundos.
-    function ficha(v) {
+    function ficha(v, registra) {
         const c = colorDe(v);
         const ahora = Date.now();
         const prox = (v.proximas || []).slice();
@@ -674,6 +703,9 @@
             color: c, tinta: tinta(c),
             sobre: window.VehiculoSobreBlanco ? window.VehiculoSobreBlanco(c) : c,
             estadoTipo: 'estimado',
+            // v216: edad real del dato y umbral de obsoleto, como trenes GPS.
+            estadoDesde: v.datoDesde || null,
+            estadoUmbral: 75000,
             paradoEn: v.parado ? (v.enParada || (prox[0] && prox[0].nom) || '') : '',
             paradoDesde: null,
             salioDe: !v.parado ? (v.anterior || '') : '',
@@ -683,11 +715,15 @@
             llegaEn: v.parado && prox[1] ? (Number.isFinite(prox[1].en) ? prox[1].en : ahora + prox[1].min * 60000) : llegaEn,
             proximas: resto,
             coger: !!(v.cogible && v.cogible.length >= 2 && window.registraCogible),
+            cogerClave: 'e:' + v.clave,
             chips: [{ texto: T('posición calculada') }]
         };
-        if (datos.coger) window.registraCogible({
-            linea: v.linea, destino: v.destino, color: c,
-            modo: v.modo === 'metro' ? 'SUBWAY' : 'BUS', nodes: v.cogible });
+        const vivoF = vivos.get(v.clave);
+        if (datos.coger && (registra || (vivoF && fichaAbierta(vivoF.marker))))
+            window.registraCogible({
+                clave: datos.cogerClave,
+                linea: v.linea, destino: v.destino, color: c,
+                modo: v.modo === 'metro' ? 'SUBWAY' : 'BUS', nodes: v.cogible });
         if (window.Fichas && window.Fichas.vehiculoHTML) return window.Fichas.vehiculoHTML(datos);
         return `<div class="veh-pop" style="--c:${c};--ct:${tinta(c)};--cg:${datos.sobre}">`
             + `<div class="vp-h"><span class="vp-l">${esc(v.linea)}</span></div></div>`;
@@ -700,11 +736,11 @@
         if (!capa) capa = L.layerGroup().addTo(m);
         const ya = vivos.get(v.clave);
         if (!ya) {
-            const mk = L.marker(v.pos, { icon: icono(v), zIndexOffset: 400, riseOnHover: true });
+            const mk = L.marker(v.pos, { icon: icono(v), zIndexOffset: 400, riseOnHover: true, keyboard: false });
             enganchaTapa(mk, () => {
                 const vivo = vivos.get(v.clave);
-                return ficha(vivo && vivo.datos ? vivo.datos : v);
-            });
+                return ficha(vivo && vivo.datos ? vivo.datos : v, true);
+            }, 'e:' + v.clave);
             mk.addTo(capa);
             // v192: también el recién aparecido desliza desde el primer
             // instante hacia dónde estará en 29,5 s; antes se quedaba
@@ -713,6 +749,7 @@
                 marker: mk, de: v.pos, a: v.pos, uDe: v.u,
                 uA: destinoDesliza(r, v, v.u), uActual: v.u, r, red: v.red,
                 t0: Date.now(), llegado: false, datos: v, u: v.u, uSello: Date.now(),
+                visto: Date.now(),
                 firma: firmaIcono(v)
             });
             arrancaDesliza();
@@ -732,7 +769,10 @@
         ya.red = v.red;
         ya.u = v.u;
         ya.uSello = Date.now();
-        actualizaFicha(ya.marker, ficha(v));
+        ya.visto = Date.now();
+        // v216: solo la ficha abierta se rehace (y registra su cogible);
+        // rehacer todas pisaba el cogible con otro bus tras cada refresco.
+        if (fichaAbierta(ya.marker)) actualizaFicha(ya.marker, ficha(v));
         const firma = firmaIcono(v);
         if (eraParado !== !!v.parado || ya.firma !== firma) {
             ya.marker.setIcon(icono(v)); tapa(ya.marker); ya.firma = firma;
@@ -809,7 +849,8 @@
         vivos.forEach((x, clave) => {
             if (vistos.has(clave)) { x.visto = ahora; return; }
             if (!x.visto) x.visto = ahora;
-            if (fichaAbierta(x.marker)) { x.visto = ahora; return; }
+            // v216: la ficha abierta NO rejuvenece el visto: un bus que ya
+            // no viene caduca y su sheet se cierra, no queda inmortal.
             // v185: nunca borrar al instante por «sustituido». Al cambiar
             // las sondas con el zoom, un fresco cercano de la misma línea
             // podía ser OTRO de los tres vehículos juntos y este desaparecía
@@ -819,6 +860,8 @@
             // 65 s junto al que sale en sentido contrario.
             const enTerminal = x.r && x.datos && x.datos.u >= x.r.stops.length - 1 - 1e-6;
             if (ahora - x.visto > (enTerminal ? 12000 : CADUCA)) {
+                if (window.Fichas && window.Fichas.cierraVehiculo)
+                    window.Fichas.cierraVehiculo(x.marker);
                 if (capa) capa.removeLayer(x.marker);
                 vivos.delete(clave);
             }
@@ -954,6 +997,7 @@
         const sondas = conSeleccionada('tmb', reparte(dentro, SONDAS_METRO, b), 'metro');
         const res = await Promise.all(sondas.map(s =>
             fetchJson(`https://api.tmb.cat/v1/imetro/estacions/${s.id}?${TMB_AUTH}`)));
+        apuntaSondas(res);
 
         const porTren = new Map();
         res.forEach(d => (d || []).forEach(via => {
@@ -1001,6 +1045,7 @@
         const sondas = conSeleccionada('tmb', reparte(dentro, SONDAS_BUS, b), 'bus');
         const res = await Promise.all(sondas.map(s =>
             fetchJson(`https://api.tmb.cat/v1/itransit/bus/parades/${s.id}?${TMB_AUTH}`)));
+        apuntaSondas(res);
 
         const ahora = Date.now();
         res.forEach((d, i) => {
@@ -1044,6 +1089,7 @@
 
         const sondas = conSeleccionada('amb', reparte(dentro, SONDAS_AMB, b), 'bus');
         const res = await Promise.all(sondas.map(x => ambLiveStop(x.id).catch(() => null)));
+        apuntaSondas(res);
         const ahora = Date.now();
         res.forEach((lista, i) => {
             const porLinea = new Map();
@@ -1192,10 +1238,25 @@
         if (m.getZoom() < ZOOM_MIN) { limpia(); return; }
         if (!(await cargaHorario())) return;
         pidiendo = true;
+        const gen = ++refrescaGen;
+        sondasCaidas = 0; sondasTotales = 0;
+        let plazoVencido = false;
+        if (!yaPinto) pintaContador('carga');
         try {
             const b = m.getBounds().pad(0.25);
             const crudos = [];
-            await Promise.all([deMetro(b, crudos), deBus(b, crudos), deAmb(b, crudos)]);
+            // Plazo total: una sonda colgada no secuestra `pidiendo` para
+            // siempre; a los 25 s se libera y la vuelta tardía se descarta.
+            const llego = await Promise.race([
+                Promise.all([deMetro(b, crudos), deBus(b, crudos), deAmb(b, crudos)])
+                    .then(() => true),
+                new Promise(r => setTimeout(() => r(false), 25000))
+            ]);
+            if (!llego || gen !== refrescaGen) {
+                if (gen === refrescaGen) refrescaGen++;
+                plazoVencido = true;
+                return;
+            }
 
             const unicos = resuelveIdentidades(crudos);
             const vistos = new Set();
@@ -1273,6 +1334,7 @@
                     v.enParada = (par || [v.siguiente])[0];
                     if (par) v.pos = pegaAlTrazado([par[1], par[2]], v.linea, v.modo);
                 }
+                v.datoDesde = ahoraMs;
                 vistos.add(v.clave);
                 coloca(v, r);
             });
@@ -1282,15 +1344,12 @@
             if (typeof window.reparteVehiculos === 'function') window.reparteVehiculos();
         } finally {
             pidiendo = false;
-            // v173: contador simple, sin tocar el pintado original.
-            try {
-                let el = document.getElementById('envivo-estado');
-                if (!el) { el = document.createElement('div'); el.id = 'envivo-estado'; el.setAttribute('role','status'); el.innerHTML = '<span class="ev-punto"></span><span class="ev-txt"></span>'; document.body.appendChild(el); }
-                const trenes = (window.Vehiculos && window.Vehiculos.cuantos) || 0;
-                const n = vivos.size + trenes;
-                el.className = 'on' + (n ? ' ok' : ' mal');
-                el.querySelector('.ev-txt').textContent = n ? n + ' vehicles en directe' : 'Cercant vehicles en directe…';
-            } catch (e) { /* el contador nunca rompe el pintado */ }
+            // v216: contador solo en carga/cero/fallo, con texto traducido
+            // y honesto; al pintar vehículos se retira de la pantalla.
+            const trenes = (window.Vehiculos && window.Vehiculos.cuantos) || 0;
+            if (vivos.size + trenes > 0) { yaPinto = true; pintaContador('pintado'); }
+            else if (plazoVencido || sondasCaidas > 0) pintaContador('fallo');
+            else pintaContador('cero');
         }
     }
 
@@ -1379,7 +1438,7 @@
         refresca, apaga, aplicaCapas, destaca, marcadoresVisibles,
         get cuantos() { return vivos.size; },
         // para tests de invariantes (distancia a la línea, velocidad)
-        _test: { avance, conElReloj, fraccionArco, paradaFrac, minutosEntre, uEnInstante, instanteEnParada, destinoDesliza, firmaIcono, recorrido, puntoDe, indexa, reparte, sondasSeleccionada, conSeleccionada, esDuplicado, claveEstable, limitaCorreccion, _tabla: TABLA, esParadoEstimado: faltanSeg => faltanSeg <= 3 }
+        _test: { ficha, barre, pegaAlTrazado, pintaContador, _vivos: vivos, avance, conElReloj, fraccionArco, paradaFrac, minutosEntre, uEnInstante, instanteEnParada, destinoDesliza, firmaIcono, recorrido, puntoDe, indexa, reparte, sondasSeleccionada, conSeleccionada, esDuplicado, claveEstable, limitaCorreccion, _tabla: TABLA, esParadoEstimado: faltanSeg => faltanSeg <= 3 }
     };
 
     const espera = setInterval(() => {

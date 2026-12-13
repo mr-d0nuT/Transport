@@ -16,7 +16,7 @@
     'use strict';
 
     var DURACION_MS = 3200; // v180 ventana larga para tocar y oír la firma
-    var CLAVE_SESION = 'somhi_intro_v215';
+    var CLAVE_SESION = 'somhi_intro_v216';
     var CLAVE_SONIDO = 'somhi_intro_sonido';
 
     var TEXTOS = {
@@ -172,7 +172,9 @@
             setTimeout(function () { splash.remove(); }, reducido ? 60 : 380);
         }
         function alTeclar(e) {
-            if (e.key === 'Tab') return; // el foco no se atrapa ni se roba
+            // v216: solo Enter/Espacio/Escape cierran; teclear en un buscador
+            // o pulsar flechas no debe saltarse la intro ni pedir fullscreen.
+            if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar' && e.key !== 'Escape') return;
             pantallaCompletaSiToca();
             suenaSiToca();
             cierra();

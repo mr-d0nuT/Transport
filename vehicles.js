@@ -49,6 +49,7 @@
     const vivos = new Map();     // id → { marker, de, a, t0, datos }
     let capa = null, reloj = null, cuadro = null, pidiendo = false;
     let ultimaZona = null;       // zona ya preguntada (v185): zoom-in no re-pide
+    let tiraGen = 0;             // v216: plazo total; lo tardío no pinta
 
     const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
@@ -112,7 +113,8 @@
     // cualquiera hay que repintarlo (antes el +2 se quedaba +2 con la ficha
     // ya en +4, porque solo se repintaba al cruzar el umbral de 5).
     const iconoCambia = (a, b) => !a || a.linea !== b.linea || a.destino !== b.destino
-        || (a.retraso || 0) !== (b.retraso || 0) || !!a.parado !== !!b.parado;
+        || (a.retraso || 0) !== (b.retraso || 0) || !!a.parado !== !!b.parado
+        || !!a.degradado !== !!b.degradado || !!a.obsoleto !== !!b.obsoleto;
     let encendido = false;
 
     // --- icono -------------------------------------------------------------
@@ -195,7 +197,7 @@
         let d = String(v.destino || '').trim();
         if (!d) return '';
         d = d.replace(/^(Barcelona|BCN)\s*[-–]\s*/i, '');
-        return d.length > 22 ? d.slice(0, 21).trimEnd() + '…' : d;
+        return d.length > 27 ? d.slice(0, 26).trimEnd() + '…' : d;
     }
 
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
@@ -224,12 +226,17 @@
             seleccionado === undefined ? fichaAbierta(mk) : !!seleccionado);
     }
     // v212: móvil bottom sheet fija (fichas.js), escritorio popup normal.
-    function enganchaTapa(mk, getHTML) {
-        const abre = () => { tapa(mk, true); reparteVehiculos(); };
-        const cierra = () => { tapa(mk, false); reparteVehiculos(); };
+    function enganchaTapa(mk, getHTML, clave) {
+        const abre = () => { tapa(mk, true); reparteVehiculos(true); };
+        const cierra = () => {
+            tapa(mk, false); reparteVehiculos(true);
+            if (window.registraCogible) window.registraCogible(null, clave);
+        };
         if (window.Fichas && window.Fichas.enganchaVehiculo)
             window.Fichas.enganchaVehiculo(mk, getHTML, abre, cierra);
-        else if (mk.bindPopup) mk.bindPopup(getHTML(), { className: 'veh-popup', closeButton: false });
+        // Popup perezoso: getHTML registra el cogible, y eso solo debe
+        // pasar al abrir ESTA ficha, no al crear cada marcador.
+        else if (mk.bindPopup) mk.bindPopup(getHTML, { className: 'veh-popup', closeButton: false });
     }
 
     function icono(v) {
@@ -238,9 +245,12 @@
         const dest = denominacion(v);
         // Abajo, a dónde va y el retraso. Si está parado en la estación, las
         // barritas de pausa en vez del retraso.
+        // v216: degradado/obsoleto no presume de directo: sin retraso en la
+        // cápsula y sin pulse (veh-obsoleto), como ya declara su ficha.
+        const noFiable = !!(v.degradado || v.obsoleto);
         const cola = v.parado
             ? `<i class="veh-stop" title="${esc(T('parado en la estación'))}"></i>`
-            : (v.retraso > 0 ? `<span class="veh-t veh-mal">+${v.retraso}</span>` : '');
+            : (!noFiable && v.retraso > 0 ? `<span class="veh-t veh-mal">+${v.retraso}</span>` : '');
         const abajo = (dest || cola)
             ? `<span class="veh-r2">${dest ? `<span class="veh-d">${esc(dest)}</span>` : ''}${cola}</span>`
             : '';
@@ -251,7 +261,7 @@
         // confundirlos ni de lejos.
         return L.divIcon({
             className: 'veh-icon veh-' + v.red,
-            html: `<div class="veh${v.parado ? ' veh-parado' : ''}" style="--c:${c};--ct:${tinta(c)};--cg:${sobreBlanco(c)}">
+            html: `<div class="veh${v.parado ? ' veh-parado' : ''}${noFiable ? ' veh-obsoleto' : ''}" style="--c:${c};--ct:${tinta(c)};--cg:${sobreBlanco(c)}">
                      ${abajo}
                      <b class="veh-l">${esc(v.linea)}</b>
                      <span class="veh-chapa">
@@ -416,7 +426,7 @@
     // su hora (segundos) y siguiente parada con cuenta atrás viva en
     // minutos y segundos. El diseño vive en fichas.js, compartido con
     // bus/metro estimados.
-    function ficha(v, vivo) {
+    function ficha(v, vivo, registra) {
         const c = colorDe(v.linea, v.red);
         const chips = [];
         // Sin dato de retraso no se afirma «en hora»: chip fuera.
@@ -457,12 +467,17 @@
             // v214: «Voy a cogerlo» también en trenes GPS; app.js encadena
             // las estaciones reales de la línea hacia su destino.
             coger: !!((v.parado || v.siguiente) && v.destino && window.registraCogible),
+            cogerClave: 'v:' + v.id,
             chips
         };
-        if (datos.coger) window.registraCogible({
-            linea: v.linea, destino: v.destino, color: c, modo: 'RAIL', red: v.red,
-            siguiente: v.parado || v.siguiente, sigCodigo: v.parado ? '' : (v.sigCodigo || ''),
-            eta: datos.llegaEn });
+        // v216: solo la ficha abierta (o la que se está abriendo) registra
+        // su cogible; un refresco de otro tren jamás pisa el tuyo.
+        if (datos.coger && (registra || (vivo && fichaAbierta(vivo.marker))))
+            window.registraCogible({
+                clave: datos.cogerClave,
+                linea: v.linea, destino: v.destino, color: c, modo: 'RAIL', red: v.red,
+                siguiente: v.parado || v.siguiente, sigCodigo: v.parado ? '' : (v.sigCodigo || ''),
+                eta: datos.llegaEn });
         if (window.Fichas && window.Fichas.vehiculoHTML) return window.Fichas.vehiculoHTML(datos);
         return `<div class="veh-pop" style="--c:${c};--ct:${tinta(c)};--cg:${sobreBlanco(c)}">`
             + `<div class="vp-h"><span class="vp-l">${esc(v.linea)}</span></div></div>`;
@@ -512,6 +527,10 @@
         return { lat: vivo.crudo[0], lon: vivo.crudo[1], cuando: vivo.crudoDesde || vivo.visto };
     }
 
+    // v216: huella de la flota FGC. Si ODS/caché repite el payload entero
+    // (posiciones, siguientes y horas) más de 100 s, es dato congelado:
+    // se marca obsoleto con su hora real en vez de fingir GPS fresco.
+    let huellaFgc = '', huellaFgcDesde = 0;
     async function deFgc() {
         const base = `${fgcApi()}/posicionament-dels-trens/records?limit=100`;
         const campos = 'id,lin,geo_point_2d,desti,properes_parades,estacionat_a,en_hora,ut,'
@@ -624,6 +643,12 @@
             v.parado = paradoFgc;
             delete v._idCrudo;
             delete v._estacionat;
+        }
+        const huella = lista.map(v => [v.id, v.lat, v.lon, v.siguiente, v.eta, v.parado].join(',')).join(';');
+        const ahoraHuella = Date.now();
+        if (huella !== huellaFgc) { huellaFgc = huella; huellaFgcDesde = ahoraHuella; }
+        if (lista.length && ahoraHuella - huellaFgcDesde > 100000) {
+            for (const v of lista) { v.obsoleto = true; v.datoHora = huellaFgcDesde; }
         }
         return lista;
     }
@@ -916,6 +941,8 @@
             // se queda donde estaba, la ficha envejece («Dato obsoleto»)
             // y barreLosIdos lo retira si nunca vuelve el dato fresco.
             if (v.obsoleto) {
+                if (iconoCambia(vivo.datos, v)) { vivo.marker.setIcon(icono(v)); tapa(vivo.marker); }
+                vivo.datos = { ...vivo.datos, obsoleto: true, degradado: v.degradado || vivo.datos.degradado };
                 if (fichaAbierta(vivo.marker))
                     actualizaFicha(vivo.marker, ficha(vivo.datos, vivo));
                 return;
@@ -1080,11 +1107,11 @@
         }
         const proy0 = proyectaGPS(v, v.lat, v.lon);
         const pos0 = proy0 ? [proy0.lat, proy0.lon] : [v.lat, v.lon];
-        const marker = L.marker(pos0, { icon: icono(v), zIndexOffset: v.red === 'fgc' ? 950 : 900, interactive: true });
+        const marker = L.marker(pos0, { icon: icono(v), zIndexOffset: v.red === 'fgc' ? 950 : 900, interactive: true, keyboard: false });
         enganchaTapa(marker, () => {
             const vivo = vivos.get(v.id);
-            return ficha(vivo && vivo.datos ? vivo.datos : v, vivo);
-        });
+            return ficha(vivo && vivo.datos ? vivo.datos : v, vivo, true);
+        }, 'v:' + v.id);
         marker.addTo(capa);
         // Primera aparición desde flota obsoleta: se pinta (ante la duda,
         // pintar), pero nace ya viejo en la ficha y caduca si no llega
@@ -1151,8 +1178,11 @@
             // tampoco se rejuvenece su visto: antes un tren desaparecido
             // con la ficha abierta era inmortal y su ficha decía «GPS en
             // vivo · ahora mismo» para siempre.
-            if (fichaAbierta(v.marker)) return;
             if (v.visto < limite) {
+                // Vehículo escapado con la sheet abierta: se cierra, no se
+                // queda una ficha huérfana de un tren que ya no está.
+                if (window.Fichas && window.Fichas.cierraVehiculo)
+                    window.Fichas.cierraVehiculo(v.marker);
                 if (capa) capa.removeLayer(v.marker);
                 vivos.delete(id);
             }
@@ -1211,6 +1241,7 @@
             return;
         }
         pidiendo = true;
+        const gen = ++tiraGen;
         try {
             const b = m.getBounds().pad(0.35);
             ultimaZona = b;
@@ -1221,15 +1252,23 @@
             // (FGC/ODS) retenía también a la rápida y, si abortaba, el
             // ciclo entero parecía sin trenes de esa red.
             const pinta = lista => {
+                if (gen !== tiraGen) return;   // llegó tras el plazo: fuera
                 lista.filter(v => b.contains([v.lat, v.lon])).forEach(coloca);
                 barreLosIdos();
                 destaca();
                 aplicaCapas();
                 reparteVehiculos();
             };
-            await Promise.all([
-                pedirFgc ? deFgc().then(pinta).catch(e => console.warn('[en marcha] FGC', e.message)) : Promise.resolve(),
-                pedirRenfe ? deRenfe(bbox).then(pinta).catch(e => console.warn('[en marcha] Renfe', e.message)) : Promise.resolve()
+            // Plazo total: FGC paginado puede encadenar reintentos de 15 s;
+            // sin tope, `pidiendo` quedaba secuestrado minutos y no entraba
+            // ningún refresco nuevo. A los 25 s se libera y lo tardío se
+            // descarta por generación.
+            await Promise.race([
+                Promise.all([
+                    pedirFgc ? deFgc().then(pinta).catch(e => console.warn('[en marcha] FGC', e.message)) : Promise.resolve(),
+                    pedirRenfe ? deRenfe(bbox).then(pinta).catch(e => console.warn('[en marcha] Renfe', e.message)) : Promise.resolve()
+                ]),
+                new Promise(r => setTimeout(() => { if (gen === tiraGen) tiraGen++; r(); }, 25000))
             ]);
         } finally { pidiendo = false; }
     }
@@ -1304,7 +1343,18 @@
     // antisolape NUNCA desplaza la cápsula: solo la compacta (sin destino,
     // chapa menor) cuando hay vecinos o pisa una estación. El ancla —punta
     // y punto— queda sobre la línea antes y después de abrir la ficha.
-    function reparteVehiculos() {
+    let repartoTimer = null, ultimoRepartoGlobal = 0;
+    function reparteVehiculos(forzado) {
+        // v216: throttle global con trailing: desliza/moveend/refrescos lo
+        // pedían a la vez y cada pasada recorre todos los marcadores.
+        const ahoraRep = Date.now();
+        if (!forzado && ahoraRep - ultimoRepartoGlobal < 140) {
+            if (!repartoTimer) repartoTimer = setTimeout(() => {
+                repartoTimer = null; reparteVehiculos(true);
+            }, 150);
+            return;
+        }
+        ultimoRepartoGlobal = ahoraRep;
         const m = elMapa();
         if (!m || !m.latLngToContainerPoint) return;
         const todos = [
@@ -1366,7 +1416,7 @@
         get cuantos() { return vivos.size; },
         _test: { estaParado, situacion, perfilDesliza, perfilDerivada, durDesliza,
             etaMs, etaUtil, esImplausible, iconoCambia, idEstableSinId,
-            coloca, barreLosIdos, deFgc, deRenfe, ficha, registraSalida, vivos,
+            coloca, barreLosIdos, deFgc, deRenfe, ficha, icono, registraSalida, vivos,
             sanidadRenfe, horaFlotaMs },
         apaga() {
             encendido = false;

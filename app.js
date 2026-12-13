@@ -181,6 +181,18 @@
                 'I do not have this vehicle\'s route to choose a destination.'
         });
 
+        // v216 (auditorías: cogible con clave, He baixat)
+        Object.assign(I18N.ca, {
+            'He bajado': 'He baixat',
+            'Ese vehículo ya no está: vuelve a tocarlo en el mapa.':
+                'Aquest vehicle ja no hi és: torna a tocar-lo al mapa.'
+        });
+        Object.assign(I18N.en, {
+            'He bajado': 'I have got off',
+            'Ese vehículo ya no está: vuelve a tocarlo en el mapa.':
+                'That vehicle is gone: tap it on the map again.'
+        });
+
         // v184 (ficha de vehículo: salida con hora y cuenta atrás viva)
         Object.assign(I18N.ca, {
             'Salió de': 'Va sortir de',
@@ -482,6 +494,9 @@
             // El icono es SVG con una variante por capa: se cambia el estado,
             // no se reescribe el botón con un emoji.
             b.dataset.capa = mapaBase;
+            b.setAttribute('aria-label', t('Cambiar capa del mapa') + ': ' + t(
+                mapaBase === 'callejero' ? '🗺️ Mapa callejero'
+                : mapaBase === 'satelite' ? '🛰️ Vista satélite' : '🚇 Plano de transporte'));
         }
 
         function applyMapTheme() {
@@ -660,7 +675,7 @@
                 (est ? `<br>${t('Posición calculada')}` : '');
             if (!miMarcador) {
                 userMarkerLayer.clearLayers();   // fuera cualquier marca vieja
-                miMarcador = L.marker([lat, lon], { icon: iconoMiPosicion(c, est), zIndexOffset: 3000 })
+                miMarcador = L.marker([lat, lon], { icon: iconoMiPosicion(c, est), zIndexOffset: 3000, keyboard: false, interactive: false })
                     .addTo(userMarkerLayer)
                     .bindPopup(textoMarca);
                 miMarcadorClave = c; miMarcadorEstimado = est;
@@ -757,8 +772,15 @@
             applyI18n();
             tmbAvisos().catch(() => {});   // lo que hoy está cortado, listo antes de buscar
             ensureAccesos().catch(() => {});
-            setInterval(renderCommute, 120000);
+            setInterval(() => { if (!document.hidden) renderCommute(); }, 120000);
             midoCabecera();
+            // v216: la hint pill se retira sola (6 s) o al primer toque del mapa.
+            const hintPill = document.querySelector('.map-hint-pill');
+            if (hintPill) {
+                const retiraHint = () => hintPill.classList.add('fuera');
+                setTimeout(retiraHint, 6000);
+                document.addEventListener('pointerdown', retiraHint, { once: true, passive: true });
+            }
             prepararBotonCasa();
             prepararFabCasa();
             renderHomeRow();
@@ -934,6 +956,7 @@
             secondsLeft = REFRESH_SECONDS;
             updateProgress();
             countdownInterval = setInterval(() => {
+                if (document.hidden) return;   // v216: en fondo ni cuenta ni pide
                 secondsLeft--;
                 if (secondsLeft <= 0) {
                     secondsLeft = REFRESH_SECONDS;
@@ -1208,7 +1231,9 @@
         }
         function showToast(msg) {
             let t = document.querySelector('.toast');
-            if (!t) { t = document.createElement('div'); t.className = 'toast'; document.body.appendChild(t); }
+            if (!t) { t = document.createElement('div'); t.className = 'toast';
+                t.setAttribute('role', 'status'); t.setAttribute('aria-live', 'polite');
+                t.setAttribute('aria-atomic', 'true'); document.body.appendChild(t); }
             t.innerText = msg;
             requestAnimationFrame(() => t.classList.add('show'));
             clearTimeout(t._timer);
@@ -1273,6 +1298,7 @@
 
         // Cuenta atrás de los tramos de una ruta ("en 6 min", "¡sale ya!")
         setInterval(() => {
+            if (document.hidden) return;
             document.querySelectorAll('.leg-eta[data-leave]').forEach(el => {
                 const at = parseInt(el.dataset.leave, 10);
                 const txt = leaveText(at);
@@ -1283,6 +1309,7 @@
 
         // Cuenta atrás en vivo: entre refresco y refresco, los tiempos avanzan solos
         setInterval(() => {
+            if (document.hidden) return;
             document.querySelectorAll('.bus-time[data-arrive]').forEach(el => {
                 const arriveAt = parseInt(el.dataset.arrive, 10);
                 const secs = Math.round((arriveAt - Date.now()) / 1000);
@@ -1422,7 +1449,7 @@
                                 <div class="bus-dest-label">${t('hacia')}${
                                     d.op && diOperador ? `<span class="bus-op" title="${esc(d.op)}">${esc(nombreOperador(d.op))}</span>` : ''}</div>
                                 <div class="bus-dest">${esc(d.dest)}</div>
-                                ${d.next ? `<div class="bus-next">${esc(d.next)}</div>` : ''}
+                                <!-- v216: sin d.next: cada salida ya es su tarjeta (v213) -->
                                 ${d.occ ? `<div class="occ-badge ${d.occ.high ? 'occ-high' : ''}">${d.occ.icon || '👥'} ${esc(d.occ.label)}${barrasCoches(d.occ.coches)}</div>` : ''}
                                 ${d.alert ? `<div class="occ-badge occ-high" title="${esc(d.alert)}">⚠️ ${esc(d.alert.length > 64 ? d.alert.slice(0, 63) + '…' : d.alert)}</div>` : ''}
                             </div>
@@ -4001,7 +4028,7 @@
             await pintarLiveLine();
             if (miHoja !== lineSheetSeq || !liveLine) return;   // se cerró cargando
             clearInterval(liveTimer);
-            liveTimer = setInterval(pintarLiveLine, 30000);   // los trenes se mueven solos
+            liveTimer = setInterval(() => { if (!document.hidden) pintarLiveLine(); }, 30000);
         }
 
         function closeLiveLine() {
@@ -4210,6 +4237,7 @@
                     const porDelante = i > (iAqui >= 0 ? iAqui : 0);
                     latlngs.push([n.lat, n.lon]);
                     const mk = L.circleMarker([n.lat, n.lon], {
+                        keyboard: false,
                         radius: (isFirst || isLast || n.hl) ? 7 : 4.5,
                         color: dotColor, fillColor: '#fff', fillOpacity: 1, weight: 3
                     }).bindPopup(`<b>${esc(n.name)}</b>` + (porDelante
@@ -4338,7 +4366,12 @@
         let cogibleActual = null;   // lo registra la ficha abierta
         let cogerSel = null;        // { info, nodes, sube } mientras eliges
         let cogerEl = null;
-        window.registraCogible = info => { cogibleActual = info || null; };
+        window.registraCogible = (info, clave) => {
+            // Limpiar solo si es el tuyo: cerrar la ficha anterior al abrir
+            // otra no debe borrar el cogible recién registrado.
+            if (!info && clave && cogibleActual && cogibleActual.clave !== clave) return;
+            cogibleActual = info || null;
+        };
 
         // Estaciones reales que le quedan a un tren GPS: se encadena
         // estación a estación de su línea hacia la terminal (como
@@ -4411,9 +4444,15 @@
         window.cierraCoger = cierraCoger;
 
         // Toque 1: «Voy a cogerlo» -> solo destinos siguientes.
-        function cogerVehiculo() {
+        function cogerVehiculo(clave) {
             const info = cogibleActual;
-            if (!info) return;
+            // v216 P0: el botón valida la clave de su ficha. Si un refresco
+            // registró otro vehículo, no se coge ese otro bus por error.
+            if (!info || (clave && info.clave !== clave)) {
+                if (typeof showToast === 'function')
+                    showToast(t('Ese vehículo ya no está: vuelve a tocarlo en el mapa.'));
+                return;
+            }
             const nodes = (info.nodes && info.nodes.length >= 2)
                 ? info.nodes : nodosTrenCogible(info);
             if (!nodes || nodes.length < 2) {
@@ -4446,8 +4485,7 @@
             };
             el.setAttribute('aria-label', t('¿Dónde bajas?'));
             el.innerHTML =
-                '<div class="vehiculo-sheet-asa" aria-hidden="true"></div>'
-                + `<button type="button" class="coger-cerrar" aria-label="${esc(t('Cerrar'))}" onclick="cierraCoger()">✕</button>`
+                `<button type="button" class="coger-cerrar" aria-label="${esc(t('Cerrar'))}" onclick="cierraCoger()">✕</button>`
                 + '<div class="coger-cab">'
                 + `<span class="coger-linea" style="--c:${esc(info.color || '#333')}">${esc(info.linea || '')}</span>`
                 + `<div class="coger-tit">${esc(t('¿Dónde bajas?'))}</div>`
@@ -7715,7 +7753,7 @@ window.PENA_CLIMA = function(it) {
             if (!p || p.lat == null) return;
             if (!destMarkerLayer) destMarkerLayer = L.layerGroup().addTo(map);
             destMarkerLayer.clearLayers();
-            L.marker([p.lat, p.lon], { icon: destIcon(), zIndexOffset: 1200 })
+            L.marker([p.lat, p.lon], { icon: destIcon(), zIndexOffset: 1200, keyboard: false })
                 .addTo(destMarkerLayer).bindPopup(`<b>${esc(p.name || '')}</b>`);
         }
 
@@ -7839,7 +7877,7 @@ window.PENA_CLIMA = function(it) {
                         : { color, weight: 5, opacity: .85 };
                     const linea = L.polyline(pts, estilo).addTo(routeLayer);
                     if (l._sinTrazado) linea.bindPopup(`<b>${esc(l.routeShortName || '')}</b><br><small>${esc(t('Sin trazado en los datos: recorrido aproximado entre paradas'))}</small>`);
-                    L.circleMarker(pts[0], { radius: 6, color, fillColor: '#fff', fillOpacity: 1, weight: 3 })
+                    L.circleMarker(pts[0], { keyboard: false, radius: 6, color, fillColor: '#fff', fillOpacity: 1, weight: 3 })
                         .bindPopup(`<b>${esc(l.from.name)}</b>`).addTo(routeLayer);
                 }
             });
@@ -7849,7 +7887,7 @@ window.PENA_CLIMA = function(it) {
                 const stops = await legStops(l).catch(() => null);
                 if (seq !== drawSeq || !stops) return;
                 const color = l.routeColor ? '#' + l.routeColor : '#da291c';
-                stops.forEach(s => L.circleMarker([s.lat, s.lon], { radius: 4.5, color, fillColor: '#fff', fillOpacity: 1, weight: 2.5 })
+                stops.forEach(s => L.circleMarker([s.lat, s.lon], { keyboard: false, radius: 4.5, color, fillColor: '#fff', fillOpacity: 1, weight: 2.5 })
                     .bindPopup(`<b>${esc(s.name)}</b>`).addTo(routeLayer));
             });
             try { map.fitBounds(routeLayer.getBounds(), { padding: [30, 30] }); } catch {}
@@ -7921,7 +7959,7 @@ window.PENA_CLIMA = function(it) {
                     map.setView([stop.lat, stop.lon], 17);
                     markersLayer.clearLayers();
                     stopMarkers = {};
-                    const marker = L.marker([stop.lat, stop.lon], { icon: stopPinIcon(stop, true) }).addTo(markersLayer);
+                    const marker = L.marker([stop.lat, stop.lon], { icon: stopPinIcon(stop, true), keyboard: false }).addTo(markersLayer);
                     marker.bindPopup(`<b>${esc(stop.name)}</b>`);
                     marker._stop = stop;
                     stopMarkers[stopKey(stop)] = marker;
@@ -8254,7 +8292,7 @@ window.PENA_CLIMA = function(it) {
             nearbyStops.forEach(stop => {
                 // metro y tram por encima: hay más paradas de bus y taparían sus señales
                 const z = stop.type === 'metro' ? 200 : (stop.type === 'tram' ? 150 : 0);
-                const marker = L.marker([stop.lat, stop.lon], { icon: stopPinIcon(stop, false), zIndexOffset: z }).addTo(markersLayer);
+                const marker = L.marker([stop.lat, stop.lon], { icon: stopPinIcon(stop, false), zIndexOffset: z, keyboard: false }).addTo(markersLayer);
                 marker.bindPopup(`<b>${esc(stop.name)}</b><br><small>${MODE_NAME[stop.type] || 'Bus'} · a ${fmtDist(stop.dist)}</small>`);
                 marker.on('click', () => {
                     map.setView([stop.lat, stop.lon], 17);
@@ -8389,6 +8427,7 @@ window.PENA_CLIMA = function(it) {
                 
                 stops.forEach(s => {
                     L.circleMarker([s.lat, s.lon], {
+                        keyboard: false,
                         radius: 4,
                         fillColor: '#ffffff',
                         fillOpacity: 1,
@@ -8522,7 +8561,7 @@ window.PENA_CLIMA = function(it) {
                     if (!stops || activeTrip !== tripRef) return;
                     const color = l.routeColor ? '#' + l.routeColor : '#0a84ff';
                     stops.forEach(s => {
-                        const m = L.circleMarker([s.lat, s.lon], { radius: 6, color, fillColor: '#fff', fillOpacity: 1, weight: 3 })
+                        const m = L.circleMarker([s.lat, s.lon], { keyboard: false, radius: 6, color, fillColor: '#fff', fillOpacity: 1, weight: 3 })
                             .bindPopup(`<div class="dep-pop"><div class="dep-pop-h">${esc(s.name)}</div><div class="dep-note">🔎 ${t('Buscando salidas…')}</div></div>`, { autoPan: false, maxWidth: 260 })
                             .addTo(tripLayer);
                         m.on('popupopen', () => onTripStopTap(li, s, m));
@@ -8556,6 +8595,9 @@ window.PENA_CLIMA = function(it) {
             const veniaSinGps = !!activeTrip.sinGps;
             activeTrip.ultimoFix = Date.now();
             activeTrip.sinGps = false;
+            // GPS recuperado: fuera la pastilla y recálculo automático con
+            // este fix (updateTripPanel/pintaEta de abajo), sin botón.
+            if (veniaSinGps) hideTripAlert();
             const lat = pos.coords.latitude, lon = pos.coords.longitude;
             userPos = { lat, lon };
             const rt = activeTrip.rt;
@@ -8638,11 +8680,22 @@ window.PENA_CLIMA = function(it) {
             if (arState.open) updateArGuide();
         }
 
+        function enEspera() {
+            const e = activeTrip && activeTrip.estado;
+            return !!(e && e.fase === 'espera')
+                || !!(activeTrip && activeTrip.it._esperaOk && e
+                    && e.fase !== 'bordo' && e.fase !== 'bajada');
+        }
         function updateTripPanel(frac, remDist, remSecs, proj) {
-            document.getElementById('tripFill').style.width = (frac * 100).toFixed(0) + '%';
-            document.getElementById('tripPct').innerText = Math.round(frac * 100) + '%';
+            // v216: esperando tu vehículo no hay progreso ni cuenta atrás
+            // honestos: el % y los minutos serían inventados (la ETA es la
+            // hora prevista del plan, ver pintaEta).
+            const espera = enEspera();
+            document.getElementById('tripFill').style.width = (espera ? 0 : frac * 100).toFixed(0) + '%';
+            document.getElementById('tripPct').innerText = espera ? '—' : Math.round(frac * 100) + '%';
             document.getElementById('tripRemDist').innerText = fmtDist(remDist);
-            document.getElementById('tripRemTime').innerText = remSecs >= 60 ? Math.round(remSecs / 60) + ' min' : Math.max(0, Math.round(remSecs)) + ' s';
+            document.getElementById('tripRemTime').innerText = espera ? '—'
+                : remSecs >= 60 ? Math.round(remSecs / 60) + ' min' : Math.max(0, Math.round(remSecs)) + ' s';
             document.getElementById('tripNext').innerHTML = nextStepHTML(proj);
             pintaEta();
             avisoParadas(proj);
@@ -8677,7 +8730,13 @@ window.PENA_CLIMA = function(it) {
             const rt = activeTrip.rt, it = activeTrip.it;
             const li = activeTrip.estado ? activeTrip.estado.legIdx : rt.segLeg[proj.seg];
             const leg = it.legs[li];
-            if (!leg || !leg.transitLeg || !activeTrip.paradas) { caja.textContent = ''; caja.classList.remove('timbre'); return; }
+            const faseAviso = activeTrip.estado && activeTrip.estado.fase;
+            // v216 P0: el timbre solo a bordo/bajada. Esperando en la parada
+            // (o andando hacia ella) no se pulsa ningún timbre.
+            if (!leg || !leg.transitLeg || !activeTrip.paradas
+                || (faseAviso !== 'bordo' && faseAviso !== 'bajada')) {
+                caja.textContent = ''; caja.classList.remove('timbre'); return;
+            }
             // paradas que quedan por delante, contando aquella en la que bajas
             const n = activeTrip.paradas.filter(p => p.li === li && p.along > proj.along + 40).length;
             const esBus = leg.mode === 'BUS';
@@ -8693,7 +8752,8 @@ window.PENA_CLIMA = function(it) {
                 txt = t('Quedan {n} paradas · bajas en {x}', { n, x: leg.to.name })
                     + (min != null ? ' · ' + t('~{m} min', { m: min }) : '');
             }
-            caja.innerHTML = (timbre ? '🔔 ' : '🚏 ') + esc(txt);
+            caja.innerHTML = (timbre ? '🔔 ' : '🚏 ') + esc(txt)
+                + (n <= 1 ? ` <button type="button" class="trip-ok trip-bajado" onclick="confirmaBajada()">${esc(t('He bajado'))}</button>` : '');
             caja.classList.toggle('timbre', timbre);
             // cada aviso, una sola vez por tramo
             const clave = li + ':' + n;
@@ -8883,10 +8943,33 @@ window.PENA_CLIMA = function(it) {
             pintaInterior();
         }
 
+        // «He baixat»: tu palabra cierra el tramo. Si el destino era la
+        // parada, el viaje se cierra directo; si queda andar, pie-final;
+        // si hay transbordo, a pie hacia el siguiente transporte.
+        function confirmaBajada() {
+            if (!activeTrip || !activeTrip.maquina || !window.Viaje || !Viaje.confirmaBajada) return;
+            activeTrip.estado = Viaje.confirmaBajada(activeTrip.maquina);
+            const fase = activeTrip.estado.fase;
+            if (fase === 'llegado') {
+                tripArrived();
+                stopTrip(true);
+                showToast(t('🎉 ¡Has llegado!'));
+                return;
+            }
+            if (activeTrip.lastProj) updateTripPanel(
+                Math.max(0, Math.min(1, activeTrip.lastProj.along / activeTrip.rt.total)),
+                Math.max(0, activeTrip.rt.total - activeTrip.lastProj.along),
+                activeTrip.lastRemSecs != null ? activeTrip.lastRemSecs : activeTrip.it.duration,
+                activeTrip.lastProj);
+            pintaInterior();
+        }
+        window.confirmaBajada = confirmaBajada;
+
         // Mientras andas hacia la parada, tu vehículo en directo (cada 20 s), y el
         // aviso de si estás esperando en la del sentido contrario: en el Eixample
         // las dos están a veinte metros, una a cada lado de la calle
         setInterval(async () => {
+            if (document.hidden) return;
             if (!activeTrip || !activeTrip.lastProj) return;
             const { it, rt, lastProj } = activeTrip;
             const li = activeTrip.estado ? activeTrip.estado.legIdx : rt.segLeg[lastProj.seg];
@@ -9066,7 +9149,7 @@ window.PENA_CLIMA = function(it) {
             activeTrip.lastRemSecs = quedaSecs;
             updateTripPanel(Math.min(1, along / rt.total), restante, quedaSecs, proj);
             centraEnVisible(pt);
-            showTripAlert(t('Sin señal GPS: posición estimada según el horario'));
+            showTripAlert(t('Sin señal GPS: posición estimada según el horario'), true);
             return true;
         }
         setInterval(avanzaEstimadoSinGps, 2000);
@@ -9088,7 +9171,7 @@ window.PENA_CLIMA = function(it) {
                 if (activeTrip.maquina) {
                     const estado = Viaje.tick(activeTrip.maquina, Date.now());
                     activeTrip.estado = estado;
-                    if (estado.sinSenal) showTripAlert(t('Sin señal GPS: sigo con tu última posición'));
+                    if (estado.sinSenal) showTripAlert(t('Sin señal GPS: sigo con tu última posición'), true);
                 }
                 return;
             }
@@ -9189,13 +9272,19 @@ window.PENA_CLIMA = function(it) {
         // Suena solo cuando el aviso CAMBIA: esto se llama en cada fix del GPS
         // y, si no, al desviarte el móvil pitaría cada segundo.
         let ultimoAviso = '';
-        function showTripAlert(msg) {
+        function showTripAlert(msg, sinGps) {
             const caja = document.getElementById('tripAlert');
             document.getElementById('tripAlertText').innerText = msg;
+            // v216: sin GPS no hay botón Recalcular: al recuperar la señal
+            // la posición/ETA se recalculan solas con el fix real.
+            caja.classList.toggle('sin-gps', !!sinGps);
             caja.style.display = 'flex';
             if (msg !== ultimoAviso) { ultimoAviso = msg; avisa('ojo', [90, 60, 90]); }
         }
-        function hideTripAlert() { document.getElementById('tripAlert').style.display = 'none'; ultimoAviso = ''; }
+        function hideTripAlert() {
+            const caja = document.getElementById('tripAlert');
+            caja.style.display = 'none'; caja.classList.remove('sin-gps'); ultimoAviso = '';
+        }
 
         function tripArrived() {
             if (!activeTrip) return;
@@ -9516,6 +9605,13 @@ window.PENA_CLIMA = function(it) {
         function pintaEta() {
             const caja = document.getElementById('tripEta');
             if (!caja || !activeTrip) return;
+            // v216: en espera la ETA es la hora prevista (endTime del plan),
+            // no ahora+duración, que fingía que ya ibas dentro.
+            if (enEspera()) {
+                const fin = activeTrip.it.endTime;
+                caja.innerText = fin ? fmtTime(fin) : '—';
+                return 0;
+            }
             const eta = etaViva();
             if (!eta) { caja.innerText = '—'; return; }
             const deriva = Math.round((eta - (activeTrip.etaPlan || activeTrip.it.endTime)) / 60000);
@@ -10010,7 +10106,8 @@ window.PENA_CLIMA = function(it) {
                 </div>
                 <div class="pi-track" style="--pi-color:${color}"><div class="pi-rail"></div>${marcadorVehiculo}${nodos}</div>
                 <div class="pi-band${claseBanda}" role="status">${esc(banda)}${!aBordo && it._esperaOk
-                    ? ` <button type="button" class="pi-ok" onclick="confirmaEmbarqueOk()">${esc(t('OK · He subido al {l}', { l: leg.routeShortName || leg.mode }))}</button>` : ''}</div>`;
+                    ? ` <button type="button" class="pi-ok" onclick="confirmaEmbarqueOk()">${esc(t('OK · He subido al {l}', { l: leg.routeShortName || leg.mode }))}</button>` : ''}${aBordo && (n <= 1 || fase === 'bajada')
+                    ? ` <button type="button" class="pi-ok" onclick="confirmaBajada()">${esc(t('He bajado'))}</button>` : ''}</div>`;
             caja.style.display = 'flex';
         }
 

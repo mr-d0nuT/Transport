@@ -552,7 +552,8 @@
         const mk = L.marker([s.lat, s.lon], {
             icon: icono(s, grande),
             zIndexOffset: esBus(s) ? 0 : 150,
-            riseOnHover: true
+            riseOnHover: true,
+            keyboard: false   // v216: cientos de paradas no son paradas de Tab
         });
         mk._tipo = s.type;
         mk._tipoIcono = tipoIcono(s);

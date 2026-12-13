@@ -6,7 +6,7 @@
             --card: #ffffff;
             --text: #12161c;
             --text-soft: #59616d;
-            --text-faint: #949cab;
+            --text-faint: #5f6b7a;   /* v216 AA: 5,4:1 sobre blanco (antes 2,8:1) */
             --border: #e6e9ef;
             --border-strong: #d5dae3;
             --chip-bg: #ffffff;
@@ -21,7 +21,7 @@
             --radius-sm: 10px;
             --radius: 15px;
             --radius-lg: 20px;
-            --ring: 0 0 0 3px color-mix(in srgb, var(--primary) 22%, transparent);
+            --ring: 0 0 0 3px color-mix(in srgb, var(--blue) 85%, transparent); /* v216 foco visible */
         }
         /* El oscuro ya no lo decide solo el sistema: el botón de la cabecera
            escribe data-tema en <html> (clar / fosc), y en modo automático lo
@@ -33,7 +33,7 @@
                 --card: #171c23;
                 --text: #f0f3f7;
                 --text-soft: #a7b0bd;
-                --text-faint: #6d7684;
+                --text-faint: #98a2b3;   /* v216 AA oscuro: 6,6:1 sobre --card */
                 --border: #262d36;
                 --border-strong: #333c47;
                 --chip-bg: #1d232b;
@@ -3492,11 +3492,6 @@ body[data-menu-izq="plegado"] .veh-pop {
     from { transform: translateY(18px); opacity: 0; }
     to { transform: translateY(0); opacity: 1; }
 }
-.vehiculo-sheet-asa {
-    flex: none; width: 44px; height: 5px; border-radius: 999px;
-    margin: 8px auto 0;
-    background: color-mix(in srgb, var(--text) 24%, transparent);
-}
 .vehiculo-sheet-cerrar {
     position: absolute; z-index: 2;
     top: 8px; right: 8px;
@@ -3523,7 +3518,7 @@ body[data-menu-izq="plegado"] .veh-pop {
 body[data-menu-izq="plegado"] .vehiculo-sheet .veh-pop {
     width: 100%; min-width: 0; max-width: none;
     box-sizing: border-box;
-    padding: 10px 58px 16px 14px;
+    padding: 14px;
     font-size: .92rem;
 }
 .vehiculo-sheet .veh-pop .vp-cab { padding-right: 0; }
@@ -3641,3 +3636,96 @@ body.coger-abierta #envivo-estado { display: none !important; }
 @media (forced-colors: active) {
     .coger-sheet, .coger-cerrar, .coger-dest { border: 1px solid ButtonText; }
 }
+
+/* ===== v216: paquete de auditorías (diseño/UX/accesibilidad) ===== */
+/* Panel de parada móvil: ancho calc(100vw - 112px) sin pisar el raíl
+   izquierdo ni los fabs; el raíl derecho se aparta lo mismo. */
+@media (max-width: 699px) {
+    .bottom-sheet[data-lado="dreta"] {
+        width: min(calc(100vw - 112px), 340px) !important;
+    }
+    body.buscando .map-fab,
+    body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .map-fab {
+        right: calc(min(calc(100vw - 112px), 340px) + 10px) !important;
+    }
+}
+/* Ficha de vehículo: sin canalón de 58px (solo la cabecera esquiva el
+   botón cerrar) y sin asa falsa que no arrastra nada. */
+.vehiculo-sheet .veh-pop,
+body[data-menu-izq="plegado"] .vehiculo-sheet .veh-pop {
+    padding: 14px 14px 16px;
+}
+.vehiculo-sheet .veh-pop .vp-cab { padding-right: 52px; }
+.coger-cab { padding: 14px 58px 10px 14px; }
+/* Hint pill bajo la cabecera (no encima) y se retira. */
+.map-hint-pill {
+    top: calc(var(--topbar-h, 64px) + 10px + env(safe-area-inset-top)) !important;
+    bottom: auto !important;
+    left: 50% !important;
+    transform: translateX(-50%) !important;
+    transition: opacity .3s ease, transform .3s ease;
+}
+.map-hint-pill.fuera { opacity: 0; pointer-events: none; transform: translate(-50%, -8px) !important; }
+/* Icono de capa plano bien visible: trazo y relleno con presencia. */
+.map-fab.capas-mapa { color: var(--text); }
+.map-fab.capas-mapa .fab-ico { width: 29px; height: 29px; stroke-width: 2.1; }
+.map-fab.capas-mapa[data-capa="transporte"] .capa-transporte path:first-child {
+    fill: var(--fab-acento); fill-opacity: .38;
+}
+/* Destino de la cápsula legible. */
+.veh-r2 { font-size: 10.5px; max-width: 168px; }
+.veh-d { max-width: 140px; white-space: nowrap; }
+/* Anillo de foco con contraste en todo lo tocable. */
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+/* Targets de icono mínimo 44px donde no rompe el layout. */
+.map-fab, #tripRecenter { min-width: 44px; min-height: 44px; }
+.tema-btn, .lang-btn, .sheet-close, .casa-dialog-x, .pi-close,
+.ar-close, .install-tanca, .trip-ok, .pi-ok { min-height: 44px; }
+.tema-btn, .sheet-close, .casa-dialog-x, .pi-close, .ar-close { min-width: 44px; }
+.capa-btn { min-height: 44px; }
+.vista-switch, .menu-izq-toggle { min-height: 44px; }
+@media (forced-colors: active) {
+    :focus-visible { outline: 3px solid Highlight; }
+}
+
+/* ===== v216b: raíl derecho pulido + pastilla sin GPS =====
+   Orden intuitivo en dos grupos con aire: buscar · cerca de mí · a casa
+   (ir a sitios) y, tras un hueco, capas · AR (ver el mapa). Recentrar
+   cierra la columna solo en viaje. Misma caja de 44px, mismo radio y
+   mismo icono de 24px en todos; casa conserva su dibujo intacto.
+   Sin tapar paneles: con ficha/sheet abierta el raíl se aparta, y con
+   panel de parada se desplaza a su izquierda (regla v216 anterior). */
+:root { --rail-top: calc(var(--topbar-h, 64px) + 12px); --rail-paso: 50px; }
+.map-fab, #tripRecenter {
+    width: 44px !important; height: 44px !important;
+    min-width: 44px; min-height: 44px;
+    border-radius: 14px;
+    right: max(12px, env(safe-area-inset-right)) !important;
+}
+.map-fab .fab-ico, #tripRecenter .fab-ico { width: 24px; height: 24px; }
+.map-fab.lupa { top: var(--rail-top) !important; }
+.map-fab.gps { top: calc(var(--rail-top) + var(--rail-paso)) !important; }
+.map-fab.casa { top: calc(var(--rail-top) + var(--rail-paso) * 2) !important; }
+.map-fab.capas-mapa { top: calc(var(--rail-top) + var(--rail-paso) * 3 + 12px) !important; }
+.map-fab.ar { top: calc(var(--rail-top) + var(--rail-paso) * 4 + 12px) !important; }
+#tripRecenter { top: calc(var(--rail-top) + var(--rail-paso) * 5 + 12px) !important; }
+@media (max-height: 620px) {
+    :root { --rail-paso: 47px; }
+    .map-fab.capas-mapa { top: calc(var(--rail-top) + var(--rail-paso) * 3 + 8px) !important; }
+    .map-fab.ar { top: calc(var(--rail-top) + var(--rail-paso) * 4 + 8px) !important; }
+    #tripRecenter { top: calc(var(--rail-top) + var(--rail-paso) * 5 + 8px) !important; }
+}
+body.vehiculo-sheet-abierta .map-fab, body.vehiculo-sheet-abierta #tripRecenter,
+body.coger-abierta .map-fab, body.coger-abierta #tripRecenter {
+    transform: translateX(64px); opacity: 0; pointer-events: none;
+}
+/* Pastilla sin GPS: pequeña, una sola línea entera en móvil, sin botón. */
+.trip-alert.sin-gps {
+    width: fit-content; max-width: 100%;
+    margin: 8px auto 0; padding: 6px 11px;
+    border-radius: 999px; gap: 0;
+    font-size: clamp(10px, 3vw, 12px); line-height: 1.25;
+    white-space: nowrap;
+}
+.trip-alert.sin-gps #tripAlertText { white-space: nowrap; }
+.trip-alert.sin-gps .trip-alert-recalcula { display: none !important; }
