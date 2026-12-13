@@ -4,8 +4,8 @@
 const fs = require('fs'), path = require('path'), assert = require('assert'), vm = require('vm');
 const ROOT = path.join(__dirname, '..'), rd = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const html = rd('index.html'), css = rd('styles.css'), fichasSrc = rd('fichas.js');
-assert(html.includes('>v218<') && html.includes('app.js?v=218') &&
-    rd('sw.js').includes('transport-bcn-v218') && rd('intro.js').includes('somhi_intro_v218'),
+assert(html.includes('>v219<') && html.includes('app.js?v=219') &&
+    rd('sw.js').includes('transport-bcn-v219') && rd('intro.js').includes('somhi_intro_v219'),
     'v214 coherente');
 
 // Layout móvil: anclada a ambos márgenes seguros, no a un marcador.

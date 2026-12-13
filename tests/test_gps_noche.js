@@ -268,16 +268,17 @@ const tren = (id, lon, extra) => Object.assign({
     const vistoF = vivoF.visto, datoF = vivoF.datoDesde;
     avanza(60000);
     T.coloca(tren('renfe:f', 1.375 + este(2000), { obsoleto: true }));
-    assert.strictEqual(vivoF.visto, vistoF, 'obsoleto no rejuvenece visto');
+    assert.strictEqual(vivoF.visto, vistoF + 60000, 'v219: obsoleto presente refresca visto, no caduca en bucle');
     assert.strictEqual(vivoF.datoDesde, datoF, 'obsoleto no rejuvenece el dato');
     assert(Math.abs(vivoF.marker.getLatLng().lng - (1.375 + este(1000))) < este(50),
         'obsoleto no mueve el icono');
     T.coloca(tren('renfe:g', 1.375 + este(1000), { obsoleto: true }));
     assert(T.vivos.get('renfe:g').datoDesde <= nowMs - 51000,
         'primera aparición obsoleta nace vieja en la ficha');
-    avanza(100000);
+    avanza(200000);
+    T.ultimaFlotaOk.renfe = nowMs;   // la fuente responde: si no viene, desapareció
     T.barreLosIdos();
-    assert(!T.vivos.has('renfe:f'), 'sin dato fresco en 2,5 min, fuera');
+    assert(!T.vivos.has('renfe:f'), 'ausente del payload 2,5 min, fuera');
     console.log('ok flota obsoleta tratada como dato viejo');
 
     // --- sin camino por la vía: encajar en la línea, no recta ---
@@ -379,7 +380,7 @@ const tren = (id, lon, extra) => Object.assign({
 
     // --- zoom fuera no destruye identidad ---
     const antes = T.vivos.size;
-    zoom = 8;
+    zoom = 7;   // v219: a zoom 8 regional ya se ven
     fetchImpl = async url => String(url).includes('/renfe/flota')
         ? { ok: true, status: 200, json: async () => ({ trenes: [] }) }
         : { ok: true, status: 200, json: async () => ({ total_count: 0, results: [] }) };

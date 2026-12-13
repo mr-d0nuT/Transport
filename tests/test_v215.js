@@ -158,11 +158,11 @@ const T = sandbox.Vehiculos._test;
 
     // --- invariantes de versión y relé ---
     const idx = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-    assert(idx.includes('v218') && idx.includes('?v=218'), 'index v218');
-    assert(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('218'), 'sw v218');
+    assert(idx.includes('v219') && idx.includes('?v=219'), 'index v219');
+    assert(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('219'), 'sw v219');
     const relay = fs.readFileSync(path.join(ROOT, 'relay/worker.js'), 'utf8');
     assert(relay.includes('flotaHoraVista') && relay.includes('90000'),
         'relé marca obsoleta la hora congelada');
-    console.log('ok v218 coherente');
+    console.log('ok v219 coherente');
     console.log('test_v215 OK');
 })().catch(e => { console.error(e); process.exit(1); });
