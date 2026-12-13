@@ -19,9 +19,9 @@ assert(app.includes("matchMedia('(orientation: landscape)')") &&
     'listener de cambio de orientación');
 assert(app.includes('pintaInterior();   // si ya abre en horizontal'),
     'repinta interior si abre ya en horizontal');
-assert(html.includes('>v220<') && html.includes('app.js?v=220') &&
-       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v220') &&
-       fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v220'),
+assert(html.includes('>v221<') && html.includes('app.js?v=221') &&
+       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v221') &&
+       fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v221'),
     'v202 coherente');
 
 // --- Centro visible + estimación: funciones reales de app.js ---

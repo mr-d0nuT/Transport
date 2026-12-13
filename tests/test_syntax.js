@@ -125,7 +125,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v220'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v221'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -149,8 +149,8 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v220<') &&
-    swSrc.includes('transport-bcn-v220') && swSrc.includes("const VER = 'v=219'"),
+assert(html.includes('<html lang="ca">') && html.includes('>v221<') &&
+    swSrc.includes('transport-bcn-v221') && swSrc.includes("const VER = 'v=221'"),
     'document, versió i caché en v215 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
@@ -348,7 +348,7 @@ const capas160 = fs.readFileSync(path.join(ROOT, 'capas.js'), 'utf8');
 assert(capas160.includes('CATALOGO') && capas160.includes('cl-reintenta') && !capas160.includes("'<span class=\"cl-vacio\">—</span>'"),
     'panel de líneas nunca vacío con un guion');
 assert(capas160.includes('estado[m.id] = !on(m.id);') && capas160.includes('pideGeometria(m.id);'),
-    'v220: toque alterna cualquier modo y al encender pide geometría');
+    'v221: toque alterna cualquier modo y al encender pide geometría');
 assert(cssSrc.includes('env(safe-area-inset-right)') && cssSrc.includes('.map-fab.casa'),
     'raíl con safe-areas, casa visible');
 assert(appSrc.includes('fichaTrenVivo') && appSrc.includes('<button type="button" class="lv-train'),
@@ -491,8 +491,8 @@ assert(net175.includes("['bus', pintaBus]") && net175.includes('Promise.all(fuen
     'v175: bus pedido desde el arranque y fuentes en paralelo');
 assert(net175.includes('aplicaZoom();   // la capa, al mapa desde el primer momento'),
     'v175: capa de trazados en el mapa ya, no al final');
-assert(net175.includes('opacity: flojo ? .88 : 1') && net175.includes('base: 4.6'),
-    'v175: colores legibles, bus/AMB casi opacos y trazo grueso');
+assert(net175.includes('opacity: naceVisible ? (flojo ? .88 : 1) : 0') && net175.includes('base: 4.6'),
+    'v175: colores legibles, bus/AMB casi opacos y trazo grueso; v221: nace apagada si el modo lo está');
 assert(capas175.includes('tram: 1 }; // v175'),
     'v175: tram encendido al abrir como el resto');
 console.log('✓ v175: líneas de colores al abrir');

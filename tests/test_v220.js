@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-/* v220: Josep preguntó si el bus verde y el azul eran el mismo, y el
+/* v221: Josep preguntó si el bus verde y el azul eran el mismo, y el
    filtro izquierdo no funcionaba bien. Verde = altres busos de
    Catalunya (CAT); azul = España · NAP (ES). Y TODOS los iconos igual:
    toque = activar/desactivar, pulsación larga = panel de líneas
@@ -208,7 +208,7 @@ assert.ok(rd('paradas.js').includes('window.Capas.lineaOn(mk._modoCapa, l)'), 'p
 const css = rd('styles.css'), app = rd('app.js');
 assert.ok(css.includes('.capa-btn .capa-sigla'), 'sigla CSS');
 assert.ok(app.includes('Busos de tot Espanya') && app.includes('Buses across Spain'), 'traducciones');
-assert.ok(rd('index.html').includes('>v220<') && rd('sw.js').includes('v220'), 'v220 coherente');
-assert.ok(rd('.github/workflows/ci.yml').includes('test_v220.js'), 'CI v220');
+assert.ok(rd('index.html').includes('>v221<') && rd('sw.js').includes('v221'), 'v221 coherente');
+assert.ok(rd('.github/workflows/ci.yml').includes('test_v221.js'), 'CI v221');
 
-console.log('test_v220 OK: CAT/ES distintos, toque alterna, larga aísla, Tots/Cap, sin parpadeo');
+console.log('test_v221 OK: CAT/ES distintos, toque alterna, larga aísla, Tots/Cap, sin parpadeo');
