@@ -40,12 +40,12 @@
         { id: 'metro',  marca: 'metro', icono: 'Ⓜ', nombre: 'Metro',        color: '#e03131', paradas: ['metro'] },
         { id: 'bus',    marca: 'tmb',   icono: '🚌', nombre: 'Bus TMB',      color: '#f03e3e', paradas: ['bus'] },
         { id: 'amb',    marca: 'amb',   icono: '🚌', nombre: 'Bus AMB',      color: '#f76707', paradas: [] },
-        { id: 'altres', marca: 'cbus',  icono: '🚌', nombre: 'Altres busos', color: '#12b76a', paradas: ['hbus', 'cbus'] },
+        { id: 'altres', marca: 'cbus',  icono: '🚌', nombre: 'Altres busos de Catalunya', sigla: 'CAT', color: '#12b76a', paradas: ['hbus', 'cbus'] },
         { id: 'tram',   marca: 'tram',  icono: '🚋', nombre: 'Tram',         color: '#00a896', paradas: ['tram'] },
         // España entera desde el NAP, por celdas del viewport (nap.js).
         // Arranca encendida: fuera de Catalunya es la única red que hay, y
         // dentro manda la fuente propia (paradas.js descarta la duplicada).
-        { id: 'nap',    marca: 'cbus',  icono: '🚌', nombre: 'España · NAP', color: '#3b82f6', paradas: ['nap'] }
+        { id: 'nap',    marca: 'cbus',  icono: '🚌', nombre: 'Busos de toda España · NAP', sigla: 'ES', color: '#3b82f6', paradas: ['nap'] }
     ];
     // v2: antes 'tren' era un único botón para Renfe y FGC.
     const LLAVE = 'somhi_capas_v2';
@@ -116,9 +116,6 @@
     // estado guardado corrupto o de una sesión de pruebas apagaba bus,
     // metro y trenes para siempre y parecía que no había transporte).
     const VIVOS = { renfe: 1, fgc: 1, metro: 1, bus: 1, amb: 1, tram: 1 }; // v175: tram y sus líneas, al abrir
-    // Quién funciona como interruptor de un toque (sin desplegable) y quién
-    // abre su lista de líneas.
-    const INTERRUPTOR = { tram: 1, altres: 1 };
     const estado = {};
     MODOS.forEach(m => { estado[m.id] = !APAGADOS[m.id]; });
     // Lo guardado con el botón «tren» de antes vale para los dos que salieron
@@ -222,7 +219,7 @@
         // Reserva honesta: si el trazado aún no ha cargado (o TMB falló), el
         // panel no puede salir vacío con un «—»: las líneas conocidas de la
         // red se pueden encender/apagar igual y mandan en cuanto haya geometría.
-        if (!vistas.size && CATALOGO[modo]) CATALOGO[modo].forEach(([n,c]) => apunta(n,c));
+        if (CATALOGO[modo]) CATALOGO[modo].forEach(([n,c]) => apunta(n,c)); // siempre: aislar no puede borrar la visible de la lista
         if (modo === 'bus' && catalogoBus) catalogoBus.forEach(([n,c]) => { if (!/^L\d+N?S?$/.test(n) && n !== 'FM') apunta(n,c); });
         return [...vistas.entries()]
             .map(([nombre, color]) => ({ nombre, color }))
@@ -334,10 +331,65 @@
         // se abría y desaparecía sin dejar elegir. Quieto mientras se usa.
         if (abierto === 'nap') return;
         if (e && e.detail === 'bus-error') return;
-        const p = document.querySelector('.capas-lineas');
-        if (p && p.querySelector('.cl-chip')) return;   // ya hay líneas: quieto
-        abre(abierto, botonAbierto, true);
+        // v220: la geometría que llega tarde completa la lista EN EL
+        // SITIO (mismo panel, mismo scroll), sin parpadeo ni perder toque.
+        actualizaPanel();
     });
+    function actualizaPanel() {
+        if (!abierto || abierto === 'nap' || !botonAbierto) return;
+        const p = document.querySelector('.capas-lineas');
+        if (!p || !document.body.contains(botonAbierto)) return;
+        const rejilla = p.querySelector('.cl-rejilla');
+        if (!rejilla) return;
+        const scroll = rejilla.scrollTop;
+        pintaChips(abierto, botonAbierto, rejilla);
+        rejilla.scrollTop = scroll;
+        const btnTodas = p.querySelector('.cl-todas');
+        if (btnTodas) {
+            const lista = lineasDe(abierto);
+            const fuera = !on(abierto) || (lista.length > 0 && lista.every(l => !lineaOn(abierto, l.nombre)));
+            const T = t => (typeof window.t === 'function' ? window.t(t) : t);
+            btnTodas.textContent = T(fuera ? 'Todos' : 'Ninguno');
+        }
+        refrescaBotones();
+    }
+    function pintaChips(modo, boton, rejilla) {
+        const T = t => (typeof window.t === 'function' ? window.t(t) : t);
+        rejilla.innerHTML = '';
+        const lista = lineasDe(modo);
+        if (!lista.length) {
+            const b = document.createElement('button');
+            b.type = 'button'; b.className = 'cl-vacio cl-reintenta';
+            b.textContent = T('Cargando líneas… toca para reintentar');
+            b.addEventListener('click', () => { pideGeometria(modo); actualizaPanel(); });
+            rejilla.appendChild(b);
+            return;
+        }
+        lista.forEach(l => {
+            const c = document.createElement('button');
+            c.type = 'button';
+            const viva = on(modo) && lineaOn(modo, l.nombre);
+            c.className = 'cl-chip' + (viva ? ' on' : '');
+            c.style.setProperty('--c', l.color);
+            c.textContent = l.nombre;
+            c.title = l.nombre; c.dataset.linea = l.nombre;
+            c.setAttribute('aria-pressed', String(viva));
+            c.addEventListener('click', () => {
+                const todas = lineasDe(modo).map(x => x.nombre);
+                if (!on(modo)) {
+                    estado[modo] = true;
+                    ocultas[modo] = new Set(todas.filter(n => n !== l.nombre));
+                } else if (!ocultas[modo].size && todas.length > 1) {
+                    ocultas[modo] = new Set(todas.filter(n => n !== l.nombre));
+                } else if (ocultas[modo].size === todas.length - 1 && !ocultas[modo].has(l.nombre)) {
+                    ocultas[modo].clear();
+                } else if (ocultas[modo].has(l.nombre)) ocultas[modo].delete(l.nombre);
+                else ocultas[modo].add(l.nombre);
+                avisa(); actualizaPanel();
+            });
+            rejilla.appendChild(c);
+        });
+    }
     function abre(modo, boton, sinPedir) {
         botonAbierto = boton;
         cierra();
@@ -385,14 +437,7 @@
         cab.appendChild(btnCerrar);
         // v173: tocar chips actualiza en el sitio, sin recrear el panel
         // (recrear = parpadeo, perder el scroll y perder el toque en móvil).
-        const repintaChips = () => {
-            p.querySelectorAll('.cl-chip').forEach(ch => {
-                ch.classList.toggle('on', on(modo) && lineaOn(modo, ch.dataset.linea));
-            });
-            const fuera = !on(modo) || (lista.length > 0 && lista.every(l => !lineaOn(modo, l.nombre)));
-            btnTodas.textContent = T(fuera ? 'Todos' : 'Ninguno');
-            refrescaBotones();
-        };
+        const repintaChips = () => actualizaPanel();
         btnTodas.addEventListener('click', () => {
             const fuera = !on(modo) || (lista.length > 0 && lista.every(l => !lineaOn(modo, l.nombre)));
             if (fuera) { estado[modo] = true; ocultas[modo].clear(); }
@@ -403,39 +448,7 @@
 
         const rejilla = document.createElement('div');
         rejilla.className = 'cl-rejilla';
-        if (!lista.length) {
-            const b = document.createElement('button');
-            b.type = 'button'; b.className = 'cl-vacio cl-reintenta';
-            b.textContent = T('Cargando líneas… toca para reintentar');
-            b.addEventListener('click', () => { pideGeometria(modo); abre(modo, boton); });
-            rejilla.appendChild(b);
-        }
-        lista.forEach(l => {
-            const c = document.createElement('button');
-            c.type = 'button';
-            const viva = on(modo) && lineaOn(modo, l.nombre);
-            c.className = 'cl-chip' + (viva ? ' on' : '');
-            c.style.setProperty('--c', l.color);
-            c.textContent = l.nombre;
-            c.title = l.nombre; c.dataset.linea = l.nombre;
-            c.addEventListener('click', () => {
-                // «Seleccionar L1» tiene que enseñar la L1, no apagarla:
-                // con todas encendidas, tocar una la aísla; tocándola
-                // aislada vuelven todas; en cualquier otro estado, alterna.
-                const todas = lineasDe(modo).map(x => x.nombre);
-                if (!on(modo)) {
-                    estado[modo] = true;
-                    ocultas[modo] = new Set(todas.filter(n => n !== l.nombre));
-                } else if (!ocultas[modo].size && todas.length > 1) {
-                    ocultas[modo] = new Set(todas.filter(n => n !== l.nombre));
-                } else if (ocultas[modo].size === todas.length - 1 && !ocultas[modo].has(l.nombre)) {
-                    ocultas[modo].clear();
-                } else if (ocultas[modo].has(l.nombre)) ocultas[modo].delete(l.nombre);
-                else ocultas[modo].add(l.nombre);
-                avisa(); repintaChips();
-            });
-            rejilla.appendChild(c);
-        });
+        pintaChips(modo, boton, rejilla);
         p.appendChild(rejilla);
 
         // Las 116 líneas de TMB no están cargadas hasta que alguien las pide:
@@ -443,10 +456,7 @@
         // y líneas como el 47 no aparecían por ningún lado.
         if (!sinPedir) pideGeometria(modo);
         if (modo === 'bus' && !catalogoBus) {
-            cargaCatalogoBus().then(() => {
-                const p2 = document.querySelector('.capas-lineas');
-                if (abierto === 'bus' && document.body.contains(boton) && !(p2 && p2.querySelector('.cl-chip'))) abre('bus', boton, true);
-            });
+            cargaCatalogoBus().then(() => { if (abierto === 'bus') actualizaPanel(); });
         }
 
         ['pointerdown','touchstart','mousedown','click','dblclick'].forEach(ev =>
@@ -454,7 +464,9 @@
         const ctl = boton.closest('.capas-ctl');
         ctl.parentNode.appendChild(p);
         const r = boton.getBoundingClientRect(), rc = ctl.parentNode.getBoundingClientRect();
-        p.style.top = Math.max(0, r.top - rc.top) + 'px';
+        const altoVentana = (typeof window.innerHeight === 'number' && window.innerHeight) || 0;
+        const maxTop = altoVentana ? Math.max(0, altoVentana - (p.offsetHeight || 0) - 8) : Infinity;
+        p.style.top = Math.min(Math.max(0, r.top - rc.top), maxTop) + 'px';
         p.style.left = (r.right - rc.left + 8) + 'px';
         refrescaBotones();
     }
@@ -487,51 +499,55 @@
             b.className = 'capa-btn' + (on(m.id) ? ' on' : '');
             b.dataset.modo = m.id;
             if (m.color) b.style.setProperty('--modo', m.color);
-            const marca = window.Logos && window.Logos.insignia(m.marca, null, m.nombre);
+            const T = t => (typeof window.t === 'function' ? window.t(t) : t);
+            const marca = window.Logos && window.Logos.insignia(m.marca, null, T(m.nombre));
             if (marca) b.innerHTML = marca; else b.textContent = m.icono;
-            b.title = m.nombre;
-            b.setAttribute('aria-label', m.nombre);
+            // v220: altres (verde, Catalunya) y NAP (azul, España)
+            // compartían el mismo bus genérico: la sigla CAT/ES los
+            // distingue de un vistazo sin cargar el raíl.
+            if (m.sigla) {
+                const sig = document.createElement('span');
+                sig.className = 'capa-sigla';
+                sig.textContent = m.sigla;
+                sig.setAttribute('aria-hidden', 'true');
+                b.appendChild(sig);
+            }
+            b.title = T(m.nombre) + ' · ' + T('toca para activar o desactivar, mantén para las líneas');
+            b.dataset.i18nLabel = m.nombre;
+            b.setAttribute('aria-label', T(m.nombre));
             b.setAttribute('aria-pressed', String(on(m.id)));
-            // Dos clases de botón:
-            //   · El tram y los «altres busos» son interruptores: un toque
-            //     los enciende, otro los apaga. Su desplegable no servía de
-            //     gran cosa y estorbaba.
-            //   · Rodalies, FGC, metro y los buses de TMB y AMB abren su
-            //     lista para encender y apagar línea a línea, todas o ninguna.
-            // En los interruptores el desplegable sigue a mano manteniendo el
-            // dedo (o con el botón derecho), por si alguien quiere afinar.
+            // v220: TODOS los iconos igual de intuitivos. Toque corto =
+            // activar/desactivar ese modo. Pulsación larga (o botón
+            // derecho, o flecha derecha con teclado) = panel de líneas
+            // para aislar una, Tots/Cap o la región NAP. Antes unos
+            // alternaban y otros solo abrían el panel: parecía roto.
             let largo = null, fueLargo = false;
             const suelta = () => { clearTimeout(largo); largo = null; };
-            if (INTERRUPTOR[m.id]) {
-                b.addEventListener('pointerdown', () => {
-                    fueLargo = false;
-                    suelta();
-                    if (!lineasDe(m.id).length) return;
-                    largo = setTimeout(() => { fueLargo = true; abre(m.id, b); }, 550);
-                });
-                ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, suelta));
-                b.addEventListener('contextmenu', e => { e.preventDefault(); abre(m.id, b); });
-            }
+            b.addEventListener('pointerdown', () => {
+                fueLargo = false;
+                suelta();
+                largo = setTimeout(() => { fueLargo = true; abre(m.id, b); }, 550);
+            });
+            ['pointerup','pointerleave','pointercancel'].forEach(ev => b.addEventListener(ev, suelta));
+            b.addEventListener('contextmenu', e => { e.preventDefault(); suelta(); abre(m.id, b); });
+            b.addEventListener('keydown', e => {
+                if (e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); abre(m.id, b); }
+            });
             b.addEventListener('click', e => {
                 e.preventDefault(); e.stopPropagation();
                 suelta();
                 if (fueLargo) { fueLargo = false; return; }
-                if (abierto === m.id) { cierra(); return; }
-                if (!INTERRUPTOR[m.id]) {
-                    if (!on(m.id)) { estado[m.id] = true; ocultas[m.id].clear(); avisa(); pideGeometria(m.id); }
-                    abre(m.id, b); return;
-                }
-                cierra();
+                if (abierto === m.id) cierra();
                 estado[m.id] = !on(m.id);
-                // Al encender se ven TODAS: si quedara un filtro de líneas de
-                // la otra vez, encender la capa no enseñaría nada y parecería
-                // que el botón está roto.
-                if (estado[m.id]) ocultas[m.id].clear();
+                // Al encender se ven TODAS sus líneas: un filtro anterior
+                // no puede hacer parecer que el botón está roto.
+                if (estado[m.id]) {
+                    ocultas[m.id].clear();
+                    pideGeometria(m.id);
+                    if (m.id === 'bus' && window.Red && window.Red.cargaBus) window.Red.cargaBus();
+                }
                 avisa();
                 refrescaBotones();
-                // Las líneas de TMB son 620 KB y no se piden hasta que hacen
-                // falta: encender la capa es justo cuando hacen falta.
-                if (estado[m.id] && m.id === 'bus' && window.Red && window.Red.cargaBus) window.Red.cargaBus();
             });
             caja.appendChild(b);
         });
@@ -642,7 +658,7 @@
             if (v) ocultas[modo].delete(clave(nombre)); else ocultas[modo].add(clave(nombre));
             avisa();
         },
-        set(id, v) { estado[id] = !!v; const b = document.querySelector(`.capa-btn[data-modo="${id}"]`); if (b) { b.classList.toggle('on', !!v); b.setAttribute('aria-pressed', String(!!v)); } avisa(); }
+        set(id, v) { estado[id] = !!v; avisa(); refrescaBotones(); }
     };
 
     const espera = setInterval(() => { if (elMapa() && window.L && monta()) clearInterval(espera); }, 400);

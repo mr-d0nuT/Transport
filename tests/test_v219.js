@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-/* v219: Josep 13-12-2026 ~14:59 «no veo ni un solo tren de Renfe».
+/* v220: Josep 13-12-2026 ~14:59 «no veo ni un solo tren de Renfe».
    Diagnóstico en vivo: el relé traía 240 trenes (44 en bbox Barcelona
    a las 15:03, hora fresca, obsoleto:false) y el filtro v215 dejaba
    39/44 pintables, todos degradados por flota enferma. El cero solo
@@ -172,9 +172,9 @@ const T = sandbox.Vehiculos._test;
     // --- zoom regional y versión ---
     assert(T.ZOOM_MIN <= 8, 'zoom regional 8: trenes visibles');
     const idx = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-    assert(idx.includes('>v219<') && idx.includes('?v=219'), 'index v219');
-    assert(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v219'), 'sw v219');
-    assert(fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v219'), 'intro v219');
-    console.log('ok v219 coherente');
-    console.log('test_v219 OK');
+    assert(idx.includes('>v220<') && idx.includes('?v=220'), 'index v220');
+    assert(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v220'), 'sw v220');
+    assert(fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v220'), 'intro v220');
+    console.log('ok v220 coherente');
+    console.log('test_v220 OK');
 })().catch(e => { console.error(e); process.exit(1); });
