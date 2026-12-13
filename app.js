@@ -146,7 +146,10 @@
             'Ya voy en él': 'Ja hi vaig',
             'en marcha · salió hace {m} min': 'en marxa · va sortir fa {m} min',
             'OK · He subido al {l}': 'OK · He pujat al {l}',
-            'Espera el {l} · pulsa OK al subir': 'Espera el {l} · prem OK en pujar'
+            'Espera el {l} · pulsa OK al subir': 'Espera el {l} · prem OK en pujar',
+            '✓ Viaje fijado en el {l} hasta {x}: pulsa OK al subir':
+                '✓ Trajecte fixat al {l} fins a {x}: prem OK en pujar',
+            '✓ Ya vas en el {l} hasta {x}': '✓ Ja vas al {l} fins a {x}'
         });
         Object.assign(I18N.en, {
             'Sí, este mismo': 'Yes, this one',
@@ -158,7 +161,10 @@
             'Ya voy en él': 'I am on it',
             'en marcha · salió hace {m} min': 'under way · left {m} min ago',
             'OK · He subido al {l}': 'OK · I boarded the {l}',
-            'Espera el {l} · pulsa OK al subir': 'Wait for the {l} · tap OK when boarding'
+            'Espera el {l} · pulsa OK al subir': 'Wait for the {l} · tap OK when boarding',
+            '✓ Viaje fijado en el {l} hasta {x}: pulsa OK al subir':
+                '✓ Trip set on the {l} to {x}: tap OK when boarding',
+            '✓ Ya vas en el {l} hasta {x}': '✓ You are on the {l} to {x}'
         });
 
         // v214 («Voy a cogerlo»: dos toques, sin exceso de información)
@@ -4324,9 +4330,9 @@
             caja.innerHTML = `<div class="na-q">${esc(pregunta)}</div>
                 <div class="na-q">${esc(t('Cuando subas al {l}, pulsa OK y empieza tu trayecto hasta {x}. Sin recalcular ni cambiar de transporte.', { l: it.linea, x: n.name }))}</div>
                 <div class="na-b">
-                    <button class="na-si" onclick="confirmaBajada(${i})">${esc(t('Sí, este mismo'))}</button>
-                    <button class="na-ya" onclick="confirmaBajada(${i}, true)">${esc(t('Ya voy en él'))}</button>
-                    <button class="na-no" onclick="this.closest('.node-ask').remove()">${esc(t('No'))}</button>
+                    <button type="button" class="na-si" onclick="confirmaParadaBajada(${i})">${esc(t('Sí, este mismo'))}</button>
+                    <button type="button" class="na-ya" onclick="confirmaParadaBajada(${i}, true)">${esc(t('Ya voy en él'))}</button>
+                    <button type="button" class="na-no" onclick="this.closest('.node-ask').remove()">${esc(t('No'))}</button>
                 </div>`;
             caja.addEventListener('click', e => e.stopPropagation());
             if (fila) {
@@ -4345,7 +4351,12 @@
             return !!p(a) && p(a) === p(b);
         };
 
-        async function confirmaBajada(i, yaSubido) {
+        // v222: nombre propio. Antes se llamaba confirmaBajada, igual que
+        // el «He baixat» del guiado (más abajo): la segunda declaración
+        // pisaba a esta en el mismo ámbito y los botones «Sí, aquest
+        // mateix» / «Ja hi vaig» llamaban a la función equivocada, que
+        // sin viaje activo volvía sin hacer nada.
+        async function confirmaParadaBajada(i, yaSubido) {
             const it = window._itin;
             const n = it && it.nodes[i];
             if (!n) return;
@@ -4359,12 +4370,18 @@
                 nodes: it.nodes, desde: it.origenIdx || 0, hasta: i, arriveAt: it.arriveAt
             });
             if (!directo) { planTo(n.lat, n.lon, n.name); return; } // no va por delante: planificador general
+            // Feedback visible inmediato y panel fuera antes de que
+            // startTrip termine de preparar la guía: el toque se nota ya.
+            showToast(t(yaSubido
+                ? '✓ Ya vas en el {l} hasta {x}'
+                : '✓ Viaje fijado en el {l} hasta {x}: pulsa OK al subir',
+                { l: it.linea, x: n.name }));
+            cierraPanelDerecho();            // fuera la ficha: la guía manda, sin taparla
             planSeq++;                       // ningún plan en vuelo puede pisarlo
             journeyDest = { name: n.name, lat: n.lat, lon: n.lon };
             journeyItins = [directo];
             journeyManana = false;
             marcaDestino(n.lat, n.lon, n.name);
-            cierraPanelDerecho();            // fuera la ficha: la guía manda, sin taparla
             await startTrip(0);              // guiado ya, en espera de tu OK al subir
             // v200: si ya vas dentro (tren salido, marcador ausente o
             // fuera de pantalla), tu palabra entra a bordo al momento;
@@ -4375,6 +4392,8 @@
             }
         }
 
+
+        window.confirmaParadaBajada = confirmaParadaBajada;
 
         /* ------- v214: «VOY A COGERLO» EN DOS TOQUES ---------------------
            Josep: seleccionas el transporte que se acerca a tu ubicación,
@@ -8954,7 +8973,7 @@ window.PENA_CLIMA = function(it) {
             pintaInterior();
         }
 
-        // «He baixat»: tu palabra cierra el tramo. Si el destino era la
+        // «He baixat» (confirmaBajada, sin argumentos): tu palabra cierra el tramo. Si el destino era la
         // parada, el viaje se cierra directo; si queda andar, pie-final;
         // si hay transbordo, a pie hacia el siguiente transporte.
         function confirmaBajada() {

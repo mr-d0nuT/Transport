@@ -7,13 +7,13 @@
 const fs = require('fs'), path = require('path'), assert = require('assert'), vm = require('vm');
 const ROOT = path.join(__dirname, '..'), rd = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const html = rd('index.html'), app = rd('app.js'), css = rd('styles.css');
-assert(html.includes('>v221<') && html.includes('app.js?v=221') &&
-    rd('sw.js').includes('transport-bcn-v221') && rd('intro.js').includes('somhi_intro_v221'),
+assert(html.includes('>v222<') && html.includes('app.js?v=222') &&
+    rd('sw.js').includes('transport-bcn-v222') && rd('intro.js').includes('somhi_intro_v222'),
     'v221 coherente');
 assert(!app.includes('OK · Ya voy en este') && !app.includes('Ja vaig en aquest') &&
     !app.includes('itin-ya') && !css.includes('itin-ya'),
     'sin botón «ya voy en este» ni equivalentes arriba del recorrido');
-assert(app.includes("confirmaBajada(${i}, true)") && app.includes("t('Ya voy en él')") &&
+assert(app.includes("confirmaParadaBajada(${i}, true)") && app.includes("t('Ya voy en él')") &&
     app.includes('bajarEnParada(${i})'),
     'se mantiene elegir parada concreta y ahí «Ya voy en él»');
 assert(css.includes('.bus-card.proxima'), 'próximo destacado en CSS');
