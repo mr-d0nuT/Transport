@@ -22,7 +22,7 @@
     const REFRESCO = 20000;      // cada cuánto se pregunta (lo que tarda el origen)
     const DESLIZA = 19000;       // cuánto dura el viaje del icono entre dos lecturas
     const DESLIZA_PARADO = 2500; // v188: si ya consta parado, el icono llega ya
-    const ZOOM_MIN = 9;          // por debajo de esto la pantalla es media Catalunya
+    const ZOOM_MIN = 8;          // v219: a zoom regional los trenes siguen visibles (compactos)
     const CADUCA = 150000;       // sin noticias de un tren en 2,5 min, fuera
 
     // Colores de FGC (los oficiales de cada servicio). Los de Renfe ya los tiene
@@ -50,6 +50,7 @@
     let capa = null, reloj = null, cuadro = null, pidiendo = false;
     let ultimaZona = null;       // zona ya preguntada (v185): zoom-in no re-pide
     let tiraGen = 0;             // v216: plazo total; lo tardío no pinta
+    const ultimaFlotaOk = { renfe: 0, fgc: 0 }; // v219: última respuesta buena por red
 
     const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
@@ -659,6 +660,7 @@
         if (lista.length && ahoraHuella - huellaFgcDesde > 100000) {
             for (const v of lista) { v.obsoleto = true; v.datoHora = huellaFgcDesde; }
         }
+        ultimaFlotaOk.fgc = Date.now();
         return lista;
     }
 
@@ -712,10 +714,25 @@
     async function deRenfe(bbox) {
         const R = rele();
         if (!R) return [];                       // sin relé, Renfe no se puede leer
-        const q = bbox ? '?bbox=' + bbox.join(',') : '';
-        const r = await conPlazo(`${R}/renfe/flota${q}`, 8000);
-        if (!r.ok) throw new Error('relé ' + r.status);
-        const d = await r.json();
+        const pide = async (q, plazo) => {
+            const r = await conPlazo(`${R}/renfe/flota${q}`, plazo);
+            if (!r.ok) throw new Error('relé ' + r.status);
+            return r.json();
+        };
+        let d;
+        try {
+            d = await pide(bbox ? '?bbox=' + bbox.join(',') : '', 8000);
+            // v219: un bbox vacío no puede ser «no hay trenes» si la
+            // flota entera trae trenes: reintento sin recorte (el pintado
+            // ya filtra por el encuadre) antes de declarar cero.
+            if (bbox && !(d.trenes || []).length) d = await pide('', 15000);
+        } catch (e) {
+            // v219: fallo/timeout del recorte: segundo intento sin bbox
+            // y con más plazo. Un relé lento no deja el mapa sin Renfe.
+            if (!bbox) throw e;
+            d = await pide('', 15000);
+        }
+        ultimaFlotaOk.renfe = Date.now();
         // El relé marca obsoleto cuando sirve la última flota válida con
         // el origen caído: antes el cliente lo ignoraba y esos trenes
         // congelados se pintaban como GPS en vivo para siempre. Ahora la
@@ -750,13 +767,22 @@
             reclamados.add(id);
             conId.push([t, id]);
         }
-        const saneados = [];
+        const saneados = [], rechazados = [];
         let incoherentes = 0;
         for (const [t, id] of conId) {
             const san = sanidadRenfe(t, horaMs);
-            if (!san) { incoherentes++; continue; }   // imposible: no se pinta
+            if (!san) { incoherentes++; rechazados.push([t, id]); continue; }
             if (san.sospechoso) incoherentes++;
             saneados.push([t, id, san]);
+        }
+        // v219: el filtro de cordura quita la minoría imposible, jamás
+        // la flota entera. Si rechaza a la mayoría, la que está mal es
+        // nuestra suposición (códigos/ETA de la fuente cambiaron), no
+        // todos los trenes: se pintan degradados y declarados, sin ETA,
+        // en vez de dejar a Josep con cero trenes de Renfe.
+        if (rechazados.length && saneados.length < rechazados.length) {
+            for (const [t, id] of rechazados)
+                saneados.push([t, id, { eta: '', sospechoso: true }]);
         }
         // Salud de la fuente: si una parte seria de la flota es
         // incoherente, o el payload ya nace viejo, el directo de hoy no
@@ -781,7 +807,7 @@
                 retraso, enHora: retraso == null ? null : retraso < 3, ocupacion: null,
                 obsoleto, degradado: enferma || san.sospechoso,
                 datoHora: horaMs,
-                ...situacion(t, previoDeId(id))
+                ...situacionSegura(t, previoDeId(id))
             };
         });
     }
@@ -829,6 +855,12 @@
         const dt = (Date.now() - previo.cuando) / 1000;
         if (!(dt >= 4 && dt <= 90)) return null;
         return distM(previo.lat, previo.lon, lat, lon) / dt;
+    }
+    // v219: un tren raro no tumba la flota: si su situación explota,
+    // ese tren sale sin parado/saliendo y el resto se pinta igual.
+    function situacionSegura(t, previo) {
+        try { return situacion(t, previo); }
+        catch (e) { return { parado: '', saliendoDe: '' }; }
     }
     function situacion(t, previo) {
         const aqui = estacionCercana(t.lat, t.lon);
@@ -950,8 +982,13 @@
             // se queda donde estaba, la ficha envejece («Dato obsoleto»)
             // y barreLosIdos lo retira si nunca vuelve el dato fresco.
             if (v.obsoleto) {
+                // v219: visto = sigue en el payload (no caduca y
+                // reaparece en bucle); datoDesde/datoHora no se tocan,
+                // la edad declarada sigue siendo la real.
+                vivo.visto = ahoraMs;
                 if (iconoCambia(vivo.datos, v)) { vivo.marker.setIcon(icono(v)); tapa(vivo.marker); }
-                vivo.datos = { ...vivo.datos, obsoleto: true, degradado: v.degradado || vivo.datos.degradado };
+                vivo.datos = { ...vivo.datos, obsoleto: true, degradado: v.degradado || vivo.datos.degradado,
+                    datoHora: v.datoHora || vivo.datos.datoHora };
                 if (fichaAbierta(vivo.marker))
                     actualizaFicha(vivo.marker, ficha(vivo.datos, vivo));
                 return;
@@ -1188,6 +1225,25 @@
             // con la ficha abierta era inmortal y su ficha decía «GPS en
             // vivo · ahora mismo» para siempre.
             if (v.visto < limite) {
+                // v219: si la fuente dejó de responder (o el dato ya
+                // venía obsoleto), el último tren conocido se queda
+                // declarado obsoleto hasta 30 min de edad del dato, en
+                // vez de evaporarse a los 2,5 min y dejar cero trenes.
+                // Si la fuente responde y el tren ya no viene, fuera:
+                // desapareció de verdad.
+                const ahoraB = Date.now();
+                const fuenteCaida = ultimaFlotaOk[v.datos.red]
+                    && ahoraB - ultimaFlotaOk[v.datos.red] > CADUCA;
+                const edadDato = v.datos.datoHora
+                    ? ahoraB - v.datos.datoHora
+                    : ahoraB - (v.datoDesde || v.visto);
+                if (fuenteCaida && edadDato < 1800000) {
+                    if (!v.datos.obsoleto) {
+                        v.datos = { ...v.datos, obsoleto: true, degradado: true };
+                        v.marker.setIcon(icono(v.datos)); tapa(v.marker);
+                    }
+                    return;
+                }
                 // Vehículo escapado con la sheet abierta: se cierra, no se
                 // queda una ficha huérfana de un tren que ya no está.
                 if (window.Fichas && window.Fichas.cierraVehiculo)
@@ -1262,7 +1318,11 @@
             // ciclo entero parecía sin trenes de esa red.
             const pinta = lista => {
                 if (gen !== tiraGen) return;   // llegó tras el plazo: fuera
-                lista.filter(v => b.contains([v.lat, v.lon])).forEach(coloca);
+                // v219: un vehículo que explota al pintarse no se lleva
+                // por delante al resto de la flota.
+                lista.filter(v => b.contains([v.lat, v.lon])).forEach(v => {
+                    try { coloca(v); } catch (e) { console.warn('[en marcha] coloca', v.id, e.message); }
+                });
                 barreLosIdos();
                 destaca();
                 aplicaCapas();
@@ -1274,8 +1334,8 @@
             // descarta por generación.
             await Promise.race([
                 Promise.all([
-                    pedirFgc ? deFgc().then(pinta).catch(e => console.warn('[en marcha] FGC', e.message)) : Promise.resolve(),
-                    pedirRenfe ? deRenfe(bbox).then(pinta).catch(e => console.warn('[en marcha] Renfe', e.message)) : Promise.resolve()
+                    pedirFgc ? deFgc().then(pinta).catch(e => { console.warn('[en marcha] FGC', e.message); barreLosIdos(); aplicaCapas(); }) : Promise.resolve(),
+                    pedirRenfe ? deRenfe(bbox).then(pinta).catch(e => { console.warn('[en marcha] Renfe', e.message); barreLosIdos(); aplicaCapas(); }) : Promise.resolve()
                 ]),
                 new Promise(r => setTimeout(() => { if (gen === tiraGen) tiraGen++; r(); }, 25000))
             ]);
@@ -1426,7 +1486,7 @@
         _test: { estaParado, situacion, perfilDesliza, perfilDerivada, durDesliza,
             etaMs, etaUtil, esImplausible, iconoCambia, idEstableSinId,
             coloca, barreLosIdos, deFgc, deRenfe, ficha, icono, registraSalida, vivos,
-            sanidadRenfe, horaFlotaMs },
+            sanidadRenfe, horaFlotaMs, ultimaFlotaOk, ZOOM_MIN },
         apaga() {
             encendido = false;
             clearInterval(reloj); reloj = null;
