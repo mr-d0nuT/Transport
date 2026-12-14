@@ -82,15 +82,18 @@ assert(html.includes('cambiaCapaMapa()'), 'index.html debe incluir botón para c
 for (const emoji of ['>📍</button>', '>📷</button>', '>🗺️</button>', '>🔍</button>', '>🧭</button>']) {
     assert(!html.includes(emoji), `el rail no debe usar el emoji ${emoji} como icono`);
 }
-assert((html.match(/class="fab-ico"/g) || []).length >= 5,
-    'GPS, AR, capas, lupa y recentrado llevan SVG del mismo sistema');
+assert((html.match(/class="fab-ico"/g) || []).length >= 4,
+    'GPS, AR, capas y recentrado llevan SVG del mismo sistema');
 for (const capa of ['capa-transporte', 'capa-callejero', 'capa-satelite']) {
     assert(html.includes(capa), `el botón de capas debe tener variante ${capa}`);
 }
 assert(appSrc.includes('b.dataset.capa = mapaBase'),
     'pintaBotonCapaMapa cambia el estado data-capa, no reescribe el botón');
-assert(html.includes('class="map-fab casa"') && html.includes('hb-casa'),
-    'el icono de casa sigue presente tal cual');
+// v231: la casa salió del raíl y se mudó dentro del buscador, pero es el MISMO
+// icono dibujado (hb-casa + la flecha que entra), no un emoji de relleno.
+assert(html.includes('class="home-btn" id="homeBtn"') && html.includes('hb-casa')
+    && html.includes('hb-flecha') && !html.includes('class="map-fab casa"'),
+    'el icono de casa sigue presente tal cual, ahora dentro del buscador');
 const swSrc = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 assert(swSrc.includes('nap-rt.js'), 'el SW debe cachear nap-rt.js en la carcasa');
 const swVer = (swSrc.match(/transport-bcn-(v\d+)/) || [])[1];
@@ -127,7 +130,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v230'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v231'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -151,8 +154,8 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v230<') &&
-    swSrc.includes('transport-bcn-v230') && swSrc.includes("const VER = 'v=230'"),
+assert(html.includes('<html lang="ca">') && html.includes('>v231<') &&
+    swSrc.includes('transport-bcn-v231') && swSrc.includes("const VER = 'v=231'"),
     'document, versió i caché en v223 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');

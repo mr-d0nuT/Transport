@@ -288,7 +288,6 @@
         .map-fab, #tripRecenter { --fab-acento: var(--blue); -webkit-tap-highlight-color: transparent; }
         .map-fab.gps { --fab-acento: var(--blue); }
         .map-fab.ar { --fab-acento: #7c4dff; }
-        .map-fab.lupa { --fab-acento: var(--primary); }
         #tripRecenter { --fab-acento: var(--primary); }
         .map-fab .fab-ico, #tripRecenter .fab-ico {
             width: 27px; height: 27px; display: block; flex-shrink: 0;
@@ -1221,19 +1220,11 @@
         .trip-start-btn:active { transform: scale(.97); }
 
         /* Segundo FAB (AR), capa de mapa y lupa apilados sobre el de GPS */
-        /* v223: la casa ya NO trae su propio disco dibujado: lo pone el CSS,
-           igual que a los demás. Aquí solo queda lo que comparte con ellos. */
-        .map-fab.casa { padding: 0; border-radius: 50%; overflow: visible; }
-        /* Mantenerlo pulsado cambia la dirección, así que Safari no debe
-           sacar encima su menú de copiar/compartir ni seleccionar nada. */
-        .map-fab.casa {
-            -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
-        }
-        .map-fab.casa svg { width: 100%; height: 100%; display: block; overflow: visible; }
-        /* Sin casa guardada, el botón no promete una ruta que no puede dar:
-           pierde el color y la flecha, que es lo que prometía la ruta. */
-        .map-fab.casa.sin-casa { opacity: .62; filter: saturate(.12); }
 
+        /* v231: aquí vivían las reglas de .map-fab.casa y .map-fab.lupa. Los dos
+           botones salieron del raíl: la lupa porque «On vas?» hace su trabajo
+           desde la cabecera, y la casa porque se mudó dentro de ese buscador
+           (.home-btn, junto al campo de destino). */
         /* FAB de recentrar durante navegación */
         #tripRecenter {
             position: absolute; left: 12px; bottom: 12px; z-index: 1001; display: none;
@@ -1670,8 +1661,6 @@ body:not(.buscando) .sheet-content > .search-bar { display: none !important; }
    que el mapa en reposo quede limpio de verdad aunque tengas paradas guardadas */
 body:not(.buscando) #favSection { display: none !important; }
 body.buscando #favSection { margin-top: 8px; }
-body.buscando .map-fab.lupa { display: none; }
-.map-fab.lupa { transition: transform .15s, background .15s, opacity .15s; }
 
 /* Sin nada que enseñar, el panel desaparece: queda el buscador, flotando */
 .bottom-sheet.vacia {
@@ -3815,14 +3804,6 @@ body.coger-abierta .map-fabs {
 .map-fab.zoom       { width: 36px; height: 36px; min-width: 36px; min-height: 36px; }
 .map-fab.zoom .fab-ico { width: 18px; height: 18px; }
 .map-fab.zoom.mas   { margin-bottom: -1px; }
-.map-fab.casa       { --fab: #CF2318; }
-/* La casa dibuja en un lienzo de 48, no de 24. */
-.map-fab.casa .fab-ico-casa { width: 92%; height: 92%; }
-/* Sin casa guardada no promete una ruta que no puede dar. */
-/* Sin casa guardada se apaga, pero se sigue viendo: si desaparece, nadie
-   descubre que ahí se guarda la dirección. */
-.map-fab.casa.sin-casa { --fab: #6b7179; opacity: .9; }
-.map-fab.casa.sin-casa .hb-chapa { fill: #6b7179; }
 /* La brújula solo existe durante un trayecto. */
 #tripRecenter { display: none; }
 #tripRecenter.on { display: grid; }
@@ -4126,3 +4107,10 @@ body.coger-abierta .zoom-fijo { display: none; }
 
 /* La pastilla de estado se explica al tocarla: el cursor lo anuncia. */
 .ficha-estado { cursor: help; }
+
+/* La casa del buscador lleva el icono dibujado que antes vivía en el raíl:
+   rojo como entonces, y apagada mientras no haya dirección guardada. */
+.home-btn { color: #CF2318; }
+.home-btn-ico { width: 30px; height: 30px; display: block; overflow: visible; }
+.home-btn.sin-casa { color: #6b7179; opacity: .9; }
+.home-btn.sin-casa .hb-chapa { fill: #6b7179; }

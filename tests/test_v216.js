@@ -216,15 +216,21 @@ const V = sandbox.Vehiculos._test;
         && rd('estimados.js').includes('keyboard: false'), 'marcadores keyboard:false');
     assert(rd('intro.js').includes("e.key !== 'Enter'"), 'intro solo Enter/Espacio/Escape');
     assert(!app.includes('<div class="bus-next">'), 'fuera d.next duplicado en tarjeta');
-    assert(idx.includes('>v230<') && idx.includes('?v=230')
-        && rd('sw.js').includes('transport-bcn-v230')
-        && rd('intro.js').includes('somhi_intro_v230'), 'v217 coherente index/sw/intro');
+    assert(idx.includes('>v231<') && idx.includes('?v=231')
+        && rd('sw.js').includes('transport-bcn-v231')
+        && rd('intro.js').includes('somhi_intro_v231'), 'v217 coherente index/sw/intro');
     // --- raíl derecho: orden, aire, consistencia, sin tapar paneles ---
-    const ordenRail = ['map-fab lupa', 'map-fab gps', 'map-fab casa',
-        'map-fab capas-mapa', 'map-fab ar', 'id="tripRecenter"']
+    // v231: el raíl adelgaza. La lupa se fue porque «On vas?» hace su trabajo
+    // desde la cabecera, y la casa se mudó dentro de ese buscador; el zoom se
+    // fue a su esquina en v229. Queda lo que solo se puede hacer en el mapa.
+    const ordenRail = ['map-fab gps', 'map-fab capas-mapa', 'map-fab ar', 'id="tripRecenter"']
         .map(x => idx.indexOf(x));
     assert(ordenRail.every((v, i) => v >= 0 && (i === 0 || v > ordenRail[i - 1])),
-        'orden raíl: buscar, GPS, casa | capas, AR, recentrar');
+        'orden raíl: GPS, capas, AR, recentrar');
+    assert(!idx.includes('map-fab lupa') && !idx.includes('id="homeFab"'),
+        'v231: ni lupa ni casa en el raíl');
+    assert(idx.includes('id="topGo"') && idx.includes('class="home-btn" id="homeBtn"'),
+        'v231: «On vas?» en la cabecera y la casa dentro del buscador');
     assert(css.includes('--rail-paso: 50px') && css.includes('width: 44px !important'),
         'raíl consistente 44px con paso regular y aire entre grupos');
     assert(css.includes('body.vehiculo-sheet-abierta .map-fab')

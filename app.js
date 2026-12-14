@@ -791,7 +791,6 @@
             }
             prepararBotonCasa();
             pintaFabs();
-            prepararFabCasa();
             renderHomeRow();
             // La vuelta a casa YA NO SALTA SOLA al abrir la app. Abres el
             // mapa para mirar el mapa; una tarjeta que lo tapa nada más
@@ -5556,13 +5555,6 @@
                 btn.setAttribute('aria-label', txt);
                 btn.classList.toggle('sin-casa', !home);
             }
-            const fab = document.getElementById('homeFab');
-            if (fab) {
-                const txt2 = home ? t('Mi casa') : t('Definir casa');
-                fab.title = txt2;
-                fab.setAttribute('aria-label', txt2);
-                fab.classList.toggle('sin-casa', !home);
-            }
             const fila = document.getElementById('homeRow');
             if (!fila) return;
             if (casaPendiente) {
@@ -5670,29 +5662,6 @@
             // propia ventana. El CSS que escondía la barra solo mira a los
             // hijos del panel, así que mudada se ve igual.
             pedirCasa('casa');
-        }
-        function prepararFabCasa() {
-            const btn = document.getElementById('homeFab');
-            if (!btn) return;
-            let timer = null, largo = false;
-            btn.addEventListener('pointerdown', () => {
-                largo = false;
-                timer = setTimeout(() => {
-                    largo = true;
-                    if (navigator.vibrate) navigator.vibrate(30);
-                    editaCasa();
-                }, 550);
-            });
-            const corta = () => clearTimeout(timer);
-            ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => btn.addEventListener(ev, corta));
-            // El toque corto abre la tarjeta; tras una pulsación larga el
-            // click que viene detrás no debe volver a abrirla.
-            btn.addEventListener('click', () => { if (!largo) abreCasa(); largo = false; });
-            btn.addEventListener('contextmenu', e => {
-                e.preventDefault(); clearTimeout(timer);
-                if (!largo) editaCasa();
-                largo = true;
-            });
         }
 
         // --- EL BUSCADOR, PLEGADO EN SU LUPA ---------------------------------

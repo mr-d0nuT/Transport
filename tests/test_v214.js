@@ -5,8 +5,8 @@
 const fs = require('fs'), path = require('path'), assert = require('assert'), vm = require('vm');
 const ROOT = path.join(__dirname, '..'), rd = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const html = rd('index.html'), app = rd('app.js'), fichas = rd('fichas.js');
-assert(html.includes('>v230<') && html.includes('app.js?v=230') &&
-    rd('sw.js').includes('transport-bcn-v230') && rd('intro.js').includes('somhi_intro_v230'),
+assert(html.includes('>v231<') && html.includes('app.js?v=231') &&
+    rd('sw.js').includes('transport-bcn-v231') && rd('intro.js').includes('somhi_intro_v231'),
     'v214 coherente');
 assert(app.includes("'Voy a cogerlo': 'El vull agafar'") &&
     app.includes("'¿Dónde bajas?': 'On baixes?'") &&
