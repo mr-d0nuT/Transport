@@ -1168,15 +1168,52 @@
         // de fetchArrivals y por eso solo se podía preguntar por una parada: la
         // que estabas mirando. La lista «què puc agafar ara» pregunta por varias
         // a la vez, así que el conmutador de redes vive aquí.
+        /* LA ALTA VELOCIDAD, QUE SE ESTABA TIRANDO.
+         *
+         * En Barcelona Sants, el NAP trae dos paradas: una con las R de
+         * Rodalies y el TGV de OUIGO, y otra con AVE, AVLO, AVANT, AVANT
+         * EXP, Euromed, Intercity y LAV. Las dos caen pegadas a la parada
+         * propia de Rodalies, y paradas.js las descartaba por duplicadas
+         * para no enseñar dos señales donde hay una estación. Resultado: en
+         * toda Catalunya NO SE VEÍA UN SOLO TREN DE ALTA VELOCIDAD, con el
+         * horario compilado y a mano. Igual en Camp de Tarragona, Girona o
+         * Lleida.
+         *
+         * Ahora la parada propia absorbe esas paradas (paradas.js) y aquí se
+         * juntan sus salidas con las suyas, quitando las líneas que la
+         * fuente en vivo ya da: los R de Rodalies mandan con su hora real y
+         * lo que se añade es justo lo que faltaba. */
+        async function salidasAbsorbidas(stop, yaEstan) {
+            const abs = stop && stop.napAbsorbidas;
+            if (!abs || !abs.length || !window.Nap || !window.Nap.salidas) return [];
+            const listas = await Promise.all(abs.map(n =>
+                window.Nap.salidas({ ...n, type: 'nap' }).then(l => l || [], () => [])));
+            return listas.flat().filter(x =>
+                !yaEstan.has(String(x.line || '').toUpperCase().trim()));
+        }
+
         async function salidasDe(stop) {
-            if (stop.type === 'bus') return await fetchBusArrivals(stop);
-            if (stop.type === 'metro') return await fetchMetroArrivals(stop);
-            if (stop.type === 'train') return await fetchTrainArrivals(stop);
-            if (stop.type === 'fgc') return await fetchFgcArrivals(stop);
-            if (stop.type === 'hbus') return await fetchHbusArrivals(stop);
-            if (stop.type === 'cbus') return await catArrivals(stop);
-            if (stop.type === 'nap') return window.Nap ? await window.Nap.salidas(stop) : [];
-            return await fetchTramArrivals(stop);
+            const propias = await (async () => {
+                if (stop.type === 'bus') return await fetchBusArrivals(stop);
+                if (stop.type === 'metro') return await fetchMetroArrivals(stop);
+                if (stop.type === 'train') return await fetchTrainArrivals(stop);
+                if (stop.type === 'fgc') return await fetchFgcArrivals(stop);
+                if (stop.type === 'hbus') return await fetchHbusArrivals(stop);
+                if (stop.type === 'cbus') return await catArrivals(stop);
+                if (stop.type === 'nap') return window.Nap ? await window.Nap.salidas(stop) : [];
+                return await fetchTramArrivals(stop);
+            })();
+            const lista = Array.isArray(propias) ? propias : [];
+            if (!stop || !stop.napAbsorbidas) return propias;
+            const yaEstan = new Set(lista.map(x => String(x.line || '').toUpperCase().trim()));
+            const extra = await salidasAbsorbidas(stop, yaEstan);
+            if (!extra.length) return propias;
+            // Por hora, que es como se lee un panel de salidas.
+            const cuando = x => (x.arriveAt != null ? x.arriveAt
+                : (x.mins != null ? Date.now() + x.mins * 60000 : Infinity));
+            const juntas = lista.concat(extra).sort((a, b) => cuando(a) - cuando(b));
+            if (propias && propias.aviso) juntas.aviso = propias.aviso;
+            return juntas;
         }
 
         async function fetchArrivals(stop, isSilent = false) {

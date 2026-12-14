@@ -3,7 +3,7 @@
 const fs=require('fs'),path=require('path'),assert=require('assert');
 const ROOT=path.join(__dirname,'..'),rd=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
 const html=rd('index.html'),css=rd('styles.css'),est=rd('estimados.js'),veh=rd('vehicles.js'),fichas=rd('fichas.js');
-assert(html.includes('>v240<')&&html.includes('app.js?v=240')&&rd('sw.js').includes('transport-bcn-v240')&&rd('intro.js').includes('somhi_intro_v240'),'v214 coherente');
+assert(html.includes('>v241<')&&html.includes('app.js?v=241')&&rd('sw.js').includes('transport-bcn-v241')&&rd('intro.js').includes('somhi_intro_v241'),'v214 coherente');
 // Aritmética 390px: ficha 278 + márgenes 54+54 = 386 <= 390.
 const ancho=Math.min(292,390-112); assert.strictEqual(ancho,278);
 assert(ancho+54+54<=390,'ficha+márgenes cabe a 390px');

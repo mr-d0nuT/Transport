@@ -720,7 +720,7 @@
         // Entre NAP tampoco dos iconos rail del mismo modo y nombre a
         // <=300 m. Bus real (modoIcono nap) junto a estación NO se toca,
         // ni bus+metro del mismo nombre: son intercambiadores reales.
-        const propiasRail = new Map(), codigosRail = new Set(), napRailPuestas = [];
+        const propiasRail = new Map(), codigosRail = new Map(), napRailPuestas = [];
         for (const s of lista) {
             if (s.type === 'nap' || s.lat == null) continue;
             if (!['train','fgc','metro','tram'].includes(s.type)) continue;
@@ -728,19 +728,46 @@
             const n = normNombre(s.name);
             if (!propiasRail.has(n)) propiasRail.set(n, []);
             propiasRail.get(n).push(s);
-            if (s.code) codigosRail.add(String(s.code).replace(/^0+(?=\d)/, ''));
+            if (s.code) {
+                const c = String(s.code).replace(/^0+(?=\d)/, '');
+                if (!codigosRail.has(c)) codigosRail.set(c, []);
+                codigosRail.get(c).push(s);
+            }
         }
         const codigoEstacion = s => {
             const m = String(s.code || '').split(':').pop()
                 .replace(/^(reg|rod|rbu|renfe|fgc)[_-]?/i, '').match(/^(\d+)$/);
             return m ? m[1].replace(/^0+(?=\d)/, '') : null;
         };
+        /* La parada del NAP que no se pinta NO se tira: sus servicios pasan a
+         * la propia que la tapa.
+         *
+         * En Barcelona Sants hay dos paradas del NAP: una con las R de
+         * Rodalies y el TGV de OUIGO, y otra con AVE, AVLO, AVANT, AVANT
+         * EXP, Euromed, Intercity y LAV. Las dos caen a menos de 300 m de la
+         * parada propia de Rodalies y se descartaban por duplicadas, así que
+         * en la app NO HABÍA ALTA VELOCIDAD en toda Catalunya: el dato
+         * estaba compilado y se tiraba al pintar. Lo mismo en Camp de
+         * Tarragona, Girona o Lleida. */
+        const absorbe = (propia, nap) => {
+            if (!propia || !nap) return;
+            if (!propia.napAbsorbidas) propia.napAbsorbidas = [];
+            if (propia.napAbsorbidas.some(x => x.code === nap.code)) return;
+            propia.napAbsorbidas.push({
+                code: nap.code, name: nap.name, lines: nap.lines, shard: nap.shard,
+                operadores: nap.operadores, modos: nap.modos, lat: nap.lat, lon: nap.lon
+            });
+        };
         const duplicadaRail = s => {
             if (s.type !== 'nap' || !s.modoIcono || s.modoIcono === 'nap') return false;
             const cod = codigoEstacion(s);
-            if (cod && codigosRail.has(cod)) return true;
+            if (cod && codigosRail.has(cod)) {
+                codigosRail.get(cod).forEach(p => absorbe(p, s));
+                return true;
+            }
             const gemelas = propiasRail.get(normNombre(s.name)) || [];
-            if (gemelas.some(p => distM(s.lat, s.lon, p.lat, p.lon) <= 300)) return true;
+            const pegadas = gemelas.filter(p => distM(s.lat, s.lon, p.lat, p.lon) <= 300);
+            if (pegadas.length) { pegadas.forEach(p => absorbe(p, s)); return true; }
             if (napRailPuestas.some(p => p.modoIcono === s.modoIcono &&
                 normNombre(p.name) === normNombre(s.name) &&
                 distM(s.lat, s.lon, p.lat, p.lon) <= 300)) return true;
