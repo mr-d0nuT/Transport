@@ -68,20 +68,42 @@
         return h + '</div>';
     }
 
+    const pines = new Map();     // «lat,lon» -> su marcador
+
+    /* Igual que en el Bicing: los marcadores se reutilizan en vez de
+     * rehacerse. Antes, cualquier arrastre del mapa reconstruía la capa y
+     * te cerraba la ficha que estabas leyendo. Aquí los pines ni siquiera
+     * cambian de aspecto (una parada de taxi es siempre la misma), así que
+     * solo se crean los que entran en pantalla y se quitan los que salen. */
     function pinta() {
         if (!mapa || !capa) return;
-        capa.clearLayers();
-        if (!encendida() || mapa.getZoom() < ZOOM_MIN || !paradas) return;
+        if (!encendida() || mapa.getZoom() < ZOOM_MIN || !paradas) { olvida(); return; }
         const vista = mapa.getBounds().pad(0.15);
+        const siguen = new Set();
         let n = 0;
         for (const p of paradas) {
             if (n >= 120) break;
             if (!vista.contains([p.lat, p.lon])) continue;
             n++;
+            const clave = p.lat + ',' + p.lon;
+            siguen.add(clave);
+            if (pines.has(clave)) continue;
             const m = L.marker([p.lat, p.lon], { icon: icono(), zIndexOffset: -220 });
             m.bindPopup(ficha(p), { className: 'taxi-popup', maxWidth: 240 });
+            pines.set(clave, m);
             capa.addLayer(m);
         }
+        pines.forEach((m, clave) => {
+            // Con la ficha abierta se queda, aunque la arrastres fuera.
+            if (siguen.has(clave) || (m.getPopup() && m.getPopup().isOpen())) return;
+            capa.removeLayer(m);
+            pines.delete(clave);
+        });
+    }
+
+    function olvida() {
+        capa.clearLayers();
+        pines.clear();
     }
 
     async function refresca() {
@@ -93,8 +115,8 @@
     function init(m) {
         mapa = m;
         capa = L.layerGroup().addTo(m);
-        m.on('moveend zoomend', () => { if (!encendida()) capa.clearLayers(); else refresca(); });
-        window.addEventListener('capaschange', () => { if (!encendida()) capa.clearLayers(); else refresca(); });
+        m.on('moveend zoomend', () => { if (!encendida()) olvida(); else refresca(); });
+        window.addEventListener('capaschange', () => { if (!encendida()) olvida(); else refresca(); });
         if (encendida()) refresca();
     }
 

@@ -130,7 +130,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v237'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v238'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -154,8 +154,8 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v237<') &&
-    swSrc.includes('transport-bcn-v237') && swSrc.includes("const VER = 'v=237'"),
+assert(html.includes('<html lang="ca">') && html.includes('>v238<') &&
+    swSrc.includes('transport-bcn-v238') && swSrc.includes("const VER = 'v=238'"),
     'document, versió i caché en v223 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
@@ -997,3 +997,18 @@ console.log('✓ v237: sin variables de color inventadas y el relé cierra la pu
         'v237: estos workflows commitean datos pero no piden publicar la web: ' + sinPedirlo.join(', '));
 }
 console.log('✓ v237: todo workflow que commitea datos pide publicar la web');
+
+// --- v238: la ficha del Bicing no se cierra sola --------------------------
+// pinta() borraba la capa entera y la rehacía; con refresca() cada 60 s, la
+// ficha que estabas leyendo se cerraba en la cara. Reabrirla después no
+// vale: Leaflet se queda con la ficha huérfana del marcador destruido y al
+// abrir la siguiente revienta por dentro. Se actualizan los marcadores.
+for (const f of ['bicing.js', 'taxi.js']) {
+    const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
+    assert(src.includes('const pines = new Map()'), `v238: ${f} debe reutilizar sus marcadores`);
+    assert(!/function pinta\(\) \{\n[^}]*?capa\.clearLayers\(\);/.test(src),
+        `v238: ${f} no puede empezar pinta() borrando la capa entera`);
+    assert(/m\.getPopup\(\) && m\.getPopup\(\)\.isOpen\(\)/.test(src),
+        `v238: ${f} debe conservar el marcador cuya ficha está abierta`);
+}
+console.log('✓ v238: Bicing y taxi conservan la ficha abierta');

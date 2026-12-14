@@ -159,11 +159,27 @@
         return h + '</div>';
     }
 
+    const pines = new Map();     // id de estación -> su marcador
+
+    /* Los marcadores se ACTUALIZAN, no se rehacen.
+     *
+     * Antes pinta() borraba la capa entera y la reconstruía, y como
+     * refresca() entra cada 60 s, la ficha que estabas leyendo se cerraba
+     * sola en la cara: justo la que más rato se mira, porque dice cuántas
+     * bicis quedan. Reabrirla después no vale: Leaflet se queda con la
+     * ficha huérfana del marcador destruido y al abrir la siguiente
+     * revienta por dentro (layerPointToContainerPoint de null), que es
+     * exactamente lo que pasó al probarlo.
+     *
+     * Así que al marcador que ya existe se le cambia el número y el color y
+     * se queda donde está, con su ficha abierta si la tenía. Solo se crean
+     * los que entran en pantalla y solo se quitan los que salen. De paso
+     * desaparece el parpadeo de los sesenta pines rehechos cada minuto. */
     function pinta() {
         if (!mapa || !capa) return;
-        capa.clearLayers();
-        if (!encendida() || mapa.getZoom() < ZOOM_MIN || !infos) return;
+        if (!encendida() || mapa.getZoom() < ZOOM_MIN || !infos) { olvida(); return; }
         const vista = mapa.getBounds().pad(0.15);
+        const siguen = new Set();
         let n = 0;
         infos.forEach((info, id) => {
             if (n >= 220) return;
@@ -172,10 +188,37 @@
             if (!st) return;
             const r = reparte(st);
             n++;
+            siguen.add(id);
+            const ya = pines.get(id);
+            if (ya) {
+                // Solo se toca el DOM si de verdad ha cambiado algo.
+                const firma = r.total + '/' + r.abierta;    // lo que decide el pin
+                if (ya._firma !== firma) {
+                    ya.setIcon(icono(r));
+                    ya._firma = firma;
+                }
+                ya.setPopupContent(ficha(info, r));
+                return;
+            }
             const m = L.marker([info.lat, info.lon], { icon: icono(r), zIndexOffset: -200 });
+            m._firma = r.total + '/' + r.abierta;
             m.bindPopup(ficha(info, r), { className: 'bicing-popup', maxWidth: 260 });
+            pines.set(id, m);
             capa.addLayer(m);
         });
+        pines.forEach((m, id) => {
+            // La que tenga la ficha abierta se queda aunque te salgas de
+            // ella: cerrarla por un arrastre del mapa es de lo que más
+            // molesta, y se irá en cuanto la cierres.
+            if (siguen.has(id) || (m.getPopup() && m.getPopup().isOpen())) return;
+            capa.removeLayer(m);
+            pines.delete(id);
+        });
+    }
+
+    function olvida() {
+        capa.clearLayers();
+        pines.clear();
     }
 
     async function refresca() {
@@ -201,11 +244,11 @@
         mapa = m;
         capa = L.layerGroup().addTo(m);
         m.on('moveend zoomend', () => {
-            if (!encendida()) { capa.clearLayers(); return; }
+            if (!encendida()) { olvida(); return; }
             if (Date.now() - estadoEn > REFRESCO) refresca(); else pinta();
         });
         window.addEventListener('capaschange', () => {
-            if (!encendida()) capa.clearLayers(); else refresca();
+            if (!encendida()) olvida(); else refresca();
         });
         reloj();
         if (encendida()) refresca();
