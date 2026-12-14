@@ -3974,3 +3974,152 @@ body.coger-abierta .map-fabs {
 }
 .pi-veh-aviso b { color: #fff; font-weight: 800; }
 .pi-veh-cuenta { font-variant-numeric: tabular-nums; color: #fff; font-weight: 800; }
+
+/* ---- QUÉ PUEDO COGER AHORA ------------------------------------------
+   Una fila por salida, de todas las paradas de alrededor fundidas y
+   ordenadas por hora. Habla el mismo idioma que .bus-card -filo del color
+   de la línea, placa de la línea, tiempo a la derecha- pero más baja: aquí
+   caben ocho, no tres, y el trabajo es comparar de un vistazo. */
+.ahora-cab {
+    display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
+    font-size: 1.05rem; font-weight: 900; color: var(--text);
+    padding: 2px 2px 10px;
+}
+.ahora-sub { font-size: .8rem; font-weight: 600; color: var(--text-dim); }
+.ahora-fila {
+    position: relative; display: flex; align-items: center; gap: 8px; width: 100%;
+    text-align: left; padding: 8px 9px 8px 12px; margin-bottom: 7px;
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+    box-shadow: var(--shadow); cursor: pointer; font: inherit; color: var(--text);
+    animation: slideUp .3s cubic-bezier(.2,.7,.3,1) both;
+    animation-delay: calc(var(--i, 0) * 40ms);
+    transition: border-color .15s, box-shadow .2s, transform .12s;
+}
+.ahora-fila::before {
+    content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px;
+    background: var(--line, var(--primary)); opacity: .9;
+    border-radius: var(--radius) 0 0 var(--radius);
+}
+.ahora-fila:hover { border-color: var(--line, var(--primary)); }
+.ahora-fila:active { transform: scale(.985); }
+.ahora-linea {
+    flex: 0 0 auto; min-width: 38px; text-align: center; color: #fff;
+    padding: 5px 6px; border-radius: 9px; font-weight: 900; font-size: .92rem;
+    letter-spacing: -.5px; box-shadow: 0 3px 9px -4px rgba(0,0,0,.45);
+}
+.ahora-info { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ahora-dest {
+    font-weight: 800; font-size: .94rem; color: var(--text);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+/* la parada, en segundo plano: ya no es el titular, es dónde se coge */
+.ahora-parada {
+    font-size: .78rem; font-weight: 600; color: var(--text-dim);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ahora-fila.justo .ahora-parada { color: #d97706; }
+/* El destino es lo que se lee; la placa y el reloj ceden ancho para que no
+   acabe en «Pg. M…». En el panel estrecho del móvil van justos de sitio. */
+.ahora-eta { flex: 0 0 auto; text-align: right; min-width: 44px; }
+.ahora-eta .bus-time { font-size: 1.05rem; }
+.ahora-eta .bus-time small { font-size: .62em; }
+.ahora-eta .sched-tag { font-size: .62rem; }
+.ahora-pie {
+    text-align: center; font-size: .76rem; color: var(--text-dim);
+    padding: 6px 4px 2px; opacity: .85;
+}
+.ahora-cargando .skel-row {
+    height: 56px; margin-bottom: 7px; border-radius: var(--radius);
+    background: linear-gradient(90deg, var(--card) 25%, var(--bg-deep) 50%, var(--card) 75%);
+    background-size: 200% 100%; animation: skelShine 1.3s linear infinite;
+}
+@keyframes skelShine { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) {
+    .ahora-fila, .ahora-cargando .skel-row { animation: none; }
+}
+
+/* v229: lista suelta: no hay parada elegida, así que el rótulo del marco sobra */
+.stop-section.suelto .stop-section-title { display: none; }
+
+/* ---- «ON VAS?» EN EL ENCABEZADO -------------------------------------
+   Ocupa el hueco que quedaba entre el título y las banderas. Crece con la
+   pantalla y se encoge hasta quedarse en la lupa sola en móviles estrechos:
+   nunca empuja al idioma ni al tema fuera de la vista. */
+.topgo {
+    flex: 1 1 auto; min-width: 42px; max-width: 320px;
+    display: flex; align-items: center; gap: 7px; overflow: hidden;
+    margin-left: auto; padding: 8px 12px;
+    background: var(--card); color: var(--text-dim);
+    border: 1px solid var(--border); border-radius: 999px;
+    font: inherit; font-size: .9rem; font-weight: 700; cursor: pointer;
+    box-shadow: inset 0 1px 2px rgba(0,0,0,.04);
+    transition: border-color .15s, color .15s, background .15s;
+}
+.topgo:hover, .topgo:focus-visible { border-color: var(--primary); color: var(--text); }
+.topgo-ico { flex: 0 0 auto; font-size: .95rem; opacity: .75; }
+.topgo-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Con el buscador ya abierto la barra sobra: sería el mismo campo dos veces */
+body.buscando .topgo { opacity: .45; pointer-events: none; }
+/* En móvil estrecho el subtítulo y la barra se peleaban por el mismo hueco
+   y se cortaban los dos («AMB TRANSPO…» / «¿A dó…»). Gana la barra: el
+   logo y el nombre ya dicen qué es esto, y un lema cortado no dice nada. */
+@media (max-width: 430px) {
+    /* En 375 px el encabezado iba justo y la barra se quedaba en «¿A dó…».
+       Se aprietan los huecos y los lados: lo que sobra se lo lleva ella. */
+    .topbar { gap: 8px; padding-left: 12px; padding-right: 12px; }
+    .topgo { padding: 8px 10px; }
+    .topgo-txt { font-size: .84rem; }
+    .topbar .subtitle { display: none; }   /* la versión, debajo, se queda */
+    .topbar h1 { font-size: 1.1rem; }
+}
+
+
+/* La versión, debajo del título y no al lado: de lado estiraba el bloque
+   del encabezado a lo ancho y le quitaba el sitio a «On vas?». */
+.topbar-sub-row { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.topbar-sub-row .subtitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- BANDERA Y LUNA, MÁS PEQUEÑAS Y MÁS A LA DERECHA ------------------
+   Eran dos discos del tamaño de un botón principal para dos ajustes que se
+   tocan una vez. Encogen y se arriman al borde: el sitio que sueltan se lo
+   queda «On vas?», que es lo que se usa a diario. */
+.topbar { padding-right: 10px; }
+.topbar .lang-wrap { margin-left: 4px; }
+.topbar .lang-btn { padding: 4px 6px; gap: 3px; }
+.topbar .lang-btn .flag { width: 18px; height: 12px; }
+.topbar .lang-btn::after { font-size: .52rem; }
+/* El mínimo de 44 px de la regla de targets las mantenía grandes a las dos.
+   Se levanta SOLO aquí: son dos ajustes que se tocan una vez (idioma y
+   claro/oscuro), no controles de uso diario, y el sitio que sueltan lo
+   necesita lo que sí se usa. El resto de la app conserva sus 44 px. */
+.topbar .tema-btn { margin-left: 4px; width: 30px; height: 30px; min-width: 30px; min-height: 30px; font-size: 13px; }
+.topbar .lang-btn { min-height: 30px; }
+@media (max-width: 430px) {
+    .topbar { padding-right: 8px; }
+    .topbar .lang-btn { padding: 4px 5px; }
+    .topbar .lang-btn .flag { width: 17px; height: 11px; }
+    .topbar .tema-btn { width: 28px; height: 28px; min-width: 28px; min-height: 28px; font-size: 12px; margin-left: 3px; }
+    .topbar .lang-btn { min-height: 28px; }
+}
+
+/* ---- EL ZOOM, EN SU ESQUINA -----------------------------------------
+   Fuera del raíl plegable: plegar los botones es lo que haces cuando quieres
+   ver el mapa, y era justo entonces cuando perdías el + y el −. Abajo a la
+   derecha, donde llega el pulgar, y por encima del mapa pero por debajo de
+   cualquier panel. */
+.zoom-fijo {
+    position: fixed; z-index: 120;
+    right: max(12px, env(safe-area-inset-right));
+    bottom: calc(16px + env(safe-area-inset-bottom));
+    display: flex; flex-direction: column; gap: 6px;
+}
+/* Lo que ocupa la pantalla entera se lo lleva por delante: la cámara, el
+   buscador abierto, la pantalla del viaje y la de elegir dónde bajas. */
+body.ar-abierta .zoom-fijo,
+body.buscando .zoom-fijo,
+body.en-viaje .zoom-fijo,
+body.coger-abierta .zoom-fijo { display: none; }
+
+/* El logo de la cabecera, un punto más grande: ahora que la versión bajó a la
+   segunda línea, la marca puede ocupar el alto de las dos. */
+.topbar .topmark { width: 40px; height: 40px; }
