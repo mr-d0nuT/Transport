@@ -127,7 +127,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v229'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v230'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -151,8 +151,8 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v229<') &&
-    swSrc.includes('transport-bcn-v229') && swSrc.includes("const VER = 'v=229'"),
+assert(html.includes('<html lang="ca">') && html.includes('>v230<') &&
+    swSrc.includes('transport-bcn-v230') && swSrc.includes("const VER = 'v=230'"),
     'document, versió i caché en v223 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
@@ -499,8 +499,13 @@ assert(net175.includes("['bus', pintaBus]") && net175.includes('Promise.all(fuen
     'v175: bus pedido desde el arranque y fuentes en paralelo');
 assert(net175.includes('aplicaZoom();   // la capa, al mapa desde el primer momento'),
     'v175: capa de trazados en el mapa ya, no al final');
-assert(net175.includes('opacity: naceVisible ? (flojo ? .88 : 1) : 0') && net175.includes('base: 4.6'),
+// v230: la misma opacidad, ahora multiplicada por el factor de zoom (lejos la
+// red es contexto). Se comprueba lo mismo que antes -colores legibles, nace
+// apagada si el modo lo está- más que el atenuado por zoom siga puesto.
+assert(net175.includes('naceVisible ? (flojo ? .88 : 1) * factorTinta(zAhora) : 0') && net175.includes('base: 4.6'),
     'v175: colores legibles, bus/AMB casi opacos y trazo grueso; v221: nace apagada si el modo lo está');
+assert(net175.includes('function factorTinta(z)') && net175.includes('* factorTinta(m ? m.getZoom() : 15)'),
+    'v230: la red se atenúa al alejarse y vuelve entera al acercarse');
 assert(capas175.includes('tram: 1 }; // v175'),
     'v175: tram encendido al abrir como el resto');
 console.log('✓ v175: líneas de colores al abrir');
@@ -693,9 +698,10 @@ assert(css183.includes('body.en-viaje:not(.buscando) .bottom-sheet:not(:has(.sto
     'v183: en guiado el panel derecho no tapa la guía ni el mapa');
 console.log('✓ v183: panel derecho cerrado al iniciar el trayecto directo');
 
-// v184: ficha de vehículo rediseñada (foto R16 de Josep): a qué hora
-// salió de la parada indicada (con segundos, aprox. si es estimada) y cuántos
-// minutos y segundos quedan hasta la siguiente, cuenta atrás viva.
+// v184: ficha de vehículo rediseñada (foto R16 de Josep): de qué parada salió
+// y cuántos minutos y segundos quedan hasta la siguiente, cuenta atrás viva.
+// v230: la HORA de salida se quitó -no la pedía nadie y media vez era
+// «aprox.»-, así que ahora se comprueba que NO esté.
 assert.strictEqual(Fichas.cuentaLargaTexto(100000, 100000 - 272000), '4 min 32 s');
 assert.strictEqual(Fichas.cuentaLargaTexto(100000, 100000 - 38000), '38 s');
 assert.strictEqual(Fichas.cuentaLargaTexto(100000, 100000), 'Llegando');
@@ -708,9 +714,10 @@ const ficha184 = Fichas.vehiculoHTML({
     chips: [{ texto: 'en hora', clase: 'vp-chip-ok' }]
 });
 assert(ficha184.includes('vp-cab') && ficha184.includes('vp-destino') &&
-    ficha184.includes('Salió de') && ficha184.includes('Altafulla-Tamarit') &&
-    ficha184.includes('aprox. ') && /\d{2}:\d{2}:\d{2}/.test(ficha184),
-    'v184: ficha dice de qué parada salió y a qué hora, con segundos');
+    ficha184.includes('Salió de') && ficha184.includes('Altafulla-Tamarit'),
+    'v184: la ficha dice de qué parada salió');
+assert(!ficha184.includes('aprox. ') && !/\d{2}:\d{2}:\d{2}/.test(ficha184),
+    'v230: sin hora de salida en la ficha: solo la parada');
 assert(ficha184.includes('Siguiente parada') && ficha184.includes('Torredembarra') &&
     ficha184.includes('data-ficha-cuenta-larga') && ficha184.includes('4 min 3') &&
     ficha184.includes('data-ficha-progreso') && ficha184.includes('vp-prox-lista'),

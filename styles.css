@@ -4123,3 +4123,6 @@ body.coger-abierta .zoom-fijo { display: none; }
 /* El logo de la cabecera, un punto más grande: ahora que la versión bajó a la
    segunda línea, la marca puede ocupar el alto de las dos. */
 .topbar .topmark { width: 40px; height: 40px; }
+
+/* La pastilla de estado se explica al tocarla: el cursor lo anuncia. */
+.ficha-estado { cursor: help; }

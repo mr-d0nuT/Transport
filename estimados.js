@@ -721,7 +721,10 @@
             proximas: verdadFicha && verdadFicha.proximas.length ? verdadFicha.proximas : resto,
             coger: !!(v.cogible && v.cogible.length >= 2 && window.registraCogible),
             cogerClave: 'e:' + v.clave,
-            chips: [{ texto: T('posición calculada') }]
+            // v230: la pastilla de arriba ya dice «Posició calculada · actualitzat
+            // fa 1 min», con la edad del dato y su explicación al tocarla. Este
+            // chip de abajo repetía lo mismo con menos información.
+            chips: []
         };
         const vivoF = vivos.get(v.clave);
         if (datos.coger && (registra || (vivoF && fichaAbierta(vivoF.marker))))

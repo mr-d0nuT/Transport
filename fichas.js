@@ -65,9 +65,21 @@
             : tipo === 'estimado' ? T('Posición calculada')
             : tipo === 'horario' ? T('Según horario')
             : T('En vivo');
+        // v230: «GPS en vivo · hace 46 s» se leía como una contradicción -¿está
+        // en vivo o va atrasado?- y la respuesta es que los 46 s son del ÚLTIMO
+        // dato del operador, no de la app. Una palabra lo deshace.
         const edadHtml = desde
-            ? ` · <span data-ficha-edad="${desde}">${esc(edadTexto(desde))}</span>` : '';
-        return `<span class="ficha-estado ficha-estado-${clase}" role="status">`
+            ? ` · ${esc(T('actualizado'))} <span data-ficha-edad="${desde}">${esc(edadTexto(desde))}</span>` : '';
+        // Y qué significa cada etiqueta, a un toque: tres palabras para tres
+        // cosas distintas que antes había que adivinar.
+        const explica = obsoleto ? T('Hace demasiado que no llega un dato nuevo de esta fuente.')
+            : tipo === 'gps' ? T('Posición que manda el propio vehículo por GPS.')
+            : tipo === 'estimado' ? T('El operador no da posición: se calcula con su horario y el recorrido de la línea.')
+            : tipo === 'horario' ? T('Hora prevista en el horario. No es tiempo real.')
+            : T('Dato que llega en directo de la fuente.');
+        return `<span class="ficha-estado ficha-estado-${clase}" role="status"`
+            + ` tabindex="0" title="${esc(explica)}" data-explica="${esc(explica)}"`
+            + ` onclick="if(window.showToast)window.showToast(this.dataset.explica)">`
             + `<i aria-hidden="true"></i>${esc(texto)}${edadHtml}</span>`;
     }
 
@@ -128,8 +140,12 @@
                 + '<i class="vp-punto vp-punto-salida" aria-hidden="true"></i>'
                 + `<div class="vp-tramo-txt"><div class="vp-rotulo">${esc(T('Salió de'))}</div>`
                 + `<div class="vp-parada vp-n">${esc(limpia(d.salioDe))}</div></div>`
-                + (Number.isFinite(d.salioEn)
-                    ? `<div class="vp-hora-grande">${d.salioAprox ? 'aprox. ' : ''}${esc(horaSegTexto(d.salioEn))}</div>` : '')
+                // v230: fuera la hora de salida. A nadie le importa que saliera
+                // a las 10:33:34 de La Rambla - Liceu: lo que dice algo es DE
+                // DÓNDE salió, porque sitúa el vehículo en su recorrido. Y la
+                // hora, además, era «aprox.» media vez: precisión de segundos
+                // sobre un dato que no la tiene. La barra de progreso sigue
+                // usándola por dentro, que para eso sí sirve.
                 + '</div>');
         }
         if (Number.isFinite(d.salioEn) && Number.isFinite(d.llegaEn) && d.llegaEn > d.salioEn && !d.paradoEn) {

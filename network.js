@@ -24,6 +24,26 @@
 
     const ZOOM_MIN = 7;        // v180: a zoom de Catalunya también se ven
     const GROSOR = { base: 4.6, lejos: 3.4 };
+    // v230: LA RED ES EL FONDO, NO EL TEMA.
+    // A escala de ciudad se pintaban todas las líneas de todas las redes con
+    // el mismo peso que de cerca: una maraña de cintas de color donde el
+    // callejero no se veía y, peor, donde los vehículos en vivo -lo único
+    // que se mueve y lo único que no puedes saber de otra manera- competían
+    // con el trazado por tu atención. Ahora el trazado se apaga al alejarte
+    // y vuelve entero al acercarte: lejos es contexto, cerca es detalle.
+    // No es una preferencia, es cómo funciona un mapa.
+    function factorTinta(z) {
+        if (z >= 16) return 1;      // estás en una calle: todo
+        if (z >= 15) return .88;
+        if (z >= 14) return .68;
+        if (z >= 13) return .5;
+        return .38;                 // la ciudad entera: solo la silueta
+    }
+    function pesoPorZoom(z) {
+        if (z >= 16) return GROSOR.base;
+        if (z >= 13) return GROSOR.base - .6;
+        return GROSOR.lejos - .5;
+    }
     const CARRIL = 2.6;         // píxeles de separación entre carriles
 
     let capa = null, metroHecho = false;
@@ -243,7 +263,8 @@
         // El bus, más fino y más suave: son muchísimas líneas y por debajo de
         // ellas tiene que seguir leyéndose el tren.
         const flojo = red === 'bus' || red === 'amb';
-        const grosor = (elMapa().getZoom() >= 13 ? GROSOR.base : GROSOR.lejos) * (flojo ? .82 : 1);
+        const zAhora = elMapa().getZoom();
+        const grosor = pesoPorZoom(zAhora) * (flojo ? .82 : 1);
         // v221: la traza nace ya apagada si su modo/línea está apagado o
         // la vista es «solo paradas». Geometría que llega tarde no puede
         // resucitar un modo que Josep acaba de apagar.
@@ -255,13 +276,13 @@
         // Un filo oscuro debajo para que el color se despegue del fondo.
         const filo = L.polyline(puntos, {
             pane: 'redPane', renderer: aseguraPane() || undefined,
-            color: '#000', weight: grosor + 2, opacity: naceVisible ? (flojo ? .22 : .38) : 0, smoothFactor: 0,
+            color: '#000', weight: grosor + 2, opacity: naceVisible ? (flojo ? .22 : .38) * factorTinta(zAhora) : 0, smoothFactor: 0,
             offset: desvio(carril), lineCap: 'round', lineJoin: 'round', interactive: false,
             className: 'red-filo'
         });
         const via = L.polyline(puntos, {
             pane: 'redPane', renderer: aseguraPane() || undefined,
-            color, weight: grosor, opacity: naceVisible ? (flojo ? .88 : 1) : 0, smoothFactor: 0, interactive: false,
+            color, weight: grosor, opacity: naceVisible ? (flojo ? .88 : 1) * factorTinta(zAhora) : 0, smoothFactor: 0, interactive: false,
             offset: desvio(carril), lineCap: 'round', lineJoin: 'round',
             className: 'red-linea'
         });
@@ -413,7 +434,8 @@
             const ver = (!window.Capas.verTransportes || window.Capas.verTransportes())
                 && window.Capas.on(l._modo)
                 && (!window.Capas.lineaOn || window.Capas.lineaOn(l._modo, l._nombre));
-            const op = ver ? (l._op != null ? l._op : .95) : 0;
+            const m = elMapa();
+            const op = ver ? (l._op != null ? l._op : .95) * factorTinta(m ? m.getZoom() : 15) : 0;
             if (l.options.opacity !== op) l.setStyle({ opacity: op });
             if (l.setInteractive) { try { l.setInteractive(ver); } catch {} }
         });
@@ -506,7 +528,7 @@
         const z = m.getZoom();
         if (z < ZOOM_MIN) { if (m.hasLayer(capa)) m.removeLayer(capa); return; }
         if (!m.hasLayer(capa)) capa.addTo(m);
-        const grosor = z >= 13 ? GROSOR.base : GROSOR.lejos;
+        const grosor = pesoPorZoom(z);
         capa.eachLayer(l => {
             if (!l.setStyle) return;
             const esFilo = l.options.color === '#000';

@@ -25,6 +25,12 @@
     // magnitud más paradas que de todo lo demás junto.
     const DESDE = { train: 11, fgc: 12, metro: 12, tram: 13, bus: 15, hbus: 15, cbus: 15, nap: 14 };
     const TOPE = 500;            // nunca más puntos que esto a la vez
+    // v230: …pero 500 chapas a escala de ciudad no son información, son una
+    // pared. De lejos ninguna se puede tocar ni leer: solo tapan el callejero
+    // y le quitan el sitio a lo que sí se mueve, que son los vehículos en
+    // vivo. El tope baja con el zoom, repartido igual entre modos: de lejos
+    // se ve el esqueleto de la red, de cerca se ve todo.
+    const topePorZoom = z => (z >= 15 ? TOPE : z >= 14 ? 240 : 110);
     const COLOR = {
         train: '#e8500f', fgc: '#f07d00', metro: '#CE1126',
         tram: '#008e78', bus: '#DA291C', amb: '#F5B300', hbus: '#7b3fa0', cbus: '#5B6B7B', nap: '#5B6B7B'
@@ -769,7 +775,8 @@
                 - (Math.abs(q.lat - centro.lat) + Math.abs(q.lon - centro.lng)));
         }
         let quedan = true;
-        while (quiero.size < TOPE && quedan) {
+        const tope = topePorZoom(z);
+        while (quiero.size < tope && quedan) {
             quedan = false;
             for (const tipo of ordenTipos) {
                 const arr = candidatos.get(tipo);
@@ -777,7 +784,7 @@
                 quedan = true;
                 const s = arr.shift();
                 quiero.set(clave(s), s);
-                if (quiero.size >= TOPE) break;
+                if (quiero.size >= tope) break;
             }
         }
 
