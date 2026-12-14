@@ -15,6 +15,9 @@
     'use strict';
 
     const REFRESCO = 30000;   // cada 30 s: peticiones a la API de TMB / AMB
+    // Tope de un ciclo entero: una sonda colgada no secuestra `pidiendo`
+    // para siempre. Ajustable con window.ESTIMADOS_PLAZO_MS (ver refresca).
+    const PLAZO_DURO = 25000;
     const DESLIZA = 29500;    // avance continuo y lineal sobre el trazado
     const ZOOM_MIN = 13;      // más lejos no se distingue una parada de otra
     const SONDAS_METRO = 5;
@@ -84,6 +87,23 @@
         amb: { rec: null, lista: null, par: null }
     };
 
+    /* v244: la última lista buena de paradas se guarda.
+     * ensure*Stops puede volver VACÍA en una llamada posterior (la caché a
+     * medias, un fetch que falla, lo persistido corrupto). Cuando pasaba,
+     * no quedaba ni una parada que sondear, se salía antes de preguntar y
+     * el mapa se quedaba sin un solo vehículo en vivo... diciendo «Sin
+     * vehículos en esta zona ahora», que es mentira: no es que no hubiera,
+     * es que no se había preguntado. Es la trampa de v169, que vigila
+     * tests/test_estimados_sin_sondas.js. */
+    const ULTIMAS = { tmb: null, amb: null };
+    async function paradasDe(red, pide) {
+        try {
+            const nuevas = await pide();
+            if (nuevas && nuevas.length) ULTIMAS[red] = nuevas;
+        } catch { /* se queda la de antes, que es mejor que ninguna */ }
+        return ULTIMAS[red] || [];
+    }
+
     function indexa(lin, par) {
         const rec = new Map();
         const lista = [];
@@ -111,12 +131,14 @@
         if (!TABLA.tmb.rec && typeof ensureTmbLines === 'function' && typeof ensureTmbStops === 'function') {
             const [lin, par] = await Promise.all([
                 ensureTmbLines().catch(() => null), ensureTmbStops().catch(() => null)]);
-            if (lin && lin.r && par) TABLA.tmb = indexa(lin, par);
+            // La lista que sirve para la tabla sirve para sondear: se guarda
+            // como última buena (ver ULTIMAS) por si la próxima vuelve vacía.
+            if (lin && lin.r && par) { TABLA.tmb = indexa(lin, par); if (par.length) ULTIMAS.tmb = par; }
         }
         if (!TABLA.amb.rec && typeof ensureAmbLines === 'function' && typeof ensureAmbStops === 'function') {
             const [lin, par] = await Promise.all([
                 ensureAmbLines().catch(() => null), ensureAmbStops().catch(() => null)]);
-            if (lin && lin.r && par) TABLA.amb = indexa(lin, par);
+            if (lin && lin.r && par) { TABLA.amb = indexa(lin, par); if (par.length) ULTIMAS.amb = par; }
         }
         return !!(TABLA.tmb.rec || TABLA.amb.rec);
     }
@@ -1056,11 +1078,22 @@
     async function deBus(b, salida) {
         if (!window.Capas || !window.Capas.on('bus')) return;
         if (typeof TMB_AUTH === 'undefined') return;
+        /* v244: la geometría pintada se PIDE, pero no se espera. Son 620 KB,
+         * y esperarlos dejaba la ciudad entera sin un solo bus hasta que
+         * bajara el fichero: con red lenta, o con la petición colgada, no
+         * se pintaba nada nunca. Es justo la regresión de v166 que vigila
+         * tests/test_estimados_regresion.js, y había vuelto por aquí.
+         * Los buses salen ya sobre el recorrido compilado, que para eso
+         * está; cuando la geometría llega, 'redlista' limpia la caché de
+         * trazos y el siguiente frame los pega a la línea dibujada. */
         if (window.Red && typeof window.Red.cargaBus === 'function') {
-            await window.Red.cargaBus().catch(() => 0);
+            try {
+                const p = window.Red.cargaBus();
+                if (p && typeof p.catch === 'function') p.catch(() => 0);
+            } catch { /* pedirla es una mejora, no un requisito */ }
         }
         const todas = TABLA.tmb.par && typeof ensureTmbStops === 'function'
-            ? await ensureTmbStops().catch(() => []) : [];
+            ? await paradasDe('tmb', ensureTmbStops) : [];
         const dentro = [];
         for (const x of todas) {
             if (String(x[0]).startsWith('m')) continue;
@@ -1106,7 +1139,7 @@
     async function deAmb(b, salida) {
         if (!window.Capas || !window.Capas.on('amb')) return;
         if (typeof ensureAmbStops !== 'function' || typeof ambLiveStop !== 'function') return;
-        const todas = await ensureAmbStops().catch(() => []);
+        const todas = await paradasDe('amb', ensureAmbStops);
         const dentro = [];
         for (const x of todas) {
             if (b.contains([x[2], x[3]])) dentro.push({ id: String(x[0]), lat: x[2], lon: x[3], peso: (x[5] || []).length });
@@ -1273,10 +1306,17 @@
             const crudos = [];
             // Plazo total: una sonda colgada no secuestra `pidiendo` para
             // siempre; a los 25 s se libera y la vuelta tardía se descarta.
+            // v244: el plazo vuelve a ser ajustable (window.ESTIMADOS_PLAZO_MS,
+            // como en v163). En producción sigue siendo el mismo cuarto de
+            // minuto; el que lo necesita es quien quiera comprobar que el
+            // plazo duro existe sin tener que esperarlo de verdad, que es
+            // justo lo que hace tests/test_estimados_cuelgue.js.
+            const plazo = Number(window.ESTIMADOS_PLAZO_MS) > 0
+                ? Number(window.ESTIMADOS_PLAZO_MS) : PLAZO_DURO;
             const llego = await Promise.race([
                 Promise.all([deMetro(b, crudos), deBus(b, crudos), deAmb(b, crudos)])
                     .then(() => true),
-                new Promise(r => setTimeout(() => r(false), 25000))
+                new Promise(r => setTimeout(() => r(false), plazo))
             ]);
             if (!llego || gen !== refrescaGen) {
                 if (gen === refrescaGen) refrescaGen++;

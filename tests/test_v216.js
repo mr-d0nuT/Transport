@@ -199,11 +199,18 @@ const V = sandbox.Vehiculos._test;
     const idx = rd('index.html'), css = rd('styles.css');
     assert(idx.includes('capa-transporte') && idx.includes('data-capa="transporte"'),
         'icono plano presente');
-    assert(css.includes('fill-opacity: .38'), 'plano con relleno visible');
+    // El icono se redibujó: los tres planos ya no llevan fill-opacity en el
+    // CSS, llevan su propia opacidad en el SVG. Lo que importa sigue siendo
+    // que el plano se vea con capas, no el nombre de la propiedad.
+    const grupo = (idx.match(/<g class="capa-ico capa-transporte">([\s\S]*?)<\/g>/) || [])[1] || '';
+    assert((grupo.match(/<path/g) || []).length >= 2 && /opacity="\./.test(grupo),
+        'plano con relleno visible y en capas');
     assert(app.includes("'🚇 Plano de transporte'") && app.includes("setAttribute('aria-label'"),
         'botón capa anuncia la capa actual');
-    assert(css.includes('width: min(calc(100vw - 112px), 340px)'),
-        'panel parada móvil calc(100vw-112px)');
+    // El 112px fijo se repartió: 58 de la franja de filtros de la izquierda
+    // y lo que ocupe el raíl derecho, que ya se reserva con «right».
+    assert(css.includes('width: min(calc(100vw - 58px - var(--carril-dreta)), 340px)'),
+        'panel de parada en móvil sin pisar el raíl izquierdo ni el derecho');
     assert(css.includes('--text-faint: #5f6b7a') && css.includes('--text-faint: #98a2b3'),
         'contraste AA claro/oscuro');
     assert(!css.includes('padding: 10px 58px 16px 14px'), 'ficha sin canalón 58px');
@@ -216,23 +223,29 @@ const V = sandbox.Vehiculos._test;
         && rd('estimados.js').includes('keyboard: false'), 'marcadores keyboard:false');
     assert(rd('intro.js').includes("e.key !== 'Enter'"), 'intro solo Enter/Espacio/Escape');
     assert(!app.includes('<div class="bus-next">'), 'fuera d.next duplicado en tarjeta');
-    assert(idx.includes('>v243<') && idx.includes('?v=243')
-        && rd('sw.js').includes('transport-bcn-v243')
-        && rd('intro.js').includes('somhi_intro_v243'), 'v217 coherente index/sw/intro');
+    assert(idx.includes('>v244<') && idx.includes('?v=244')
+        && rd('sw.js').includes('transport-bcn-v244')
+        && rd('intro.js').includes('somhi_intro_v244'), 'v217 coherente index/sw/intro');
     // --- raíl derecho: orden, aire, consistencia, sin tapar paneles ---
     // v231: el raíl adelgaza. La lupa se fue porque «On vas?» hace su trabajo
     // desde la cabecera, y la casa se mudó dentro de ese buscador; el zoom se
     // fue a su esquina en v229. Queda lo que solo se puede hacer en el mapa.
-    const ordenRail = ['map-fab gps', 'map-fab capas-mapa', 'map-fab ar', 'id="tripRecenter"']
-        .map(x => idx.indexOf(x));
+    // El botón de recentrar el viaje ya no está en el raíl (el seguimiento
+    // lo lleva el propio guiado), así que quedan tres y en este orden.
+    assert(!idx.includes('id="tripRecenter"'), 'sin botón de recentrar suelto en el raíl');
+    const ordenRail = ['map-fab gps', 'map-fab capas-mapa', 'map-fab ar'].map(x => idx.indexOf(x));
     assert(ordenRail.every((v, i) => v >= 0 && (i === 0 || v > ordenRail[i - 1])),
-        'orden raíl: GPS, capas, AR, recentrar');
+        'orden raíl: GPS, capas, AR');
     assert(!idx.includes('map-fab lupa') && !idx.includes('id="homeFab"'),
         'v231: ni lupa ni casa en el raíl');
     assert(idx.includes('id="topGo"') && idx.includes('class="home-btn" id="homeBtn"'),
         'v231: «On vas?» en la cabecera y la casa dentro del buscador');
-    assert(css.includes('--rail-paso: 50px') && css.includes('width: 44px !important'),
-        'raíl consistente 44px con paso regular y aire entre grupos');
+    // El raíl adelgazó en v229/v231: los botones pasaron de 44 a 40 px de
+    // lado. Lo que se vigila es que sigan midiendo TODOS lo mismo y con un
+    // paso regular, no el número concreto.
+    assert(css.includes('--rail-paso: 50px'), 'paso regular del raíl');
+    assert(/\.map-fab, #tripRecenter \{\s*\n\s*min-width: (\d+)px; min-height: \1px;/.test(css),
+        'todos los botones del raíl, del mismo lado');
     assert(css.includes('body.vehiculo-sheet-abierta .map-fab')
         && css.includes('body.coger-abierta .map-fab'),
         'raíl se aparta con sheet abierta: no tapa paneles');
@@ -247,5 +260,5 @@ const V = sandbox.Vehiculos._test;
         'recalcula automático al recuperar GPS, sin botón');
     console.log('ok raíl derecho + pastilla sin GPS');
     console.log('ok plano/diseño/accesibilidad/v217');
-    console.log('test_v217 OK');
+    console.log('test_v216 OK');
 })().catch(e => { console.error(e); process.exit(1); });

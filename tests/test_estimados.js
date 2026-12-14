@@ -9,20 +9,40 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 
 global.window = global;
+// El navegador los trae: estimados.js desliza los vehículos frame a
+// frame con ellos desde v173. Sin esto el módulo revienta aquí y el
+// test culpa a la app de algo que solo le falta al escenario.
+// classList de verdad (antes solo tenía toggle y el módulo ya usa
+// add/remove/contains): un escenario que miente hace que el test acuse
+// a la app de un fallo que es del escenario.
+const listaClases = () => {
+    const s = new Set();
+    return {
+        add: (...c) => c.forEach(x => s.add(x)),
+        remove: (...c) => c.forEach(x => s.delete(x)),
+        contains: c => s.has(c),
+        toggle: (c, v) => { const q = v === undefined ? !s.has(c) : !!v; if (q) s.add(c); else s.delete(c); return q; }
+    };
+};
+global.requestAnimationFrame = fn => setTimeout(() => fn(Date.now()), 16);
+global.cancelAnimationFrame = id => clearTimeout(id);
 global.addEventListener = () => {};
 global.dispatchEvent = () => {};
 global.CustomEvent = class {};
 const txtEl = { textContent: '' };
 const estadoEl = { id: '', className: '', innerHTML: '', setAttribute() {},
     querySelector: () => txtEl };
-global.document = { hidden: false, addEventListener() {},
+// getElementById: el indicador «en vivo» se reaprovecha si ya existe
+// (estimados.js), y sin esto la llamada rompía dentro de su try y el
+// contador se quedaba mudo para siempre.
+global.document = { hidden: false, addEventListener() {}, getElementById: () => null,
     body: { appendChild() {} }, createElement: () => estadoEl };
 global.localStorage = { getItem: () => null, setItem() {} };
 
 const markers = [];
 global.L = {
     marker(pos, opt) {
-        const m = { pos, opt, el: { style: {}, classList: { toggle() {} },
+        const m = { pos, opt, el: { style: {}, classList: listaClases(),
                 querySelector: () => null },
             bindPopup() { return this; }, on() { return this; },
             addTo() { markers.push(this); return this; },
@@ -81,14 +101,19 @@ eval(fs.readFileSync(path.join(ROOT, 'estimados.js'), 'utf8'));
 
 setTimeout(() => {
     assert(markers.length >= 1, 'sin marcadores: la cadena capa+llegadas+geometría no pinta');
-    assert(urls.length && urls.every(u => u.startsWith('https://rele.test/tmb/v1/itransit/')),
-        'las llegadas deben ir por el relé primero: ' + urls[0]);
+    // El relé ya NO hace de pasarela de TMB: las credenciales de TMB van en
+    // el cliente a propósito (son de uso público) y el relé se reserva para
+    // AMB, que sí lleva clave secreta. Lo que no puede cambiar es que las
+    // llegadas se pidan de verdad, a iTransit y con credenciales.
+    assert(urls.length && urls.every(u => /^https:\/\/api\.tmb\.cat\/v1\/itransit\/bus\/parades\/\d+\?/.test(u)),
+        'las llegadas deben pedirse a iTransit: ' + urls[0]);
     const [la, lo] = markers[0].pos;
     const proy = window.Linea.proyecta('bus', '67', la, lo, 450);
     assert(proy && proy.d <= 30, 'marcador fuera de su línea: ' + (proy && proy.d) + ' m');
-    assert(/vehículos en directo/.test(txtEl.textContent),
-        'indicador con contador real, no: ' + txtEl.textContent);
-    console.log('✓ estimados: ' + markers.length + ' marcador(es) sobre la línea, llegadas por relé, indicador «'
-        + txtEl.textContent + '»');
+    // v216: con vehículos pintados el indicador se retira; antes cantaba
+    // el número. Que se quede encendido sí sería un fallo.
+    assert(!/\bon\b/.test(estadoEl.className),
+        'el indicador debe retirarse al pintar, y sigue en «' + estadoEl.className + '»');
+    console.log('✓ estimados: ' + markers.length + ' marcador(es) sobre la línea, llegadas a iTransit, indicador retirado');
     process.exit(0);
 }, 2500);

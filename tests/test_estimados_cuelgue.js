@@ -9,6 +9,11 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 
 global.window = global;
+// El navegador los trae: estimados.js desliza los vehículos frame a
+// frame con ellos desde v173. Sin esto el módulo revienta aquí y el
+// test culpa a la app de algo que solo le falta al escenario.
+global.requestAnimationFrame = fn => setTimeout(() => fn(Date.now()), 16);
+global.cancelAnimationFrame = id => clearTimeout(id);
 window.ESTIMADOS_PLAZO_MS = 1200; // plazo corto solo para el test
 global.addEventListener = () => {};
 global.dispatchEvent = () => {};
@@ -16,7 +21,10 @@ global.CustomEvent = class {};
 const txtEl = { textContent: '' };
 const estadoEl = { id: '', className: '', innerHTML: '', setAttribute() {},
     querySelector: () => txtEl };
-global.document = { hidden: false, addEventListener() {},
+// getElementById: el indicador «en vivo» se reaprovecha si ya existe
+// (estimados.js), y sin esto la llamada rompía dentro de su try y el
+// contador se quedaba mudo para siempre.
+global.document = { hidden: false, addEventListener() {}, getElementById: () => null,
     body: { appendChild() {} }, createElement: () => estadoEl };
 global.localStorage = { getItem: () => null, setItem() {} };
 global.L = {

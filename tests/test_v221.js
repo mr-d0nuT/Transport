@@ -33,6 +33,9 @@ class El {
     appendChild(c) { c.parentNode = this; this.children.push(c); return c; }
     remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter(x => x !== this); this.parentNode = null; }
     setAttribute(k, v) { this.attrs[k] = String(v); }
+    // El radar del botón (v240) lo quita cuando deja de cargar.
+    removeAttribute(k) { delete this.attrs[k]; }
+    hasAttribute(k) { return k in this.attrs; }
     getAttribute(k) { return this.attrs[k]; }
     addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
     closest(sel) { let n = this; while (n) { if (sel.startsWith('.') && n._cls && n._cls.has(sel.slice(1))) return n; n = n.parentNode; } return null; }
@@ -160,7 +163,10 @@ async function arranca() {
     return { window, capas: window.Capas, paradas: window.Paradas, capaParadas };
 }
 
-const MODOS = ['renfe', 'fgc', 'metro', 'bus', 'amb', 'altres', 'tram', 'nap'];
+// v223: el botón «ES» (nap) se fundió con el interurbano, así que una
+// parada de tipo 'nap' es del modo 'altres'. Bicing y taxi tienen capa
+// propia y no pintan señales de parada aquí: fuera de esta lista.
+const MODOS = ['renfe', 'fgc', 'metro', 'bus', 'amb', 'altres', 'tram'];
 const visibles = a => [...a.capaParadas.layers];
 const modoDe = mk => mk._mixta ? 'mixta' : mk._modoCapa;
 
@@ -238,7 +244,12 @@ const modoDe = mk => mk._mixta ? 'mixta' : mk._modoCapa;
     assert.ok(!rd('app.js').includes('Capas.set(modoCapaDe'), 'exploreAt no enciende modos');
     assert.ok(rd('network.js').includes('naceVisible'), 'traza nace según filtro');
     assert.ok(rd('paradas.js').includes('generacionPinta++; aplicaLineas()'), 'capaschange invalida repintado');
-    assert.ok(rd('index.html').includes('>v243<') && rd('sw.js').includes('v222'), 'v221 coherente');
+    // Leída del propio index: clavar el número ponía este test rojo en cada
+    // publicación, por un número y no por un fallo.
+    const idx243 = rd('index.html');
+    const ver = (idx243.match(/<span class="app-ver" id="appVer">v(\d+)<\/span>/) || [])[1];
+    assert.ok(ver && idx243.includes('app.js?v=' + ver)
+        && rd('sw.js').includes('transport-bcn-v' + ver), 'versión coherente index/sw');
     assert.ok(rd('.github/workflows/ci.yml').includes('test_v221.js'), 'CI v221');
 
     console.log('test_v221 OK: cada modo solo, triestado, línea aislada, mixta, sin resurrección');

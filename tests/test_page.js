@@ -1,19 +1,37 @@
-const puppeteer = require('puppeteer');
+#!/usr/bin/env node
+'use strict';
+/* Humo de verdad: la app abierta en un navegador real no puede soltar ni
+   un error de JavaScript al arrancar. Necesita puppeteer, que no está en
+   el repo (la app no tiene dependencias); sin él, se salta diciéndolo, en
+   vez de ponerse rojo por algo que no es culpa del código. */
+let puppeteer;
+try {
+    puppeteer = require('puppeteer');
+} catch {
+    console.log('test_page saltado: falta puppeteer (npm i -D puppeteer para ejecutarlo)');
+    process.exit(0);
+}
+const { exec } = require('child_process');
+const assert = require('assert');
+
 (async () => {
-    const browser = await puppeteer.launch({headless: "new"});
-    const page = await browser.newPage();
-    page.on('console', msg => console.log('PAGE LOG:', msg.text()));
-    page.on('pageerror', err => console.log('PAGE ERROR:', err.message));
-    
-    // Server the file locally
-    const { exec } = require('child_process');
-    const server = exec('npx http-server -p 8081');
-    
-    await new Promise(r => setTimeout(r, 2000));
-    
-    await page.goto('http://127.0.0.1:8081');
-    await new Promise(r => setTimeout(r, 5000));
-    
-    await browser.close();
-    server.kill();
-})();
+    const server = exec('npx --yes http-server -p 8081 -c-1', { cwd: __dirname + '/..' });
+    const browser = await puppeteer.launch({ headless: 'new' });
+    try {
+        const page = await browser.newPage();
+        const errores = [];
+        page.on('pageerror', e => errores.push(String(e && e.message)));
+        page.on('console', m => { if (m.type() === 'error') errores.push('console: ' + m.text()); });
+        await new Promise(r => setTimeout(r, 2500));
+        await page.goto('http://127.0.0.1:8081', { waitUntil: 'load', timeout: 30000 });
+        await new Promise(r => setTimeout(r, 6000));
+        // Los 404 de datos que solo existen publicados (las celdas del NAP)
+        // no son un fallo del código: aquí se miran los errores de JS.
+        const graves = errores.filter(e => !/404|Failed to load resource/i.test(e));
+        assert.strictEqual(graves.length, 0, 'errores de JS al arrancar:\n  ' + graves.join('\n  '));
+        console.log('test_page OK: la app arranca en un navegador real sin errores de JS');
+    } finally {
+        await browser.close();
+        server.kill();
+    }
+})().catch(e => { console.error(e.message || e); process.exit(1); });

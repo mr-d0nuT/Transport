@@ -12,6 +12,23 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 
 global.window = global;
+// El navegador los trae: estimados.js desliza los vehículos frame a
+// frame con ellos desde v173. Sin esto el módulo revienta aquí y el
+// test culpa a la app de algo que solo le falta al escenario.
+// classList de verdad (antes solo tenía toggle y el módulo ya usa
+// add/remove/contains): un escenario que miente hace que el test acuse
+// a la app de un fallo que es del escenario.
+const listaClases = () => {
+    const s = new Set();
+    return {
+        add: (...c) => c.forEach(x => s.add(x)),
+        remove: (...c) => c.forEach(x => s.delete(x)),
+        contains: c => s.has(c),
+        toggle: (c, v) => { const q = v === undefined ? !s.has(c) : !!v; if (q) s.add(c); else s.delete(c); return q; }
+    };
+};
+global.requestAnimationFrame = fn => setTimeout(() => fn(Date.now()), 16);
+global.cancelAnimationFrame = id => clearTimeout(id);
 const oyentes = {};
 global.addEventListener = (tipo, fn) => { (oyentes[tipo] = oyentes[tipo] || []).push(fn); };
 global.dispatchEvent = () => {};
@@ -19,14 +36,17 @@ global.CustomEvent = class { constructor(tipo, opt) { this.type = tipo; this.det
 const txtEl = { textContent: '' };
 const estadoEl = { id: '', className: '', innerHTML: '', setAttribute() {},
     querySelector: () => txtEl };
-global.document = { hidden: false, addEventListener() {},
+// getElementById: el indicador «en vivo» se reaprovecha si ya existe
+// (estimados.js), y sin esto la llamada rompía dentro de su try y el
+// contador se quedaba mudo para siempre.
+global.document = { hidden: false, addEventListener() {}, getElementById: () => null,
     body: { appendChild() {} }, createElement: () => estadoEl };
 global.localStorage = { getItem: () => null, setItem() {} };
 
 const markers = [];
 global.L = {
     marker(pos, opt) {
-        const m = { pos, opt, el: { style: {}, classList: { toggle() {} },
+        const m = { pos, opt, el: { style: {}, classList: listaClases(),
                 querySelector: () => null },
             bindPopup() { return this; }, on() { return this; },
             addTo() { markers.push(this); return this; },
@@ -90,11 +110,14 @@ const tormenta = setInterval(() => {
 setTimeout(() => {
     clearInterval(tormenta);
     assert(markers.length >= 1, 'sin marcadores pintados');
-    assert(/^\d+ vehículos en directo$/.test(txtEl.textContent),
-        'el indicador debe cerrar con contador, no: «' + txtEl.textContent + '»');
+    // v216: el indicador dejó de ser un contador. Con vehículos pintados se
+    // RETIRA de la pantalla (className vacío) en vez de cantar cuántos hay;
+    // lo que no puede es quedarse encendido diciendo «Buscando…».
+    assert(!/\bon\b/.test(estadoEl.className),
+        'el indicador debe retirarse al pintar, y sigue en «' + estadoEl.className + '»');
     assert(peticiones <= 12,
         'sin ciclos en cadena: ' + peticiones + ' peticiones de llegadas');
-    console.log('✓ v168 sin bucle redlista: indicador «' + txtEl.textContent + '», '
+    console.log('✓ v168 sin bucle redlista: indicador retirado, '
         + markers.length + ' marcador(es), ' + peticiones + ' peticiones');
     process.exit(0);
 }, 5000);

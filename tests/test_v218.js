@@ -7,15 +7,20 @@
 const fs = require('fs'), path = require('path'), assert = require('assert'), vm = require('vm');
 const ROOT = path.join(__dirname, '..'), rd = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const html = rd('index.html'), app = rd('app.js'), css = rd('styles.css');
-assert(html.includes('>v243<') && html.includes('app.js?v=243') &&
-    rd('sw.js').includes('transport-bcn-v243') && rd('intro.js').includes('somhi_intro_v243'),
+assert(html.includes('>v244<') && html.includes('app.js?v=244') &&
+    rd('sw.js').includes('transport-bcn-v244') && rd('intro.js').includes('somhi_intro_v244'),
     'v221 coherente');
 assert(!app.includes('OK · Ya voy en este') && !app.includes('Ja vaig en aquest') &&
     !app.includes('itin-ya') && !css.includes('itin-ya'),
     'sin botón «ya voy en este» ni equivalentes arriba del recorrido');
-assert(app.includes("confirmaParadaBajada(${i}, true)") && app.includes("t('Ya voy en él')") &&
-    app.includes('bajarEnParada(${i})'),
-    'se mantiene elegir parada concreta y ahí «Ya voy en él»');
+// v223: el diálogo de tres botones se quitó a propósito (tocar la parada ya
+// basta) y «Ya voy dentro» quedó en un solo sitio, la pantalla de «¿Dónde
+// bajas?». Sigue sin poder haber un «ya voy en este» arriba del recorrido,
+// que es lo que vigila la aserción de encima.
+assert(app.includes('bajarEnParada(${i})') && app.includes('function bajarEnParada'),
+    'se mantiene elegir la parada concreta de bajada');
+assert((app.match(/marcaYaDentro\(\)/g) || []).length >= 1 && app.includes("t('Ya voy dentro')"),
+    'y decir que ya vas dentro, en la pantalla de «¿Dónde bajas?»');
 assert(css.includes('.bus-card.proxima'), 'próximo destacado en CSS');
 
 // Conductual: renderDepartures real extraído de app.js.

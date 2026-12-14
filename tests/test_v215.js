@@ -157,12 +157,21 @@ const T = sandbox.Vehiculos._test;
     console.log('ok salto entre estaciones deslizando por la vía');
 
     // --- invariantes de versión y relé ---
+    // Sin clavar el número: la versión se lee del propio index y se exige
+    // que el resto la acompañe. Clavada, este test se ponía rojo en cada
+    // publicación y acababa gritando «v221» con la app en la 243.
     const idx = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-    assert(idx.includes('v222') && idx.includes('?v=243'), 'index v221');
-    assert(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v243'), 'sw v221');
+    const ver = (idx.match(/<span class="app-ver" id="appVer">v(\d+)<\/span>/) || [])[1];
+    assert(ver, 'index.html dice su versión');
+    assert(idx.includes('app.js?v=' + ver), 'index pide sus scripts con su versión');
+    const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+    assert(sw.includes('transport-bcn-v' + ver) && sw.includes("const VER = 'v=" + ver + "'"),
+        'el service worker va a la misma versión');
+    assert(fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v' + ver),
+        'y la intro también');
     const relay = fs.readFileSync(path.join(ROOT, 'relay/worker.js'), 'utf8');
     assert(relay.includes('flotaHoraVista') && relay.includes('90000'),
         'relé marca obsoleta la hora congelada');
-    console.log('ok v221 coherente');
+    console.log('ok versión coherente en index, sw e intro');
     console.log('test_v215 OK');
 })().catch(e => { console.error(e); process.exit(1); });

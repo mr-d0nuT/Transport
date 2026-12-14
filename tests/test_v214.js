@@ -5,8 +5,8 @@
 const fs = require('fs'), path = require('path'), assert = require('assert'), vm = require('vm');
 const ROOT = path.join(__dirname, '..'), rd = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const html = rd('index.html'), app = rd('app.js'), fichas = rd('fichas.js');
-assert(html.includes('>v243<') && html.includes('app.js?v=243') &&
-    rd('sw.js').includes('transport-bcn-v243') && rd('intro.js').includes('somhi_intro_v243'),
+assert(html.includes('>v244<') && html.includes('app.js?v=244') &&
+    rd('sw.js').includes('transport-bcn-v244') && rd('intro.js').includes('somhi_intro_v244'),
     'v214 coherente');
 assert(app.includes("'Voy a cogerlo': 'El vull agafar'") &&
     app.includes("'¿Dónde bajas?': 'On baixes?'") &&
@@ -42,9 +42,13 @@ function elemento() {
 const body = elemento(); body.appendChild = el => { body.children.push(el); };
 const llamadas = { startTrip: [], marca: [], cierraPanel: 0, cierraVehiculo: 0, toast: [] };
 const sandbox = {
-    console, Viaje, window: { Viaje, Fichas: { cierraVehiculo: () => llamadas.cierraVehiculo++ } },
+    // Los temporizadores los trae el navegador; el enganche del vehículo
+    // que esperas los usa (reintenta cada 3 s hasta 5 veces).
+    console, setTimeout, clearTimeout, setInterval, clearInterval,
+    Viaje, window: { Viaje, Fichas: { cierraVehiculo: () => llamadas.cierraVehiculo++ } },
     document: { body, createElement: () => elemento(), addEventListener() {} },
     map: { closePopup() {} },
+    activeTrip: null,   // sin viaje en marcha: el enganche se retira solo
     t: (s, v) => s.replace(/\{(\w+)\}/g, (_, k) => (v || {})[k] ?? ''),
     esc: s => String(s == null ? '' : s),
     mismoSitio: (a, b) => String(a || '').toUpperCase() === String(b || '').toUpperCase(),
@@ -59,6 +63,14 @@ const sandbox = {
 };
 sandbox.window.Viaje = Viaje;
 vm.createContext(sandbox);
+// v232 metió claveDelQueEsperas (cuál de los vehículos de esa línea viene a
+// TU parada) dentro del bloque, pero la función vive más abajo en app.js.
+// Se lleva la de verdad al escenario, no un cascarón: sin módulos en vivo
+// devuelve null, que es justo el caso que aquí se prueba.
+const iClave = app.indexOf('function enganchaCuandoAparezca(');
+const fClave = app.indexOf('function vehiculoDelViaje(', iClave);
+assert(iClave >= 0 && fClave > iClave, 'enganchaCuandoAparezca/claveDelQueEsperas localizables');
+vm.runInContext(app.slice(iClave, fClave), sandbox);
 vm.runInContext(app.slice(ini, fin), sandbox);
 
 (async () => {

@@ -8,8 +8,9 @@
 // OK «ya he subido» solo existía tras iniciar el viaje en espera.
 // Ahora el último tren salido por línea+destino sigue como «en
 // marcha» y entrar a bordo no depende de que exista marcador del
-// vehículo. v221: sin botón «ya voy en este» arriba del recorrido;
-// se toca la parada concreta de bajada y ahí «Ya voy en él».
+// vehículo. v221: sin botón «ya voy en este» arriba del recorrido.
+// v223: tocar la parada basta, sin diálogo; «Ya voy dentro» vive en la
+// pantalla de «¿Dónde bajas?».
 const fs = require('fs');
 const path = require('path');
 const assert = require('assert');
@@ -19,8 +20,14 @@ const app = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
 assert(!app.includes("confirmaParadaBajada(${nodes.length - 1}, true)") &&
     !app.includes('OK · Ya voy en este'),
     'v221: sin botón Ya voy en este arriba del recorrido');
-assert(app.includes('confirmaParadaBajada(${i}, true)'),
-    'botón Ya voy en él al elegir parada de bajada');
+// v223 quitó el diálogo de tres botones («Sí, este mismo» / «Ya voy en él»
+// / «No»): tocar la parada ya basta, y decir que vas dentro vive una sola
+// vez, en la pantalla de «¿Dónde bajas?». Lo que no puede perderse es que
+// tocar la parada lleve a fijar la bajada ahí.
+assert(app.includes('confirmaParadaBajada(i);') && app.includes('function bajarEnParada'),
+    'tocar la parada fija la bajada');
+assert(app.includes("t('Ya voy dentro')") && app.includes('marcaYaDentro()'),
+    'y se puede decir que ya vas dentro');
 assert(app.includes('en marcha · salió hace {m} min'), 'tarjeta en marcha');
 
 const AHORA = new Date(2026, 11, 12, 10, 12, 0); // sábado 10:12 local
@@ -168,5 +175,5 @@ vm.runInContext(fs.readFileSync(path.join(ROOT, 'vehicles.js'), 'utf8'), ctxVeh)
     assert.strictEqual(trenes.length, 1, 'GPS Renfe en Torredembarra entra');
     assert.strictEqual(trenes[0].linea, 'R15');
 
-    console.log('✓ v200: R15 10:05 en marcha a las 10:12, Ya voy en él en Torredembarra');
+    console.log('✓ v200: R15 10:05 en marcha a las 10:12, bajada fijada en Torredembarra');
 })().catch(e => { console.error(e); process.exit(1); });

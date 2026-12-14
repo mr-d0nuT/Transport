@@ -74,7 +74,17 @@ function arranca(guardado) {
     enCapa.add(marcaMetro);
     const window = {
         innerHeight: 800,
-        map: { addControl(c) { const d = c.onAdd(); d.parentNode = root; root.appendChild(d); }, on() {}, closePopup() {} },
+        // v239: capas.js exige que el mapa SEA un mapa (getZoom y on) antes
+        // de montar nada, porque <div id="map"> publica window.map y los
+        // módulos se tragaban el div. Un escenario con medio mapa ya no
+        // monta el menú, así que aquí el mapa de mentira tiene lo que un
+        // mapa de verdad: también getBounds, que usa la cobertura por zonas.
+        map: {
+            addControl(c) { const d = c.onAdd(); d.parentNode = root; root.appendChild(d); },
+            on() {}, closePopup() {}, getZoom: () => 14,
+            getBounds: () => ({ getSouth: () => 41.36, getNorth: () => 41.42,
+                getWest: () => 2.13, getEast: () => 2.20 })
+        },
         Logos: { insignia: (tipo, c, tit) => '<span class="mk" title="' + tit + '"></span>' },
         Red: { capa: { eachLayer: fn => lineasRed.forEach(fn) }, cargaBus() {}, cargaMetro() {} },
         Nap: { pintaPanel(p) { p.className += ' nap-caja'; } },
@@ -115,15 +125,21 @@ function arranca(guardado) {
     return { capas: window.Capas, datos, eventos, oyentes, root, boton, panel, chips, chip, largo, enCapa, marcaMetro };
 }
 
-const MODOS = ['renfe', 'fgc', 'metro', 'bus', 'amb', 'altres', 'tram', 'nap'];
+// v223: UN SOLO botón de bus interurbano. Antes eran dos, «CAT» y «ES», y
+// la diferencia entre ellos no era de transporte sino de fuente: el mismo
+// autobús salía en uno o en otro según de qué fichero viniera. v233 sumó
+// Bicing y taxi, que no tienen líneas que filtrar.
+const CON_LINEAS = ['renfe', 'fgc', 'metro', 'bus', 'amb', 'tram', 'altres'];
+const SIN_LINEAS = ['bicing', 'taxi'];
+const MODOS = CON_LINEAS.concat(SIN_LINEAS);
 let a = arranca({});
 MODOS.forEach(m => assert.ok(a.boton(m), 'botón ' + m));
-
-// Iconos distintos: CAT verde / ES azul, nombres inequívocos.
-assert.ok(a.boton('altres').textContent.includes('CAT'), 'verde lleva CAT');
-assert.ok(a.boton('nap').textContent.includes('ES'), 'azul lleva ES');
-assert.ok(a.boton('altres').getAttribute('aria-label').includes('Catalunya'), 'aria altres');
-assert.ok(a.boton('nap').getAttribute('aria-label').includes('España'), 'aria nap');
+assert.ok(!a.boton('nap'), 'v223: el botón «ES» se fundió con el interurbano');
+assert.ok(!a.boton('altres').textContent.includes('CAT')
+    && !a.boton('altres').textContent.includes('ES'),
+    'y el interurbano ya no lleva sigla de fuente');
+assert.ok(a.boton('altres').getAttribute('aria-label').includes('interurbano'),
+    'el botón se llama por lo que es, un bus interurbano');
 assert.ok(a.boton('altres').title.includes('mantén'), 'tooltip explica pulsación larga');
 
 // Toque corto alterna TODOS los modos, con aria/clase/evento coherentes.
@@ -168,8 +184,10 @@ assert.strictEqual(a.panel(), panelAntes, 'redlista no recrea el panel');
 assert.strictEqual(a.panel().querySelector('.cl-rejilla').scrollTop, 42, 'scroll conservado');
 
 // Cada modo con líneas: panel, aislar y Tots.
+// `altres` no va aquí: desde v223 su pulsación larga abre el panel de
+// regiones del NAP, no una rejilla de líneas (se comprueba más abajo).
 [['renfe', 'R1', 'R3'], ['fgc', 'S1', 'S2'], ['bus', 'V15', '47'],
- ['amb', 'L77', 'N14'], ['altres', 'C1', 'C2'], ['tram', 'T1', 'T2']].forEach(([m, l1, l2]) => {
+ ['amb', 'L77', 'N14'], ['tram', 'T1', 'T2']].forEach(([m, l1, l2]) => {
     a.largo(m);
     assert.ok(a.chip(l1) && a.chip(l2), m + ': chips ' + l1 + '/' + l2);
     a.chip(l1).fire('click');
@@ -182,20 +200,21 @@ assert.strictEqual(a.panel().querySelector('.cl-rejilla').scrollTop, 42, 'scroll
     assert.strictEqual(a.capas.filtrando(m), false, m + ' sin filtro tras Tots');
 });
 
-// NAP: pulsación larga abre su panel; toque alterna.
-a.largo('nap');
-assert.ok(a.panel() && a.panel().classList.contains('nap-caja'), 'panel NAP');
-assert.strictEqual(a.capas.on('nap'), true, 'larga no apaga NAP');
+// v223: la pulsación larga del interurbano abre su panel de regiones del
+// NAP, que es lo que sustituyó al botón «ES».
+a.largo('altres');
+assert.ok(a.panel() && a.panel().classList.contains('nap-caja'), 'panel de regiones del interurbano');
+assert.strictEqual(a.capas.on('altres'), true, 'larga no apaga el interurbano');
 
-// Persistencia: vivos vuelven al abrir; tram/altres/nap y su filtro quedan.
-a.boton('bus').fire('click');           // bus off en sesión
-a.largo('altres'); a.chip('C1').fire('click'); // aisla C1 (persistente, no vivo)
-a.boton('nap').fire('click');           // nap off (persistente)
+// Persistencia: los vivos vuelven encendidos al abrir; lo demás se queda
+// como lo dejaste, filtro de líneas incluido.
+a.boton('bus').fire('click');             // bus off, solo en esta sesión
+a.capas.setLinea('altres', 'C2', false);  // filtro del interurbano, persistente
+a.boton('bicing').fire('click');          // bicing arranca apagado: aquí se enciende
 const b = arranca(a.datos);
 assert.strictEqual(b.capas.on('bus'), true, 'bus vivo vuelve al abrir');
-assert.strictEqual(b.capas.on('nap'), false, 'nap apagado persiste');
-assert.strictEqual(b.capas.lineaOn('altres', 'C1'), true, 'C1 aislada persiste');
-assert.strictEqual(b.capas.lineaOn('altres', 'C2'), false, 'filtro altres persiste');
+assert.strictEqual(b.capas.on('bicing'), true, 'bicing encendido persiste');
+assert.strictEqual(b.capas.lineaOn('altres', 'C2'), false, 'filtro del interurbano persiste');
 assert.strictEqual(b.capas.filtrando('bus'), false, 'filtro bus no persiste');
 
 // Vehículos, paradas y trazas obedecen el mismo filtro.
@@ -206,9 +225,14 @@ assert.ok(rd('paradas.js').includes('window.Capas.lineaOn(mk._modoCapa, l)'), 'p
 
 // CSS/versión.
 const css = rd('styles.css'), app = rd('app.js');
-assert.ok(css.includes('.capa-btn .capa-sigla'), 'sigla CSS');
+assert.ok(css.includes('.capa-btn .capa-sigla'), 'sigla CSS (sin modo que la use hoy, pero sostiene el diseño)');
 assert.ok(app.includes('Busos de tot Espanya') && app.includes('Buses across Spain'), 'traducciones');
-assert.ok(rd('index.html').includes('>v243<') && rd('sw.js').includes('v222'), 'v221 coherente');
+// La versión, leída del propio index: clavada, este test se ponía rojo en
+// cada publicación por un número, no por un fallo.
+const idx = rd('index.html');
+const ver = (idx.match(/<span class="app-ver" id="appVer">v(\d+)<\/span>/) || [])[1];
+assert.ok(ver && idx.includes('app.js?v=' + ver) && rd('sw.js').includes('transport-bcn-v' + ver),
+    'versión coherente entre index y service worker');
 assert.ok(rd('.github/workflows/ci.yml').includes('test_v221.js'), 'CI v221');
 
-console.log('test_v221 OK: CAT/ES distintos, toque alterna, larga aísla, Tots/Cap, sin parpadeo');
+console.log('test_v220 OK: un solo interurbano, toque alterna, larga aísla, Tots/Cap, sin parpadeo');

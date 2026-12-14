@@ -18,17 +18,19 @@ const ROOT = path.join(__dirname, '..');
 const rd = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const app = rd('app.js');
 
-assert(rd('index.html').includes('>v243<') && rd('index.html').includes('app.js?v=243') &&
-    rd('sw.js').includes('transport-bcn-v243') && rd('sw.js').includes("const VER = 'v=243'") &&
-    rd('intro.js').includes('somhi_intro_v243'), 'v222 coherente index/sw/intro');
+assert(rd('index.html').includes('>v244<') && rd('index.html').includes('app.js?v=244') &&
+    rd('sw.js').includes('transport-bcn-v244') && rd('sw.js').includes("const VER = 'v=244'") &&
+    rd('intro.js').includes('somhi_intro_v244'), 'v222 coherente index/sw/intro');
 assert(rd('.github/workflows/ci.yml').includes('test_v222.js'), 'CI v222');
 assert.strictEqual((app.match(/function confirmaBajada\(/g) || []).length, 1,
     'una sola confirmaBajada: la de He baixat');
 assert.strictEqual((app.match(/function confirmaParadaBajada\(/g) || []).length, 1,
     'una sola confirmaParadaBajada: la de elegir parada');
-assert(app.includes('onclick="confirmaParadaBajada(${i})"') &&
-    app.includes('onclick="confirmaParadaBajada(${i}, true)"'),
-    'botones Sí/Ja hi vaig al handler de elección');
+// v223 se llevó el diálogo de tres botones: tocar la parada basta y llama
+// directamente al handler de elección. El invariante de v222 no era el
+// diálogo, era que los dos handlers son dos y no se pisan.
+assert(app.includes('confirmaParadaBajada(i);'),
+    'tocar la parada llama al handler de elección');
 assert(app.includes('onclick="confirmaBajada()"'),
     'He baixat sigue en su handler sin argumentos');
 
@@ -91,6 +93,9 @@ sandbox.document = {
 sandbox.Viaje = Object.assign({}, ViajeReal, {
     confirmaBajada: () => ({ fase: 'llegado' })   // He baixat al destino
 });
+// v234: bajarEnParada mira si vienes de la pantalla de «¿dónde bajas?»
+// (cogerSel). Aquí no se viene de ahí: el camino es el directo.
+sandbox.cogerSel = null;
 sandbox.planSeq = 0;
 sandbox.journeyDest = null;
 sandbox.journeyItins = [];
@@ -129,56 +134,39 @@ assert.strictEqual(typeof sandbox.confirmaBajada, 'function',
 assert.notStrictEqual(sandbox.confirmaParadaBajada, sandbox.confirmaBajada,
     'handlers distintos, sin colisión de nombre');
 
-function pintaPregunta() {
-    cajaActual = null;
-    sandbox.bajarEnParada(iAltafulla);
-    assert(cajaActual, 'pregunta pintada junto a Altafulla-Tamarit');
-    assert(cajaActual.innerHTML.includes('Sí, aquest mateix'), 'botón Sí pintado');
-    assert(cajaActual.innerHTML.includes('Ja hi vaig'), 'botón Ja hi vaig pintado');
-    const onclick = clase => {
-        const m = cajaActual.innerHTML.match(
-            new RegExp('class="' + clase + '" onclick="([^"]+)"'));
-        assert(m, 'onclick de ' + clase);
-        return m[1];
-    };
-    return { si: onclick('na-si'), ya: onclick('na-ya') };
-}
-const click = onclick => vm.runInContext(onclick, sandbox);  // click real
+// v223: ya no hay diálogo que pintar. Tocar la parada lleva directo al
+// handler de elección, así que el "click real" es la propia llamada.
+const click = codigo => vm.runInContext(codigo, sandbox);
 
 (async () => {
-    // --- «Sí, aquest mateix»: directo fijado en espera, OK al subir
+    // --- Tocar la parada: viaje directo fijado, en espera de tu OK
     eventos = [];
     sandbox.activeTrip = null;
-    const b1 = pintaPregunta();
-    await click(b1.si);
-    assert(eventos[0].startsWith('toast:✓ Trajecte fixat al R16 fins a Altafulla-Tamarit'),
-        'feedback visible inmediato al tocar Sí: ' + eventos.join(' | '));
+    await click('bajarEnParada(' + iAltafulla + ')');
+    assert(eventos[0] && eventos[0].startsWith('toast:✓ Trajecte fixat al R16 fins a Altafulla-Tamarit'),
+        'feedback visible inmediato al tocar la parada: ' + eventos.join(' | '));
     assert(eventos.indexOf('cierraPanel') > 0 &&
         eventos.indexOf('cierraPanel') < eventos.indexOf('startTrip'),
         'panel cierra antes de arrancar la guía');
     assert(!eventos.includes('planTo'), 'sin recalcular a otro transporte');
-    assert(!eventos.includes('embarqueOk'), 'Sí no entra a bordo: espera tu OK');
+    assert(!eventos.includes('embarqueOk'), 'no entra a bordo solo: espera tu OK');
     assert.strictEqual(sandbox.journeyDest.name, 'Altafulla-Tamarit');
     assert.strictEqual(sandbox.journeyItins.length, 1);
     assert(sandbox.journeyItins[0]._directoFijado && sandbox.journeyItins[0]._esperaOk,
         'viaje directo fijado con espera OK');
     assert.strictEqual(sandbox.activeTrip.estado.fase, 'espera',
-        'guía en espera tras Sí');
+        'guía en espera tras tocar la parada');
 
-    // --- «Ja hi vaig»: a bordo ya
+    // --- Diciendo que ya vas dentro: a bordo al momento
     eventos = [];
     sandbox.activeTrip = null;
-    const b2 = pintaPregunta();
-    await click(b2.ya);
-    assert(eventos[0].startsWith('toast:✓ Ja vas al R16 fins a Altafulla-Tamarit'),
-        'feedback visible inmediato al tocar Ja hi vaig: ' + eventos.join(' | '));
-    assert(eventos.indexOf('cierraPanel') < eventos.indexOf('startTrip'),
-        'panel cierra antes de la guía también yendo a bordo');
+    await click('confirmaParadaBajada(' + iAltafulla + ', true)');
+    assert(eventos[0] && eventos[0].startsWith('toast:✓ Ja vas al R16 fins a Altafulla-Tamarit'),
+        'feedback visible inmediato yendo ya dentro: ' + eventos.join(' | '));
     assert(eventos.indexOf('embarqueOk') > eventos.indexOf('startTrip'),
         'embarque confirmado tras arrancar la guía');
     assert.strictEqual(sandbox.activeTrip.estado.fase, 'bordo',
-        'a bordo al momento tras Ja hi vaig');
-    assert.strictEqual(sandbox.journeyDest.name, 'Altafulla-Tamarit');
+        'a bordo al momento si ya ibas dentro');
 
     // --- «He baixat» sigue siendo suyo y no se ha roto
     eventos = [];
@@ -187,5 +175,5 @@ const click = onclick => vm.runInContext(onclick, sandbox);  // click real
     assert(eventos.includes('llegado') && eventos.includes('stopTrip'),
         'He baixat cierra el viaje al destino');
 
-    console.log('test_v222 OK: Sí espera OK, Ja hi vaig a bordo, He baixat intacto, sin colisión');
+    console.log('test_v222 OK: tocar parada espera OK, ya dentro a bordo, He baixat intacto, sin colisión');
 })().catch(e => { console.error(e); process.exit(1); });
