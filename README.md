@@ -109,6 +109,13 @@ Para comprobar la sintaxis de todos los módulos y el relé:
 node tests/test_syntax.js
 ```
 
+Y la suite entera (los mismos 57 ficheros que ejecuta CI, unos dos
+minutos; no uses `timeout`, que en macOS no existe y los da por fallidos):
+
+```bash
+for t in tests/test_*.js; do node "$t" || echo "FALLA $t"; done
+```
+
 Para regenerar a mano los datos precompilados:
 
 ```bash
