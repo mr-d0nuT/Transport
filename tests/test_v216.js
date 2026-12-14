@@ -216,9 +216,9 @@ const V = sandbox.Vehiculos._test;
         && rd('estimados.js').includes('keyboard: false'), 'marcadores keyboard:false');
     assert(rd('intro.js').includes("e.key !== 'Enter'"), 'intro solo Enter/Espacio/Escape');
     assert(!app.includes('<div class="bus-next">'), 'fuera d.next duplicado en tarjeta');
-    assert(idx.includes('>v227<') && idx.includes('?v=227')
-        && rd('sw.js').includes('transport-bcn-v227')
-        && rd('intro.js').includes('somhi_intro_v227'), 'v217 coherente index/sw/intro');
+    assert(idx.includes('>v228<') && idx.includes('?v=228')
+        && rd('sw.js').includes('transport-bcn-v228')
+        && rd('intro.js').includes('somhi_intro_v228'), 'v217 coherente index/sw/intro');
     // --- raíl derecho: orden, aire, consistencia, sin tapar paneles ---
     const ordenRail = ['map-fab lupa', 'map-fab gps', 'map-fab casa',
         'map-fab capas-mapa', 'map-fab ar', 'id="tripRecenter"']

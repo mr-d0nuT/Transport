@@ -8777,6 +8777,11 @@ window.PENA_CLIMA = function(it) {
             // GPS cae cerca del trazado; si no, tu GPS real, sin inventar.
             const aBordo = activeTrip.estado &&
                 (activeTrip.estado.fase === 'bordo' || activeTrip.estado.fase === 'bajada');
+            // v227: un solo icono del vehículo que vas montando. El tuyo -el que
+            // late- lo pinta el viaje; el del operador llega con retraso y se
+            // veía «el 47» unos metros por detrás yendo tú dentro de ese 47.
+            if (window.Vehiculos && window.Vehiculos.marcaMio)
+                window.Vehiculos.marcaMio(aBordo ? (activeTrip.it && activeTrip.it._vehClave) || null : null);
             const marcaPt = aBordo && proj.dist <= 120 ? projPt : [lat, lon];
             pintaMiPosicion(marcaPt[0], marcaPt[1]);
             tripDoneLayer.setLatLngs(rt.pts.slice(0, proj.seg + 1).concat([projPt]));
@@ -9277,6 +9282,10 @@ window.PENA_CLIMA = function(it) {
             activeTrip.lastProj = proj;
             activeTrip.sueloAlong = along;
             activeTrip.sinGps = true;
+            // Sin GPS seguimos estimando, y el icono del operador sigue
+            // apagado: si no, al perder señal reaparecía el segundo autobús.
+            if (window.Vehiculos && window.Vehiculos.marcaMio)
+                window.Vehiculos.marcaMio((activeTrip.it && activeTrip.it._vehClave) || null);
             pintaMiPosicion(pt[0], pt[1], null, true);
             if (tripDoneLayer) tripDoneLayer.setLatLngs(rt.pts.slice(0, seg + 1).concat([pt]));
             const queda = [pt].concat(rt.pts.slice(seg + 1));
@@ -9493,6 +9502,8 @@ window.PENA_CLIMA = function(it) {
             if (dest) planTo(dest.lat, dest.lon, dest.name);
         }
         function stopTrip(quiet) {
+            // el vehículo del operador vuelve a verse: ya no vas dentro
+            if (window.Vehiculos && window.Vehiculos.marcaMio) window.Vehiculos.marcaMio(null);
             if (activeTrip) {
                 if (activeTrip.watchId != null) navigator.geolocation.clearWatch(activeTrip.watchId);
                 map.off('dragstart', tripOnDrag);
@@ -10736,11 +10747,26 @@ window.PENA_CLIMA = function(it) {
             for (const h of hubs) {
                 h.modes.sort((a, b) => (MODE_ORDER[a] ?? 9) - (MODE_ORDER[b] ?? 9));
                 const lead = h.members.slice().sort((a, b) => (MODE_ORDER[a.type] ?? 9) - (MODE_ORDER[b.type] ?? 9) || a.dist - b.dist)[0];
-                h.name = lead.name; h.lat = lead.lat; h.lon = lead.lon;
+                // v227: el metro mandaba siempre, y a 100 m de radio eso se come
+                // la parada que tienes DEBAJO. En Via Laietana, estando en la
+                // parada de bus «Comtal», la etiqueta decía «Urquinaona»: el
+                // metro estaba a 90 m y ganaba por prioridad de modo. Si hay un
+                // miembro mucho más cerca (a menos de 60 m y a menos de la
+                // mitad de distancia), manda ese: es el que estás pisando.
+                const cerca = h.members.slice().sort((a, b) => a.dist - b.dist)[0];
+                const manda = (cerca && cerca !== lead && cerca.dist < 60 && cerca.dist * 2 < lead.dist)
+                    ? cerca : lead;
+                h.name = manda.name; h.lat = manda.lat; h.lon = manda.lon;
             }
             // 3. prioriza hubs con metro/tram y multimodales; como mucho 7
+            // v227: la prima de 150 m al metro/tram podía tirar fuera del corte
+            // una parada a la que estás pegado. Lo que tienes a menos de 80 m
+            // entra siempre: es imposible explicarle a nadie que no salga la
+            // parada en la que está plantado.
             const rank = h => h.dist - (h.modes.some(m => m !== 'bus') ? 150 : 0) - (h.modes.length > 1 ? 40 : 0);
-            return hubs.sort((a, b) => rank(a) - rank(b)).slice(0, 7).sort((a, b) => a.dist - b.dist);
+            const pegadas = hubs.filter(h => h.dist <= 80).sort((a, b) => a.dist - b.dist);
+            const resto = hubs.filter(h => h.dist > 80).sort((a, b) => rank(a) - rank(b));
+            return [...pegadas, ...resto].slice(0, 7).sort((a, b) => a.dist - b.dist);
         }
 
         function buildArLabel(hub) {
@@ -10806,9 +10832,17 @@ window.PENA_CLIMA = function(it) {
                 // histéresis del borde: entra en el cono a ±(FOV+4)° pero no sale
                 // hasta ±(FOV+14)°, así no parpadea al oscilar justo en el límite
                 const limit = el._vis ? AR_HALF_FOV + 14 : AR_HALF_FOV + 4;
-                if (Math.abs(rel) > limit) { el._vis = false; el.style.display = 'none'; return; }
+                // v227: a bocajarro el rumbo es ruido puro -dos metros a un lado
+                // cambian el ángulo 90 grados-, así que una parada a menos de
+                // 30 m no se esconde por salirse del cono: la tienes encima.
+                const dAqui = getDistance(up.lat, up.lon, s.lat, s.lon);
+                const pegada = dAqui <= 30;
+                if (Math.abs(rel) > limit && !pegada) { el._vis = false; el.style.display = 'none'; return; }
                 el._vis = true;
-                vis.push({ s, el, rel, idx, dist: getDistance(up.lat, up.lon, s.lat, s.lon) });
+                // Si la tienes encima, su ángulo no significa nada: se coloca
+                // dentro del cono en vez de pegarse al borde de la pantalla.
+                const relUtil = pegada ? Math.max(-AR_HALF_FOV + 6, Math.min(AR_HALF_FOV - 6, rel)) : rel;
+                vis.push({ s, el, rel: relUtil, idx, dist: dAqui, pegada });
             });
             // borra etiquetas de paradas que ya no existen
             const live = new Set(arState.stops.map((_, i) => 'ar_' + i));
@@ -10819,6 +10853,9 @@ window.PENA_CLIMA = function(it) {
                 // salga del cono o que otra lo mejore claramente (evita parpadeos)
                 let focus = null;
                 vis.forEach(v => { if (Math.abs(v.rel) <= 16 && (!focus || Math.abs(v.rel) < Math.abs(focus.rel))) focus = v; });
+                // la que pisas gana el foco: es la que vas a usar
+                const encima = vis.filter(v => v.pegada).sort((a, b) => a.dist - b.dist)[0];
+                if (encima) focus = encima;
                 const current = vis.find(v => 'ar_' + v.idx === arState.focusId);
                 if (current && Math.abs(current.rel) <= 19 && (!focus || Math.abs(focus.rel) > Math.abs(current.rel) - 5)) focus = current;
                 arState.focusId = focus ? 'ar_' + focus.idx : null;

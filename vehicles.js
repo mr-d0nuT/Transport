@@ -1261,12 +1261,25 @@
     const MODO_RED = { fgc: 'fgc', renfe: 'renfe', amb: 'amb',
                        tmb: 'bus', metro: 'metro', tram: 'tram' };
 
+    // v227: el vehículo que VAS MONTANDO no se pinta dos veces. Confirmado el
+    // embarque, el viaje ya dibuja tu marca -la que late con sus colores- y el
+    // icono del operador sobraba: encima llega con retraso, así que se veía
+    // «el 47» unos metros por detrás de ti yendo tú dentro de ese mismo 47.
+    // Dos iconos del mismo autobús, uno de ellos mintiendo.
+    let claveMia = null;
+    function marcaMio(clave) {
+        const nueva = clave || null;
+        if (nueva === claveMia) return;
+        claveMia = nueva;
+        aplicaCapas();
+    }
+
     function aplicaCapas() {
         const m = elMapa();
         const zoomOk = !m || m.getZoom() >= ZOOM_MIN;
         vivos.forEach(v => {
             const modo = MODO_RED[v.datos.red] || 'renfe';
-            const ver = zoomOk
+            const ver = claveMia !== 'v:' + v.datos.id && zoomOk
                 && (!window.Capas || !window.Capas.verTransportes || window.Capas.verTransportes())
                 && (!window.Capas || window.Capas.on(modo))
                 && (!window.Capas || !window.Capas.lineaOn || window.Capas.lineaOn(modo, v.datos.lineaFiltro || v.datos.linea));
@@ -1505,6 +1518,7 @@
         refresca: tira,
         destaca,
         etaDe,
+        marcaMio,
         marcadoresVisibles,
         get cuantos() { return vivos.size; },
         _test: { estaParado, situacion, perfilDesliza, perfilDerivada, durDesliza,

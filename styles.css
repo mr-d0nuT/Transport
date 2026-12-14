@@ -1459,21 +1459,43 @@
         .ar-reticle::after { content: ''; position: absolute; top: 50%; left: 50%; width: 5px; height: 5px; border-radius: 50%; background: #fff; transform: translate(-50%,-50%); }
         .ar-edge { position: absolute; top: 50%; transform: translateY(-50%); z-index: 5; color: #fff; font-size: 26px; opacity: .85; text-shadow: 0 1px 3px #000; pointer-events: none; }
         /* Guía del trayecto / destino */
-        .ar-guide { position: absolute; top: 46%; left: 50%; transform: translate(-50%,-50%); z-index: 6; text-align: center; color: #fff; pointer-events: none; display: none; }
+        /* v228: la guía, abajo. En medio de la pantalla se comía justo la
+           parte de la calle que hay que mirar; abajo señala igual de bien y
+           deja la vista libre. Va por encima de la pastilla de ayuda. */
+        .ar-guide { position: absolute; bottom: calc(74px + env(safe-area-inset-bottom)); left: 50%;
+            transform: translateX(-50%); z-index: 6; text-align: center; color: #fff;
+            pointer-events: none; display: none; }
         .ar-guide-arrow { width: 120px; height: 130px; margin: 0 auto; transition: transform .15s linear; }
         .ar-arrow-tilt { width: 100%; height: 100%; transform: perspective(340px) rotateX(52deg); transform-style: preserve-3d; }
         .ar-arrow-anim { width: 100%; height: 100%; animation: arrFloat 1.5s ease-in-out infinite; filter: drop-shadow(0 14px 10px rgba(0,0,0,.55)); }
-        @keyframes arrFloat { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-14px) scale(1.05); } }
-        .ar-guide-arrow .chv { animation: chvFlow 1.15s ease-in-out infinite; }
-        .ar-guide-arrow .c1 { animation-delay: 0s; }
-        .ar-guide-arrow .c2 { animation-delay: .18s; }
-        .ar-guide-arrow .c3 { animation-delay: .36s; }
-        @keyframes chvFlow {
-            0% { opacity: .25; transform: translateY(6px); }
-            35% { opacity: 1; transform: translateY(0); }
-            100% { opacity: .25; transform: translateY(-6px); }
+        @keyframes arrFloat { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-9px) scale(1.02); } }
+        /* v227: la sombra del suelo respira, la punta no parpadea. Lo que hace
+           que una flecha parezca estar EN la calle es su sombra, no el brillo. */
+        /* v228: late y cambia de color, como la marca de tu vehículo: es la
+           misma idea -«esto es lo tuyo»- y conviene que hablen igual. El
+           color lo gira un hue-rotate sobre todo el dibujo, así el canto
+           oscuro gira con la cara y el volumen no se deshace. */
+        .ar-guide-arrow .ar-cuerpo { animation: arrLatido 1.5s ease-in-out infinite, arrArcoiris 6s linear infinite;
+            transform-origin: 60px 100px; transform-box: fill-box; }
+        @keyframes arrLatido {
+            0%, 100% { transform: scale(1); }
+            45% { transform: scale(1.07); }
         }
-        .ar-guide-text { margin-top: 2px; font-weight: 800; font-size: .95rem; background: rgba(0,0,0,.5); display: inline-block; padding: 4px 12px; border-radius: 20px; }
+        @keyframes arrArcoiris {
+            0% { filter: hue-rotate(0deg); }
+            100% { filter: hue-rotate(360deg); }
+        }
+        .ar-guide-arrow .ar-suelo { animation: arrSuelo 1.5s ease-in-out infinite; transform-origin: 60px 140px;
+            transform-box: fill-box; }
+        @keyframes arrSuelo {
+            0%, 100% { opacity: .9; transform: scale(1); }
+            45% { opacity: .45; transform: scale(.82); }
+        }
+        .ar-guide-text { margin-top: 6px; font-weight: 800; font-size: .95rem; letter-spacing: .01em;
+            color: #fff; background: rgba(14, 18, 24, .72); border: 1px solid rgba(255, 255, 255, .18);
+            display: inline-block; padding: 6px 14px; border-radius: 14px;
+            -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+            box-shadow: 0 8px 20px -10px rgba(0, 0, 0, .8); }
         .ar-fallback { position: absolute; inset: 0; z-index: 7; display: none; flex-direction: column; padding: 78px 20px 20px; color: #fff; gap: 12px; overflow-y: auto; }
         .ar-fallback h3 { font-size: 1.05rem; margin-bottom: 4px; }
         .ar-fb-stop { background: rgba(255,255,255,.1); border-radius: 12px; padding: 12px 14px; display: flex; align-items: center; gap: 12px; }
@@ -2585,7 +2607,7 @@ input, select, textarea { font-size: max(16px, 1rem); }
 .ar-fb-stop { background: rgba(255,255,255,.09); border: 1px solid rgba(255,255,255,.14); border-radius: 16px; backdrop-filter: blur(10px); }
 body.ar-abierta { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
-    .ar-arrow-anim, .ar-guide-arrow .chv { animation: none !important; }
+    .ar-arrow-anim, .ar-guide-arrow .ar-suelo, .ar-guide-arrow .ar-cuerpo { animation: none !important; }
     .ar-label, .ar-badge, .ar-cluster, .ar-guide-arrow { transition: none !important; }
     .pi-stop.proxima .pi-dot { animation: none !important; }
 }

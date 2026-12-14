@@ -43,14 +43,14 @@
 
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-    <script src="assets/leaflet.polylineoffset.js?v=227"></script>
+    <script src="assets/leaflet.polylineoffset.js?v=228"></script>
 
     <!-- Teselas vectoriales de OpenFreeMap (gratis y sin API key) sobre Leaflet -->
     <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
     <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
     <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js"></script>
 
-    <link rel="stylesheet" href="styles.css?v=227">
+    <link rel="stylesheet" href="styles.css?v=228">
 </head>
 <body>
 
@@ -155,7 +155,7 @@
         <div>
             <div class="topbar-title-row">
                 <h1 data-i18n="¡Vamos!">Som-hi!</h1>
-                <span class="app-ver" id="appVer">v227</span>
+                <span class="app-ver" id="appVer">v228</span>
             </div>
             <div class="subtitle" data-i18n="en transporte público">amb transport públic</div>
         </div>
@@ -307,27 +307,45 @@
         <div class="ar-reticle" id="arReticle"></div>
         <div class="ar-guide" id="arGuide">
             <div class="ar-guide-arrow" id="arGuideArrow">
+                <!-- v227: una sola flecha, no tres galones parpadeando. Tres
+                     chevrones gordos con borde blanco sobre la imagen de la
+                     cámara eran ruido, y el parpadeo escalonado tiraba del ojo
+                     justo cuando hay que mirar la calle. Ahora: una punta
+                     limpia con su sombra en el suelo -que es lo que la hace
+                     parecer que está en el mundo- y un flotar suave. -->
                 <div class="ar-arrow-tilt"><div class="ar-arrow-anim">
-                    <svg viewBox="0 0 120 146" width="120" height="146" aria-hidden="true">
+                    <svg viewBox="0 0 120 150" width="120" height="150" aria-hidden="true">
                         <defs>
-                            <linearGradient id="arrTop" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="0" stop-color="#8df5cf"/><stop offset="1" stop-color="#0aa2e0"/>
+                            <!-- cara de arriba: clara en la punta, honda en la base -->
+                            <linearGradient id="arrCara" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0" stop-color="#9ef7d8"/>
+                                <stop offset=".5" stop-color="#17b6ea"/>
+                                <stop offset="1" stop-color="#0d7fc4"/>
                             </linearGradient>
-                            <linearGradient id="arrDeep" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="0" stop-color="#065e86"/><stop offset="1" stop-color="#03344b"/>
+                            <!-- canto: el mismo color a oscuras, que es lo que da el grosor -->
+                            <linearGradient id="arrCanto" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0" stop-color="#0a6ea8"/>
+                                <stop offset="1" stop-color="#05395c"/>
                             </linearGradient>
+                            <linearGradient id="arrBrillo" x1="0" y1="0" x2="1" y2="1">
+                                <stop offset="0" stop-color="#fff" stop-opacity=".55"/>
+                                <stop offset=".6" stop-color="#fff" stop-opacity="0"/>
+                            </linearGradient>
+                            <radialGradient id="arrSuelo" cx=".5" cy=".5" r=".5">
+                                <stop offset="0" stop-color="#17b6ea" stop-opacity=".6"/>
+                                <stop offset="1" stop-color="#17b6ea" stop-opacity="0"/>
+                            </radialGradient>
                         </defs>
-                        <g class="chv c1">
-                            <path d="M60 88 L106 132 L86 142 L60 118 L34 142 L14 132 Z" fill="url(#arrDeep)"/>
-                            <path d="M60 80 L106 124 L86 134 L60 110 L34 134 L14 124 Z" fill="url(#arrTop)" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>
-                        </g>
-                        <g class="chv c2">
-                            <path d="M60 50 L106 94 L86 104 L60 80 L34 104 L14 94 Z" fill="url(#arrDeep)"/>
-                            <path d="M60 42 L106 86 L86 96 L60 72 L34 96 L14 86 Z" fill="url(#arrTop)" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>
-                        </g>
-                        <g class="chv c3">
-                            <path d="M60 12 L106 56 L86 66 L60 42 L34 66 L14 56 Z" fill="url(#arrDeep)"/>
-                            <path d="M60 4 L106 48 L86 58 L60 34 L34 58 L14 48 Z" fill="url(#arrTop)" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>
+                        <ellipse class="ar-suelo" cx="60" cy="142" rx="38" ry="10" fill="url(#arrSuelo)"/>
+                        <g class="ar-cuerpo">
+                            <!-- el canto: la misma silueta nueve puntos más abajo. Eso -y no
+                                 un degradado- es lo que da el grosor de verdad. -->
+                            <path d="M60 13 L103 71 Q107 78 99 78 L76 78 L76 133 Q76 139 70 139 L50 139 Q44 139 44 133 L44 78 L21 78 Q13 78 17 71 Z"
+                                  fill="url(#arrCanto)"/>
+                            <path class="ar-punta" d="M60 4 L103 62 Q107 69 99 69 L76 69 L76 124 Q76 130 70 130 L50 130 Q44 130 44 124 L44 69 L21 69 Q13 69 17 62 Z"
+                                  fill="url(#arrCara)" stroke="rgba(255,255,255,.9)" stroke-width="2.6" stroke-linejoin="round"/>
+                            <!-- reflejo en la mitad por la que entra la luz -->
+                            <path d="M60 11 L95 58 Q97 62 92 62 L60 62 Z" fill="url(#arrBrillo)"/>
                         </g>
                     </svg>
                 </div></div>
@@ -343,14 +361,14 @@
         <div class="ar-hint" id="arHint" data-i18n="Mueve el móvil para calibrar la brújula 🔄">Mueve el móvil para calibrar la brújula 🔄</div>
     </div>
 
-    <script src="./logos.js?v=227"></script>
-    <script src="db.js?v=227"></script>
-    <script src="fichas.js?v=227"></script>
-    <script src="viaje.js?v=227"></script>
-    <script src="trayecto.js?v=227"></script>
-    <script src="intro.js?v=227"></script>
-    <script src="./pwa.js?v=227"></script>
-    <script src="app.js?v=227"></script>
+    <script src="./logos.js?v=228"></script>
+    <script src="db.js?v=228"></script>
+    <script src="fichas.js?v=228"></script>
+    <script src="viaje.js?v=228"></script>
+    <script src="trayecto.js?v=228"></script>
+    <script src="intro.js?v=228"></script>
+    <script src="./pwa.js?v=228"></script>
+    <script src="app.js?v=228"></script>
 <!-- ===== dOnuT badge · mr_d0nuT ===== -->
 <script>
 /* Distintivo de autoría de mr_d0nuT: botón flotante con el dónut que abre
@@ -455,16 +473,16 @@
 })();
 </script>
 <!-- ===== /dOnuT badge ===== -->
-<script src="./bottom_sheet.js?v=227"></script>
-<script src="./capas.js?v=227"></script>
-<script src="./linea.js?v=227"></script>
-    <script src="./network.js?v=227"></script>
-<script src="./nap.js?v=227"></script>
-<script src="./paradas.js?v=227"></script>
-<script src="./nap-rt.js?v=227"></script>
-<script src="./vehicles.js?v=227"></script>
-<script src="./estimados.js?v=227"></script>
-    <script src="./encuadre.js?v=227"></script>
-    <script src="./timeline.js?v=227"></script>
+<script src="./bottom_sheet.js?v=228"></script>
+<script src="./capas.js?v=228"></script>
+<script src="./linea.js?v=228"></script>
+    <script src="./network.js?v=228"></script>
+<script src="./nap.js?v=228"></script>
+<script src="./paradas.js?v=228"></script>
+<script src="./nap-rt.js?v=228"></script>
+<script src="./vehicles.js?v=228"></script>
+<script src="./estimados.js?v=228"></script>
+    <script src="./encuadre.js?v=228"></script>
+    <script src="./timeline.js?v=228"></script>
 </body>
 </html>
