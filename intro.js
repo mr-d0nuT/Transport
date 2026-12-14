@@ -16,7 +16,7 @@
     'use strict';
 
     var DURACION_MS = 3200; // v180 ventana larga para tocar y oír la firma
-    var CLAVE_SESION = 'somhi_intro_v239';
+    var CLAVE_SESION = 'somhi_intro_v240';
     var CLAVE_SONIDO = 'somhi_intro_sonido';
 
     var TEXTOS = {
@@ -92,16 +92,29 @@
         } catch (e) { /* sin sonido no pasa nada */ }
     }
 
+    /* La app no se pone a cargar hasta que la intro se va. Si arrancan a la
+     * vez, la animación da tirones y la firma sonora se corta: la intro dura
+     * un segundo y medio, es lo primero que se ve, y o se ve bien o sobra.
+     * Este aviso tiene que salir SÍ O SÍ por todos los caminos, incluso si
+     * no hay intro que enseñar, o la app se quedaría esperándolo. */
+    var avisado = false;
+    function viaLibre() {
+        if (avisado) return;
+        avisado = true;
+        try { window.IntroVamos && (window.IntroVamos.fuera = true); } catch (e) {}
+        try { window.dispatchEvent(new CustomEvent('introfuera')); } catch (e) {}
+    }
+
     function arranca() {
         var splash = document.getElementById('splash-screen');
-        if (!splash) return;
+        if (!splash) { viaLibre(); return; }
 
         var yaVista = false;
         try {
             yaVista = sessionStorage.getItem(CLAVE_SESION) === '1';
             sessionStorage.setItem(CLAVE_SESION, '1');
         } catch (e) {}
-        if (yaVista) { splash.remove(); return; }
+        if (yaVista) { splash.remove(); viaLibre(); return; }
 
         var t = TEXTOS[idioma()];
         var reducido = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -169,6 +182,10 @@
             clearTimeout(temporizador);
             document.removeEventListener('keydown', alTeclar, true);
             splash.classList.add('intro-fuera');
+            // Vía libre en cuanto empieza a irse, no cuando termina de
+            // desvanecerse: durante ese fundido ya no hay animación que
+            // proteger y así el mapa no llega tarde.
+            viaLibre();
             setTimeout(function () { splash.remove(); }, reducido ? 60 : 380);
         }
         function alTeclar(e) {
@@ -249,5 +266,7 @@
     }
 
     // Para los tests de invariantes y por si la app quiere repetirla a mano.
-    window.IntroVamos = { DURACION_MS: DURACION_MS, CLAVE_SESION: CLAVE_SESION, firmaSonora: firmaSonora, sonidoActivado: sonidoActivado };
+    window.IntroVamos = { DURACION_MS: DURACION_MS, CLAVE_SESION: CLAVE_SESION,
+        firmaSonora: firmaSonora, sonidoActivado: sonidoActivado,
+        fuera: false, viaLibre: viaLibre };
 })();

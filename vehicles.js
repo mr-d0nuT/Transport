@@ -55,7 +55,12 @@
      * sin menú de capas, sin vehículos en vivo y con las paradas
      * apareciendo y desapareciendo. */
     const elMapa = () => {
-        const m = window.map || (typeof map !== 'undefined' ? map : null);
+        /* SOLO window.map, y comprobado. El atajo «o la variable global map»
+         * que había aquí se saltaba el portero de la intro: app.js declara
+         * map en el ámbito del script, así que los módulos lo encontraban
+         * por detrás y se ponían a cargar datos encima de la animación.
+         * Una sola puerta, que es la que app.js abre cuando toca. */
+        const m = window.map;
         return esMapa(m) ? m : null;
     };
 

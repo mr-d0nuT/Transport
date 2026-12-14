@@ -224,6 +224,9 @@
     async function refresca() {
         if (pidiendo || !encendida() || !mapa || mapa.getZoom() < ZOOM_MIN) return;
         pidiendo = true;
+        // El botón gira mientras llegan estaciones y bicis libres.
+        const radar = (window.Capas && window.Capas.ocupado) ? () => window.Capas.ocupado('bicing', false) : null;
+        if (window.Capas && window.Capas.ocupado) window.Capas.ocupado('bicing', true);
         try {
             await Promise.all([cargaInfo(), cargaTipos()]);
             await cargaEstado();
@@ -232,7 +235,7 @@
             // Sin datos no se pinta nada: no hay número que enseñar que sea
             // cierto, y uno viejo manda a alguien a una estación vacía.
             if (window.console) console.warn('Bicing no responde:', e.message);
-        } finally { pidiendo = false; }
+        } finally { pidiendo = false; if (radar) radar(); }
     }
 
     function reloj() {
@@ -261,7 +264,7 @@
     // que se espera a que exista.
     let intentos = 0;
     const espera = setInterval(() => {
-        const bruto = window.map || (typeof map !== 'undefined' ? map : null);
+        const bruto = window.map;   // solo esta puerta: ver capas.js
         // window.map puede ser el <div id="map">, no el mapa: ver capas.js
         const m = (bruto && typeof bruto.getZoom === 'function' && typeof bruto.on === 'function') ? bruto : null;
         if (m && window.L) {

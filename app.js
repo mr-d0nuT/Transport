@@ -560,7 +560,17 @@
             });
             pintaBotonTema();
             pintaBotonCapaMapa();
-            window.map = map;   // la hoja inferior lo necesita para centrar lo seleccionado
+            /* Esta asignación es la señal de salida de TODOS los módulos:
+             * paradas, vehículos en vivo, red, capas y bicing esperan a que
+             * window.map exista. Por eso se retiene hasta que la intro se
+             * va: un solo punto, y todo lo demás viene detrás. */
+            const sueltaElMapa = () => { window.map = map; };
+            if (!document.getElementById('splash-screen')
+                || (window.IntroVamos && window.IntroVamos.fuera)) sueltaElMapa();
+            else {
+                window.addEventListener('introfuera', sueltaElMapa, { once: true });
+                setTimeout(sueltaElMapa, 5000);   // red de seguridad
+            }
             window.tileLayer = tileLayer;
             window.markersLayer = markersLayer;   // y capas.js, para filtrar paradas por modo
 
@@ -800,20 +810,37 @@
             // arrancar, todas las tardes a partir de las siete, es lo
             // contrario de ayudar. Ahora sale cuando la pides: el botón 🏠.
 
+            /* Nada de cargar datos mientras la intro está en pantalla. El
+             * mapa sí se crea (sus teselas las baja el navegador y apenas
+             * tocan el hilo principal), pero las paradas, los vehículos en
+             * vivo, el GPS y los feeds esperan: si arrancan a la vez, la
+             * intro da tirones y la firma sonora se corta. Con red de
+             * seguridad: si por lo que fuera no llegara el aviso, la app
+             * arranca igual a los 5 s en vez de quedarse esperando. */
+            function conLaIntroFuera(fn) {
+                const yaEsta = !document.getElementById('splash-screen')
+                    || (window.IntroVamos && window.IntroVamos.fuera);
+                if (yaEsta) { fn(); return; }
+                let hecho = false;
+                const lanza = () => { if (hecho) return; hecho = true; fn(); };
+                window.addEventListener('introfuera', lanza, { once: true });
+                setTimeout(lanza, 5000);
+            }
+
             try {
                 initMap();
                 renderFavs();
                 const linked = parseDeepLink();
                 if (linked) {
                     history.replaceState(null, '', location.pathname + location.search);
-                    fetchArrivals(linked);
+                    conLaIntroFuera(() => fetchArrivals(linked));
                 } else {
                     // v232: al ARRANCAR se localiza, pero sin desplegar la lista
                     // de «qué puedes coger ahora»: al abrir la app lo que quieres
                     // es ver el mapa o escribir a dónde vas, y un panel lleno de
                     // salidas encima es ruido que no has pedido. La lista sale
                     // cuando TÚ pides tu ubicación.
-                    searchGPS(false);
+                    conLaIntroFuera(() => searchGPS(false));
                 }
             } catch (error) {
                 console.error("Error crítico al iniciar:", error);

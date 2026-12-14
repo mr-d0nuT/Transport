@@ -75,7 +75,12 @@
      * sin menú de capas, sin vehículos en vivo y con las paradas
      * apareciendo y desapareciendo. */
     const elMapa = () => {
-        const m = window.map || (typeof map !== 'undefined' ? map : null);
+        /* SOLO window.map, y comprobado. El atajo «o la variable global map»
+         * que había aquí se saltaba el portero de la intro: app.js declara
+         * map en el ámbito del script, así que los módulos lo encontraban
+         * por detrás y se ponían a cargar datos encima de la animación.
+         * Una sola puerta, que es la que app.js abre cuando toca. */
+        const m = window.map;
         return esMapa(m) ? m : null;
     };
     const activo = m => !window.Capas || window.Capas.on(m);
@@ -665,10 +670,19 @@
         const z = m.getZoom();
         const b = m.getBounds().pad(0.12);
         cargaTram();
-        if (z >= DESDE.fgc) cargaFgc();
+        // El radar del botón, mientras llegan los horarios del FGC.
+        if (z >= DESDE.fgc) {
+            const pf = cargaFgc();
+            if (pf && pf.then && window.Capas && window.Capas.cargando) window.Capas.cargando('fgc', pf);
+        }
         // Las celdas del NAP que intersectan lo que se mira (nap.js pone
         // el tope y la caché); sin esto, fuera de Catalunya no hay paradas.
-        if (activo('altres') && window.Nap) await window.Nap.aseguraViewport(b, z);
+        if (activo('altres') && window.Nap) {
+            // Lo más lento de todo: las celdas del NAP de lo que se mira.
+            const pn = window.Nap.aseguraViewport(b, z);
+            if (window.Capas && window.Capas.cargando) window.Capas.cargando('altres', pn);
+            await pn;
+        }
         if (miGeneracion !== generacionPinta) return;
         if (z >= ZOOM_BOCA) {
             await cargaBocas();

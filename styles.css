@@ -1949,6 +1949,45 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
 }
 .capa-btn { position: relative; }
 .capa-btn:hover { background: var(--border); }
+
+/* --- Radar de carga: la capa está trayendo datos -----------------------
+   Al tocar un filtro, el dato puede tardar (la geometría de los buses, las
+   celdas del NAP, las bicis libres), y un botón que no responde parece un
+   botón roto. Gira un barrido sobre el logo, en el color del operador, sin
+   taparlo: se ve que está trabajando y se sigue viendo qué es.
+
+   Dura lo que dura la petición de verdad, no un tiempo fijo: si el dato ya
+   estaba en la caché, el radar ni aparece. */
+.capa-btn.cargando::before {
+    content: ''; position: absolute; inset: 0; border-radius: inherit;
+    background: conic-gradient(from 0turn,
+        transparent 0deg 250deg,
+        color-mix(in srgb, var(--modo, var(--primary)) 70%, transparent) 330deg,
+        color-mix(in srgb, var(--modo, var(--primary)) 85%, transparent) 356deg,
+        transparent 360deg);
+    animation: capa-radar 1.05s linear infinite;
+    pointer-events: none;
+    z-index: 0;
+}
+/* El logo, por encima del barrido: se ve que la capa está trabajando y se
+   sigue viendo de qué capa se trata, que es el motivo de que el botón
+   lleve la marca del operador y no un emoji. */
+.capa-btn > * { position: relative; z-index: 1; }
+/* El aro de fondo, para que el barrido se entienda como un círculo que
+   da vueltas y no como un destello suelto. */
+.capa-btn.cargando {
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--modo, var(--primary)) 35%, transparent);
+}
+@keyframes capa-radar { to { transform: rotate(1turn); } }
+
+/* Sin animaciones: late en vez de girar. La información sigue estando. */
+@media (prefers-reduced-motion: reduce) {
+    .capa-btn.cargando::before {
+        background: color-mix(in srgb, var(--modo, var(--primary)) 22%, transparent);
+        animation: capa-late 1.4s ease-in-out infinite;
+    }
+    @keyframes capa-late { 0%, 100% { opacity: .25; } 50% { opacity: .9; } }
+}
 .capa-btn.abierto { background: var(--border); box-shadow: inset 2px 0 0 var(--primary); }
 /* Dentro del botón va la marca del operador (logos.js), no un emoji:
    la misma que se ve en la calle y en la señal de la parada. Apagada

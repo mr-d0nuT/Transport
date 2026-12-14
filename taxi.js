@@ -108,8 +108,11 @@
 
     async function refresca() {
         if (!encendida() || !mapa || mapa.getZoom() < ZOOM_MIN) return;
-        await carga();
-        pinta();
+        // La primera vez hay que leer el fichero de paradas; el radar lo dice.
+        const C = window.Capas;
+        if (C && C.ocupado) C.ocupado('taxi', true);
+        try { await carga(); pinta(); }
+        finally { if (C && C.ocupado) C.ocupado('taxi', false); }
     }
 
     function init(m) {
@@ -127,7 +130,7 @@
     // que se espera a que exista.
     let intentos = 0;
     const espera = setInterval(() => {
-        const bruto = window.map || (typeof map !== 'undefined' ? map : null);
+        const bruto = window.map;   // solo esta puerta: ver capas.js
         // window.map puede ser el <div id="map">, no el mapa: ver capas.js
         const m = (bruto && typeof bruto.getZoom === 'function' && typeof bruto.on === 'function') ? bruto : null;
         if (m && window.L) {

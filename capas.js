@@ -185,7 +185,12 @@
      * sin menú de capas, sin vehículos en vivo y con las paradas
      * apareciendo y desapareciendo. */
     const elMapa = () => {
-        const m = window.map || (typeof map !== 'undefined' ? map : null);
+        /* SOLO window.map, y comprobado. El atajo «o la variable global map»
+         * que había aquí se saltaba el portero de la intro: app.js declara
+         * map en el ámbito del script, así que los módulos lo encontraban
+         * por detrás y se ponían a cargar datos encima de la animación.
+         * Una sola puerta, que es la que app.js abre cuando toca. */
+        const m = window.map;
         return esMapa(m) ? m : null;
     };
     const on = id => estado[id] !== false;
@@ -364,6 +369,42 @@
         if (!on(id)) return 'apagado';
         return (ocultas[id] && ocultas[id].size) ? 'parte' : 'todo';
     }
+    /* --- Qué capa está trayendo datos ahora mismo -------------------------
+     * El radar del botón sale de aquí, no de un temporizador de adorno: dura
+     * exactamente lo que dure la petición. Si el dato ya estaba en la caché
+     * no se ve nada, que es lo correcto; y si una fuente se queda colgada
+     * hay un tope, porque un radar girando para siempre dice justo lo
+     * contrario de lo que debe decir. */
+    const trayendo = new Map();        // modo -> nº de tareas en curso
+    const sueltas = {};                // pilas de sueltas para ocupado(modo, true/false)
+    const TOPE_RADAR = 20000;
+
+    function pintaRadar(modo) {
+        const b = document.querySelector(`.capa-btn[data-modo="${modo}"]`);
+        if (!b) return;
+        const hay = (trayendo.get(modo) || 0) > 0;
+        b.classList.toggle('cargando', hay);
+        // Para quien no ve la animación: el lector de pantalla lo dice.
+        if (hay) b.setAttribute('aria-busy', 'true');
+        else b.removeAttribute('aria-busy');
+    }
+
+    function ocupa(modo) {
+        if (!(modo in estado)) return () => {};
+        trayendo.set(modo, (trayendo.get(modo) || 0) + 1);
+        pintaRadar(modo);
+        let suelto = false;
+        const libera = () => {
+            if (suelto) return;
+            suelto = true;
+            const n = (trayendo.get(modo) || 1) - 1;
+            if (n > 0) trayendo.set(modo, n); else trayendo.delete(modo);
+            pintaRadar(modo);
+        };
+        setTimeout(libera, TOPE_RADAR);
+        return libera;
+    }
+
     function refrescaBotones() {
         MODOS.forEach(m => {
             const b = document.querySelector(`.capa-btn[data-modo="${m.id}"]`);
@@ -372,6 +413,7 @@
             b.dataset.estado = e;
             b.classList.toggle('on', e !== 'apagado');
             b.classList.toggle('abierto', abierto === m.id);
+            b.classList.toggle('cargando', (trayendo.get(m.id) || 0) > 0);
             b.setAttribute('aria-pressed', String(e !== 'apagado'));
             const T2 = x => (typeof window.t === 'function' ? window.t(x) : x);
             const cola = e === 'apagado' ? T2('apagado')
@@ -390,9 +432,17 @@
 
     let botonAbierto = null;
     function pideGeometria(modo) {
-        if (!window.Red) return;
+        if (!window.Red) return null;
         const fn = modo === 'bus' ? window.Red.cargaBus : modo === 'metro' ? window.Red.cargaMetro : null;
-        if (fn) { const r = fn(); if (r && r.catch) r.catch(() => {}); }
+        if (!fn) return null;
+        const r = fn();
+        if (r && r.then) {
+            // Mientras llega la geometría, el botón gira.
+            const libera = ocupa(modo);
+            r.then(libera, libera);
+            r.catch(() => {});
+        }
+        return r || null;
     }
     // v173: redlista NO reabre un panel que ya enseña líneas. Antes cada
     // redlista recreaba el panel y volvía a pedir geometría; si la geometría
@@ -745,6 +795,26 @@
         // v221: encender por código (panel NAP) vale lo mismo que tocar
         // el icono: todas sus líneas y su geometría pedida. Apagar cierra
         // su panel: ningún desplegable huérfano de un modo apagado.
+        /* Cualquier módulo puede decir «estoy trayendo datos de esta capa»:
+         *   Capas.cargando('altres', promesaDeLasCeldasNAP)
+         * o, sin promesa, Capas.ocupado('bus', true) ... false. */
+        cargando(modo, tarea) {
+            const libera = ocupa(modo);
+            if (tarea && typeof tarea.then === 'function') tarea.then(libera, libera);
+            else libera();
+            return tarea;
+        },
+        ocupado(modo, si) {
+            // Una PILA, no un hueco: refresca() se llama al mover y al hacer
+            // zoom, así que se solapan varias cargas de la misma capa. Con un
+            // solo hueco, la segunda pisaba la soltura de la primera y el
+            // contador no bajaba nunca: el radar del taxi se quedó girando
+            // para siempre en la primera prueba.
+            if (!sueltas[modo]) sueltas[modo] = [];
+            if (si) { sueltas[modo].push(ocupa(modo)); return; }
+            const soltar = sueltas[modo].shift();
+            if (soltar) soltar();
+        },
         set(id, v) {
             if (!(id in estado)) return;
             estado[id] = !!v;

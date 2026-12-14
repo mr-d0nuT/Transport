@@ -130,7 +130,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v239'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v240'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -154,8 +154,8 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v239<') &&
-    swSrc.includes('transport-bcn-v239') && swSrc.includes("const VER = 'v=239'"),
+assert(html.includes('<html lang="ca">') && html.includes('>v240<') &&
+    swSrc.includes('transport-bcn-v240') && swSrc.includes("const VER = 'v=240'"),
     'document, versió i caché en v223 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
@@ -1053,3 +1053,62 @@ console.log('✓ v238: Bicing y taxi conservan la ficha abierta');
     }
 }
 console.log('✓ v239: ningún módulo confunde el div del mapa con el mapa');
+
+// --- v240: el radar de carga en el botón de capa --------------------------
+// Al tocar un filtro, el dato puede tardar (geometría de buses, celdas del
+// NAP, bicis libres) y un botón que no responde parece un botón roto. El
+// radar dura lo que dura la petición de verdad: no es un temporizador.
+{
+    const capasSrc = fs.readFileSync(path.join(ROOT, 'capas.js'), 'utf8');
+    const cssSrc = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8');
+    assert(/cargando\(modo, tarea\)/.test(capasSrc) && /ocupado\(modo, si\)/.test(capasSrc),
+        'v240: Capas debe ofrecer cargando(modo, promesa) y ocupado(modo, bool)');
+    assert(/sueltas\[modo\]\.push\(ocupa\(modo\)\)/.test(capasSrc),
+        'v240: las sueltas van en pila; con un solo hueco el radar se queda girando');
+    assert(/TOPE_RADAR/.test(capasSrc),
+        'v240: un radar girando para siempre dice lo contrario de lo que debe');
+    assert(/\.capa-btn\.cargando::before/.test(cssSrc) && /capa-radar/.test(cssSrc),
+        'v240: el barrido va en ::before, que ::after ya es el punto de encendida');
+    assert(/prefers-reduced-motion[\s\S]{0,400}capa-late/.test(cssSrc),
+        'v240: sin animaciones, late en vez de girar');
+    assert(/\.capa-btn > \* \{ position: relative; z-index: 1; \}/.test(cssSrc),
+        'v240: el logo por encima del barrido, que para eso está');
+    // Y que el radar salga de cargas reales, no de adornos
+    for (const [f, quien] of [['paradas.js', 'altres'], ['bicing.js', 'bicing'], ['taxi.js', 'taxi']]) {
+        const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
+        // Da igual si se llama por Capas o por un alias: lo que importa es
+        // que la carga real encienda el radar de esa capa.
+        assert(new RegExp(`\\.(cargando|ocupado)\\('${quien}'`).test(src),
+            `v240: ${f} debe encender el radar de ${quien} con su carga real`);
+    }
+}
+console.log('✓ v240: el botón de capa dice cuándo está trayendo datos');
+
+// --- v240: la app no carga por encima de la intro -------------------------
+// La intro dura un segundo y medio y es lo primero que se ve. Si la app
+// arranca a la vez, la animación da tirones y la firma sonora se corta.
+{
+    const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
+    assert(/function viaLibre\(\)/.test(introSrc) && /dispatchEvent\(new CustomEvent\('introfuera'\)\)/.test(introSrc),
+        'v240: la intro debe avisar de que se ha ido');
+    // Y por TODOS los caminos, o la app se queda esperando un aviso que no llega
+    assert((introSrc.match(/viaLibre\(\);/g) || []).length >= 3,
+        'v240: sin intro, ya vista, y al cerrarse: los tres caminos avisan');
+
+    assert(/window\.addEventListener\('introfuera', sueltaElMapa/.test(appSrc),
+        'v240: window.map se suelta cuando la intro se va');
+    assert(/setTimeout\(sueltaElMapa, 5000\)/.test(appSrc),
+        'v240: red de seguridad; si el aviso no llega, la app arranca igual');
+    assert(/conLaIntroFuera\(\(\) => searchGPS\(false\)\)/.test(appSrc),
+        'v240: el GPS tampoco se pide encima de la intro');
+
+    // Una sola puerta al mapa: el atajo por la variable global se saltaba
+    // el portero, porque app.js declara map en el ámbito del script.
+    for (const f of ['capas.js', 'encuadre.js', 'estimados.js', 'network.js',
+                     'paradas.js', 'vehicles.js', 'bicing.js', 'taxi.js']) {
+        const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
+        assert(!/typeof map !== 'undefined' \? map : null/.test(src),
+            `v240: ${f} entra por window.map y solo por ahí`);
+    }
+}
+console.log('✓ v240: la intro se ve y se oye antes de que la app cargue nada');
