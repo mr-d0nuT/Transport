@@ -129,7 +129,10 @@ for (const mod of ['viaje.js', 'linea.js', 'fichas.js']) {
     assert(html.includes(mod), `index.html debe cargar ${mod}`);
     assert(sw.includes(mod), `el SW debe cachear ${mod} en la carcasa`);
 }
-assert(html.indexOf('viaje.js') < html.indexOf('app.js'), 'viaje.js carga antes que app.js (su consumidor)');
+// Ojo: el orden se mide por la ETIQUETA, no por el nombre suelto. Un
+// comentario de la cabecera que mencione app.js no es cargar app.js.
+assert(html.indexOf('<script src="viaje.js') < html.indexOf('<script src="app.js'),
+    'viaje.js carga antes que app.js (su consumidor)');
 assert(html.indexOf('linea.js') < html.indexOf('vehicles.js'), 'linea.js carga antes que vehicles.js');
 assert(html.indexOf('linea.js') < html.indexOf('estimados.js'), 'linea.js carga antes que estimados.js');
 const swVer = (sw.match(/transport-bcn-(v\d+)/) || [])[1];

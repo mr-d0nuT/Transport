@@ -5892,7 +5892,9 @@
         }
 
         function zoomMapa(n) {
-            const m = window.map || null;
+            // window.map puede ser el <div id="map"> antes de existir el mapa
+            const bruto = window.map || null;
+            const m = (bruto && typeof bruto.getZoom === 'function') ? bruto : null;
             if (!m) return;
             if (n > 0) m.zoomIn(); else m.zoomOut();
         }
@@ -9085,8 +9087,15 @@ window.PENA_CLIMA = function(it) {
                 paradas: activeTrip.paradasViaje
             }) : null;
             activeTrip.estado = null;
-            if (it._esperaOk && activeTrip.maquina) {
-                activeTrip.maquina.fase = 'espera';   // en tu parada, esperando tu OK
+            if (activeTrip.maquina && it._directoFijado) {
+                /* v238: el viaje empieza donde estás de verdad.
+                 * _esperaOk true  -> en tu parada, esperando, OK al subir.
+                 * _esperaOk false -> has dicho «ya voy dentro»: A BORDO.
+                 * Antes el segundo caso no tocaba la máquina y arrancaba en
+                 * 'pie', así que la pantalla te mandaba caminar a la parada
+                 * mientras ibas sentado en el bus. Solo se corregía cuando el
+                 * GPS te pillaba avanzando por la línea; bajo tierra, nunca. */
+                activeTrip.maquina.fase = it._esperaOk ? 'espera' : 'bordo';
                 activeTrip.estado = Viaje.tick(activeTrip.maquina, Date.now());
             }
             const btnAlt = document.querySelector('.trip-alt');
@@ -9837,9 +9846,18 @@ window.PENA_CLIMA = function(it) {
             sigueTimer = setInterval(pinta, 20000);
         }
 
-        // Suena solo cuando el aviso CAMBIA: esto se llama en cada fix del GPS
-        // y, si no, al desviarte el móvil pitaría cada segundo.
+        /* Suena solo cuando el aviso CAMBIA: esto se llama en cada fix del GPS
+         * y, si no, al desviarte el móvil pitaría cada segundo.
+         *
+         * v238: y además no más de una vez cada dos minutos por el MISMO
+         * aviso. En un túnel el GPS entra y sale sin parar, y cada vez que
+         * volvía la señal hideTripAlert() borraba la memoria, así que el
+         * siguiente corte pitaba otra vez: el móvil dando botes en el
+         * bolsillo todo el trayecto por algo que ya sabes. Visualmente el
+         * aviso se sigue enseñando siempre; lo que se espacia es el ruido. */
+        const CALLA = 120000;
         let ultimoAviso = '';
+        let sonoA = 0;
         function showTripAlert(msg, sinGps) {
             const caja = document.getElementById('tripAlert');
             document.getElementById('tripAlertText').innerText = msg;
@@ -9847,11 +9865,18 @@ window.PENA_CLIMA = function(it) {
             // la posición/ETA se recalculan solas con el fix real.
             caja.classList.toggle('sin-gps', !!sinGps);
             caja.style.display = 'flex';
-            if (msg !== ultimoAviso) { ultimoAviso = msg; avisa('ojo', [90, 60, 90]); }
+            const ahora = Date.now();
+            if (msg !== ultimoAviso || ahora - sonoA > CALLA) {
+                sonoA = ahora;
+                avisa('ojo', [90, 60, 90]);
+            }
+            ultimoAviso = msg;
         }
         function hideTripAlert() {
             const caja = document.getElementById('tripAlert');
-            caja.style.display = 'none'; caja.classList.remove('sin-gps'); ultimoAviso = '';
+            caja.style.display = 'none'; caja.classList.remove('sin-gps');
+            // OJO: ultimoAviso NO se borra aquí. Borrarlo era justo lo que
+            // hacía pitar otra vez al siguiente corte de cobertura.
         }
 
         function tripArrived() {

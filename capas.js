@@ -174,7 +174,20 @@
 
     const clave = n => String(n || '').trim().toUpperCase();
 
-    const elMapa = () => window.map || (typeof map !== 'undefined' ? map : null);
+    const esMapa = m => !!m && typeof m.getZoom === 'function' && typeof m.on === 'function';
+    /* OJO: el navegador publica cualquier elemento con id como variable
+     * global, y el contenedor del mapa es <div id="map">, así que window.map
+     * ES EL DIV hasta que app.js asigna el mapa de verdad. Sin comprobar que
+     * sepa hacer de mapa, los módulos recibían el div, pasaban el «ya
+     * existe» y reventaban al llamarle addControl/on/getZoom dentro de su
+     * setInterval de espera; como el fallo saltaba antes del clearInterval,
+     * reintentaban cada 400 ms para siempre y la pantalla quedaba a medias:
+     * sin menú de capas, sin vehículos en vivo y con las paradas
+     * apareciendo y desapareciendo. */
+    const elMapa = () => {
+        const m = window.map || (typeof map !== 'undefined' ? map : null);
+        return esMapa(m) ? m : null;
+    };
     const on = id => estado[id] !== false;
     const lineaOn = (modo, nombre) => {
         const o = ocultas[modo];
@@ -741,5 +754,23 @@
         }
     };
 
-    const espera = setInterval(() => { if (elMapa() && window.L && monta()) clearInterval(espera); }, 400);
+    /* Espera al mapa con tope y sin poder quedarse en bucle de errores.
+     * Antes, si monta() reventaba, el clearInterval no llegaba a ejecutarse
+     * y esto reintentaba cada 400 ms indefinidamente, lanzando el mismo
+     * error una y otra vez. */
+    let intentos = 0;
+    const espera = setInterval(() => {
+        if (++intentos > 150) {            // 60 s: o está, o no va a estar
+            clearInterval(espera);
+            console.warn('Capas: el mapa no ha aparecido; menú de capas sin montar');
+            return;
+        }
+        if (!elMapa() || !window.L) return;
+        try {
+            if (monta()) clearInterval(espera);
+        } catch (e) {
+            clearInterval(espera);
+            console.error('Capas: no se ha podido montar el menú', e);
+        }
+    }, 400);
 })();

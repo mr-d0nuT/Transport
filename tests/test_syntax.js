@@ -130,7 +130,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v238'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v239'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -154,8 +154,8 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v238<') &&
-    swSrc.includes('transport-bcn-v238') && swSrc.includes("const VER = 'v=238'"),
+assert(html.includes('<html lang="ca">') && html.includes('>v239<') &&
+    swSrc.includes('transport-bcn-v239') && swSrc.includes("const VER = 'v=239'"),
     'document, versió i caché en v223 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
@@ -1012,3 +1012,44 @@ for (const f of ['bicing.js', 'taxi.js']) {
         `v238: ${f} debe conservar el marcador cuya ficha está abierta`);
 }
 console.log('✓ v238: Bicing y taxi conservan la ficha abierta');
+
+// --- v239: window.map podía ser el <div id="map"> -------------------------
+// El navegador publica cada elemento con id como variable global. Los
+// módulos preguntaban «¿hay mapa ya?», recibían el DIV, pasaban el «existe»
+// y reventaban al llamarle addControl/on/getZoom. En producción (v238) eso
+// dejaba la pantalla a medias: sin menú de capas, sin vehículos en vivo y
+// con las paradas apareciendo y desapareciendo. Y según el módulo, o
+// reintentaba el error cada 400 ms para siempre, o se moría en silencio.
+{
+    const htmlSrc = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+    const iMap = htmlSrc.indexOf('window.map = null');
+    assert(iMap > 0, 'v239: index.html debe tapar el window.map del div');
+    assert(iMap < htmlSrc.indexOf('<script src="app.js'),
+        'v239: taparlo DESPUÉS de cargar los módulos no sirve de nada');
+
+    const conMapa = ['capas.js', 'encuadre.js', 'estimados.js', 'network.js',
+                     'paradas.js', 'vehicles.js', 'bicing.js', 'taxi.js'];
+    for (const f of conMapa) {
+        const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
+        const crudo = /window\.map \|\| \(typeof map/.test(src);
+        const comprobado = /typeof (m|bruto)\.getZoom === 'function'/.test(src)
+                        || /typeof m\.getZoom === 'function'/.test(src);
+        assert(!crudo || comprobado,
+            `v239: ${f} coge window.map sin comprobar que sepa hacer de mapa`);
+    }
+
+    // Y los bucles de espera: con tope, y el clearInterval después de
+    // arrancar, no antes. Clavado el patrón, un fallo al arrancar deja la
+    // capa muerta sin decir nada.
+    for (const f of ['capas.js', 'estimados.js', 'vehicles.js', 'paradas.js',
+                     'network.js', 'encuadre.js']) {
+        const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
+        const i = src.indexOf('const espera = setInterval');
+        assert(i > 0, `v239: ${f} debe esperar al mapa`);
+        const bucle = src.slice(i, i + 900);
+        assert(/> 150/.test(bucle), `v239: ${f} debe dejar de esperar en algún momento`);
+        assert(/try \{/.test(bucle) && /catch/.test(bucle),
+            `v239: ${f} no puede tragarse ni repetir eternamente un fallo de arranque`);
+    }
+}
+console.log('✓ v239: ningún módulo confunde el div del mapa con el mapa');

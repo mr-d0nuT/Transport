@@ -59,7 +59,20 @@
         }
         return fetch(url, opts);
     }
-    const elMapa = () => window.map || (typeof map !== 'undefined' ? map : null);
+    const esMapa = m => !!m && typeof m.getZoom === 'function' && typeof m.on === 'function';
+    /* OJO: el navegador publica cualquier elemento con id como variable
+     * global, y el contenedor del mapa es <div id="map">, así que window.map
+     * ES EL DIV hasta que app.js asigna el mapa de verdad. Sin comprobar que
+     * sepa hacer de mapa, los módulos recibían el div, pasaban el «ya
+     * existe» y reventaban al llamarle addControl/on/getZoom dentro de su
+     * setInterval de espera; como el fallo saltaba antes del clearInterval,
+     * reintentaban cada 400 ms para siempre y la pantalla quedaba a medias:
+     * sin menú de capas, sin vehículos en vivo y con las paradas
+     * apareciendo y desapareciendo. */
+    const elMapa = () => {
+        const m = window.map || (typeof map !== 'undefined' ? map : null);
+        return esMapa(m) ? m : null;
+    };
 
     // --- 1. callar el fondo -------------------------------------------------
     // Qué sobra: todo lo que no ayuda a situarse. Se filtra por el id de capa
@@ -573,11 +586,23 @@
 
     // Sin caducidad: si window.onload tarda (red lenta, SW), rendirse a
     // los 30 s dejaba vehículos sí y líneas no para toda la sesión.
+    /* Mismo patrón que capas.js: tope de espera, el clearInterval DESPUÉS
+     * de arrancar, y un fallo al arrancar no se traga en silencio. */
+    let intentosArranque = 0;
     const espera = setInterval(() => {
-        if (elMapa() && window.L) {
+        if (++intentosArranque > 150) {
             clearInterval(espera);
+            console.warn('network.js: el mapa no ha aparecido');
+            return;
+        }
+        if (!elMapa() || !window.L) return;
+        try {
             try { enganchaFondo(); } catch { /* callar el fondo no puede impedir pintar la red */ }
             pinta();
+            clearInterval(espera);
+        } catch (e) {
+            clearInterval(espera);
+            console.error('network.js: no se ha podido arrancar', e);
         }
     }, 400);
 })();

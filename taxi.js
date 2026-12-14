@@ -127,8 +127,14 @@
     // que se espera a que exista.
     let intentos = 0;
     const espera = setInterval(() => {
-        const m = window.map || (typeof map !== 'undefined' ? map : null);
-        if (m && window.L) { clearInterval(espera); init(m); }
+        const bruto = window.map || (typeof map !== 'undefined' ? map : null);
+        // window.map puede ser el <div id="map">, no el mapa: ver capas.js
+        const m = (bruto && typeof bruto.getZoom === 'function' && typeof bruto.on === 'function') ? bruto : null;
+        if (m && window.L) {
+            // El clearInterval, después: si init() revienta, se dice.
+            try { init(m); clearInterval(espera); }
+            catch (e) { clearInterval(espera); console.error('taxi.js: no arranca', e); }
+        }
         else if (++intentos > 75) clearInterval(espera);   // 30 s y basta
     }, 400);
 })();

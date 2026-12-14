@@ -11,7 +11,20 @@
 (function () {
     'use strict';
 
-    const elMapa = () => window.map || (typeof map !== 'undefined' ? map : null);
+    const esMapa = m => !!m && typeof m.getZoom === 'function' && typeof m.on === 'function';
+    /* OJO: el navegador publica cualquier elemento con id como variable
+     * global, y el contenedor del mapa es <div id="map">, así que window.map
+     * ES EL DIV hasta que app.js asigna el mapa de verdad. Sin comprobar que
+     * sepa hacer de mapa, los módulos recibían el div, pasaban el «ya
+     * existe» y reventaban al llamarle addControl/on/getZoom dentro de su
+     * setInterval de espera; como el fallo saltaba antes del clearInterval,
+     * reintentaban cada 400 ms para siempre y la pantalla quedaba a medias:
+     * sin menú de capas, sin vehículos en vivo y con las paradas
+     * apareciendo y desapareciendo. */
+    const elMapa = () => {
+        const m = window.map || (typeof map !== 'undefined' ? map : null);
+        return esMapa(m) ? m : null;
+    };
 
     const ARRIBA = 56;   // lo que ocupa el buscador por encima del mapa
     const MARGEN = 12;   // aire mínimo contra los bordes
@@ -128,7 +141,22 @@
 
     window.Encuadre = { coloca, sigue, suelta, get siguiendo() { return siguiendo; } };
 
+    /* Mismo patrón que capas.js: tope de espera, el clearInterval DESPUÉS
+     * de arrancar, y un fallo al arrancar no se traga en silencio. */
+    let intentosArranque = 0;
     const espera = setInterval(() => {
-        if (elMapa() && window.L) { clearInterval(espera); enciende(); }
+        if (++intentosArranque > 150) {
+            clearInterval(espera);
+            console.warn('encuadre.js: el mapa no ha aparecido');
+            return;
+        }
+        if (!elMapa() || !window.L) return;
+        try {
+            enciende();
+            clearInterval(espera);
+        } catch (e) {
+            clearInterval(espera);
+            console.error('encuadre.js: no se ha podido arrancar', e);
+        }
     }, 400);
 })();

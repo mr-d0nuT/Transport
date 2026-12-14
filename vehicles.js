@@ -44,7 +44,20 @@
 
     const rele = () => (typeof RELAY !== 'undefined' ? RELAY : null);
     const fgcApi = () => (typeof FGC_API !== 'undefined' ? FGC_API : 'https://dadesobertes.fgc.cat/api/explore/v2.1/catalog/datasets');
-    const elMapa = () => window.map || (typeof map !== 'undefined' ? map : null);
+    const esMapa = m => !!m && typeof m.getZoom === 'function' && typeof m.on === 'function';
+    /* OJO: el navegador publica cualquier elemento con id como variable
+     * global, y el contenedor del mapa es <div id="map">, así que window.map
+     * ES EL DIV hasta que app.js asigna el mapa de verdad. Sin comprobar que
+     * sepa hacer de mapa, los módulos recibían el div, pasaban el «ya
+     * existe» y reventaban al llamarle addControl/on/getZoom dentro de su
+     * setInterval de espera; como el fallo saltaba antes del clearInterval,
+     * reintentaban cada 400 ms para siempre y la pantalla quedaba a medias:
+     * sin menú de capas, sin vehículos en vivo y con las paradas
+     * apareciendo y desapareciendo. */
+    const elMapa = () => {
+        const m = window.map || (typeof map !== 'undefined' ? map : null);
+        return esMapa(m) ? m : null;
+    };
 
     const vivos = new Map();     // id → { marker, de, a, t0, datos }
     let capa = null, reloj = null, cuadro = null, pidiendo = false;
@@ -1606,7 +1619,24 @@
     };
 
     // El mapa lo crea app.js al arrancar; se espera a que exista.
+    /* El clearInterval, DESPUÉS de encender. Antes se limpiaba primero, así
+     * que si enciende() reventaba -y reventaba, porque window.map podía ser
+     * el <div id="map">- la capa se quedaba muerta en silencio para todo el
+     * rato: ni vehículos, ni reintento, ni aviso. */
+    let intentos = 0;
     const espera = setInterval(() => {
-        if (elMapa() && window.L) { clearInterval(espera); enciende(); }
+        if (++intentos > 150) {            // 60 s esperando al mapa, y se deja
+            clearInterval(espera);
+            console.warn('vehicles.js: el mapa no ha aparecido; capa sin encender');
+            return;
+        }
+        if (!elMapa() || !window.L) return;
+        try {
+            enciende();
+            clearInterval(espera);
+        } catch (e) {
+            clearInterval(espera);
+            console.error('vehicles.js: no se ha podido encender la capa', e);
+        }
     }, 400);
 })();
