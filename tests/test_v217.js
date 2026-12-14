@@ -12,9 +12,9 @@ const app = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const Viaje = require(path.join(ROOT, 'viaje.js'));
 
-assert(html.includes('>v226<') && html.includes('app.js?v=226') &&
-    fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v226') &&
-    fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v226'),
+assert(html.includes('>v227<') && html.includes('app.js?v=227') &&
+    fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v227') &&
+    fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v227'),
     'v217 coherente');
 assert(app.includes('function verdadViaje(') && app.includes('window.verdadViajeFicha'),
     'una sola fuente de verdad ETA/retraso');

@@ -8746,9 +8746,23 @@ window.PENA_CLIMA = function(it) {
                 (activeTrip.estado.fase === 'bordo' || activeTrip.estado.fase === 'bajada');
             if (aBordoPre) activeTrip.anclaGps = { t: Date.now(), along: proj.along,
                 li: activeTrip.estado.legIdx };
-            // Al recuperar GPS tras estimar, nunca saltar atrás: la marca
-            // espera en el suelo estimado hasta que el GPS real lo alcanza.
+            // Al recuperar GPS tras estimar, no saltar atrás por un temblor:
+            // la marca espera en el suelo estimado hasta que el GPS lo alcanza.
+            //
+            // v226: pero el suelo es un desempate contra el ruido, no un
+            // permiso para ignorar una medida. En el centro el GPS se cae cada
+            // dos por tres, el horario va optimista y el suelo se adelantaba
+            // solo: en el 47 por Via Laietana marcaba Urquinaona cuando aún
+            // faltaba una calle, y seguía mintiendo hasta que la realidad lo
+            // alcanzaba. Si el GPS vuelve con buena precisión y dice que vas
+            // CLARAMENTE más atrás, manda el GPS: está medido, el suelo está
+            // supuesto. El margen sale de la precisión del propio fix.
+            const margenSuelo = Math.max(60, (Number.isFinite(pos && pos.coords && pos.coords.accuracy)
+                ? pos.coords.accuracy : 40) * 1.5);
             if (aBordoPre && veniaSinGps && activeTrip.sueloAlong != null &&
+                activeTrip.sueloAlong - proj.along > margenSuelo) {
+                activeTrip.sueloAlong = null;   // el suelo estaba adelantado: fuera
+            } else if (aBordoPre && veniaSinGps && activeTrip.sueloAlong != null &&
                 proj.along < activeTrip.sueloAlong) {
                 const along = Math.min(rt.total, activeTrip.sueloAlong);
                 const seg = segmentoEn(rt, along);

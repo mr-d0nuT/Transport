@@ -36,8 +36,8 @@ assert.ok(css.includes('max-height: 620px'), 'compacto en pantallas bajas');
 
 // Versión coherente y CI.
 const html = rd('index.html');
-assert.ok(html.includes('>v226<') && html.includes('capas.js?v=226') && html.includes('styles.css?v=226'), 'v201 assets');
-assert.ok(rd('sw.js').includes('transport-bcn-v226') && rd('intro.js').includes('somhi_intro_v226'), 'v201 SW/intro');
+assert.ok(html.includes('>v227<') && html.includes('capas.js?v=227') && html.includes('styles.css?v=227'), 'v201 assets');
+assert.ok(rd('sw.js').includes('transport-bcn-v227') && rd('intro.js').includes('somhi_intro_v227'), 'v201 SW/intro');
 assert.ok(rd('.github/workflows/ci.yml').includes('test_v193.js'), 'CI ejecuta v193');
 
 console.log('ok v193 interruptor único deslizante de 3 posiciones');

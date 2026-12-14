@@ -208,7 +208,7 @@ assert.ok(rd('paradas.js').includes('window.Capas.lineaOn(mk._modoCapa, l)'), 'p
 const css = rd('styles.css'), app = rd('app.js');
 assert.ok(css.includes('.capa-btn .capa-sigla'), 'sigla CSS');
 assert.ok(app.includes('Busos de tot Espanya') && app.includes('Buses across Spain'), 'traducciones');
-assert.ok(rd('index.html').includes('>v226<') && rd('sw.js').includes('v222'), 'v221 coherente');
+assert.ok(rd('index.html').includes('>v227<') && rd('sw.js').includes('v222'), 'v221 coherente');
 assert.ok(rd('.github/workflows/ci.yml').includes('test_v221.js'), 'CI v221');
 
 console.log('test_v221 OK: CAT/ES distintos, toque alterna, larga aísla, Tots/Cap, sin parpadeo');
