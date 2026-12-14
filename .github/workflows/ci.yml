@@ -29,6 +29,7 @@ jobs:
           node tests/test_syntax.js
           node tests/test_live.js
           node tests/test_viaje.js
+          node tests/test_v234_traza.js
           node tests/test_linea.js
           node tests/test_sobre_linea_v179.js
           node tests/test_zoom_v185.js

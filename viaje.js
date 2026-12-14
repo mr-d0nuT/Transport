@@ -262,6 +262,80 @@
      * (origen = parada donde se sube). Devuelve null si el destino no está
      * por delante en ese sentido. La duración es estimada por distancia y
      * paradas (se marca _est), salvo que venga la llegada prevista. */
+    /* v234: el trazo del viaje, por donde va de verdad la línea.
+     *
+     * Hasta ahora el camino del trayecto se dibujaba uniendo las paradas con
+     * rectas: en una línea que rodea una manzana o sigue una vía que hace
+     * curva, el arcoíris cortaba por encima de los edificios y no se parecía
+     * a lo que ibas a recorrer. La geometría buena ya está en la app: es la
+     * que se pinta en el mapa y sobre la que se proyectan los vehículos
+     * (linea.js). Aquí se le pide el camino entre parada y parada.
+     *
+     * Entre dos paradas, si no se puede (línea sin registrar, parada lejos
+     * del trazado, o un camino absurdo por una bifurcación equivocada), ese
+     * trecho se queda recto. Un tramo raro no estropea el resto. */
+    function modosDeGeometria(modo) {
+        var m = String(modo || '').toLowerCase();
+        if (m === 'bus') return ['bus', 'amb', 'altres'];
+        if (m === 'nap') return ['altres', 'bus'];
+        if (m === 'metro' || m === 'subway') return ['metro'];
+        if (m === 'tram') return ['tram'];
+        if (m === 'fgc') return ['fgc'];
+        if (m === 'train' || m === 'rail') return ['renfe', 'fgc'];
+        return ['bus', 'amb', 'altres', 'metro', 'tram', 'renfe', 'fgc'];
+    }
+
+    function puntosDelTramo(tramo, linea, modo) {
+        var reg = (typeof window !== 'undefined') && (window.SobreLinea || window.Linea);
+        var recta = tramo.map(function (n) { return [n.lat, n.lon]; });
+        if (!reg || !reg.proyecta || !reg.camino || !linea) return recta;
+        var candidatos = modosDeGeometria(modo).filter(function (m) {
+            return !reg.tiene || reg.tiene(m, linea);
+        });
+        if (!candidatos.length) return recta;
+        var pts = [[tramo[0].lat, tramo[0].lon]];
+        var usados = 0;
+        for (var i = 1; i < tramo.length; i++) {
+            var a = tramo[i - 1], b = tramo[i];
+            var directa = distM(a.lat, a.lon, b.lat, b.lon);
+            var trecho = null;
+            for (var k = 0; k < candidatos.length && !trecho; k++) {
+                var m = candidatos[k];
+                try {
+                    // 120 m: una parada está al lado de su línea. Más lejos es
+                    // que esta no es su geometría y se dibujaría un camino de
+                    // otra calle.
+                    var pa = reg.proyecta(m, linea, a.lat, a.lon, 120);
+                    var pb = reg.proyecta(m, linea, b.lat, b.lon, 120);
+                    if (!pa || !pb) continue;
+                    var cam = reg.camino(m, linea, pa, pb);
+                    if (!cam || !cam.pts || cam.pts.length < 2) continue;
+                    // Un camino mucho más largo que la recta entre las dos
+                    // paradas es la línea dando la vuelta entera o la rama
+                    // equivocada de una bifurcación: mejor recta que mentira.
+                    if (cam.largo != null && cam.largo > directa * 2.6 + 350) continue;
+                    trecho = cam.pts;
+                } catch (e) { /* sin geometría: recta en este trecho */ }
+            }
+            if (trecho) {
+                usados++;
+                for (var j = 0; j < trecho.length; j++) {
+                    var pt = trecho[j];
+                    var ult = pts[pts.length - 1];
+                    if (ult && ult[0] === pt[0] && ult[1] === pt[1]) continue;
+                    pts.push([pt[0], pt[1]]);
+                }
+                var fin = pts[pts.length - 1];
+                // La parada manda sobre su proyección: el trazo tiene que
+                // acabar EN la parada, no unos metros antes sobre la vía.
+                if (fin[0] !== b.lat || fin[1] !== b.lon) pts.push([b.lat, b.lon]);
+            } else {
+                pts.push([b.lat, b.lon]);
+            }
+        }
+        return usados ? pts : recta;
+    }
+
     function itinerarioDirecto(op) {
         var nodes = (op && op.nodes) || [];
         var desde = op.desde != null ? op.desde : 0;
@@ -304,7 +378,7 @@
             startTime: dep, endTime: fin, duration: rideMs / 1000, distance: dist,
             intermediateStops: null,
             _stops: stops,
-            _pts: tramo.map(function (n) { return [n.lat, n.lon]; }),
+            _pts: puntosDelTramo(tramo, op.linea, op.modo || op.mode),
         };
         return {
             startTime: dep, endTime: leg.endTime, duration: rideMs / 1000,
@@ -319,7 +393,8 @@
     }
 
     var api = { crea: crea, actualiza: actualiza, tick: tick, distM: distM,
-                confirmaEmbarque: confirmaEmbarque, confirmaBajada: confirmaBajada, itinerarioDirecto: itinerarioDirecto };
+                confirmaEmbarque: confirmaEmbarque, confirmaBajada: confirmaBajada, itinerarioDirecto: itinerarioDirecto,
+                puntosDelTramo: puntosDelTramo };
     raiz.Viaje = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
