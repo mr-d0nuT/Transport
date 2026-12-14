@@ -1193,6 +1193,11 @@
         }
 
         async function salidasDe(stop) {
+            /* Si la fuente en vivo falla (Renfe devolvió 403 al probarlo),
+             * NO se pierde lo absorbido: es justo cuando más falta hace,
+             * porque el horario compilado es lo único que queda. El fallo se
+             * vuelve a lanzar solo si tampoco hay nada que ofrecer. */
+            let falloPropio = null;
             const propias = await (async () => {
                 if (stop.type === 'bus') return await fetchBusArrivals(stop);
                 if (stop.type === 'metro') return await fetchMetroArrivals(stop);
@@ -1202,12 +1207,18 @@
                 if (stop.type === 'cbus') return await catArrivals(stop);
                 if (stop.type === 'nap') return window.Nap ? await window.Nap.salidas(stop) : [];
                 return await fetchTramArrivals(stop);
-            })();
+            })().catch(e => { falloPropio = e; return []; });
             const lista = Array.isArray(propias) ? propias : [];
-            if (!stop || !stop.napAbsorbidas) return propias;
+            if (!stop || !stop.napAbsorbidas) {
+                if (falloPropio) throw falloPropio;
+                return propias;
+            }
             const yaEstan = new Set(lista.map(x => String(x.line || '').toUpperCase().trim()));
             const extra = await salidasAbsorbidas(stop, yaEstan);
-            if (!extra.length) return propias;
+            if (!extra.length) {
+                if (falloPropio) throw falloPropio;
+                return propias;
+            }
             // Por hora, que es como se lee un panel de salidas.
             const cuando = x => (x.arriveAt != null ? x.arriveAt
                 : (x.mins != null ? Date.now() + x.mins * 60000 : Infinity));
