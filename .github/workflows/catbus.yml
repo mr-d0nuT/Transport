@@ -31,6 +31,11 @@ jobs:
         run: python3 scripts/build_renfemd.py
       - name: Regenerar fgc-sched.json (horario oficial de FGC)
         run: python3 scripts/build_fgc.py
+      # Mismo GTFS que el paso de Renfe, del que hasta ahora solo se usaba
+      # el horario de Catalunya: trae la geometría de los catorce núcleos
+      # de Cercanías. Sin esto, en Madrid salen las estaciones y ni una vía.
+      - name: Regenerar rail-lines-es.json (trazado de Cercanías de toda España)
+        run: python3 scripts/build_railes.py
       - name: Comprobar que el resultado tiene sentido
         env:
           NAP_API_KEY: ${{ secrets.NAP_API_KEY }}
@@ -90,8 +95,8 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -A catbus.json renfe-md.json fgc-sched.json
-          if git diff --cached --quiet; then echo "Sin cambios"; else git commit -m "Horarios de Catalunya actualizados (bus de la Generalitat, urbanos, Renfe y FGC)"; hay=1; fi
+          git add -A catbus.json renfe-md.json fgc-sched.json rail-lines-es.json
+          if git diff --cached --quiet; then echo "Sin cambios"; else git commit -m "Horarios de Catalunya y trazado de Cercanías de España actualizados"; hay=1; fi
           # Varios de estos workflows corren a la misma hora y además la
           # web se despliega desde main: si otro ha empujado mientras este
           # generaba datos, el push se rechaza y el trabajo se tira a la

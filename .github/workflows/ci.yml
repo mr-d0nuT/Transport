@@ -83,6 +83,7 @@ jobs:
           node tests/test_v222.js
           node tests/test_v234_traza.js
           node tests/test_v243.js
+          node tests/test_v245.js
       - name: Sintaxis de los scripts de datos
         run: python3 -m py_compile scripts/*.py tests/check_tmb.py tests/test_nap.py tests/test_nap_rt_table.py tests/test_nap_release.py
       - name: Deduplicación y celdas del NAP (sintético, sin red)
@@ -95,4 +96,4 @@ jobs:
         run: |
           python3 scripts/validate_data.py --max-age-days 60 \
             tram-sched.json correspondencias.json andenes-metro.json \
-            amb-lines.json rail-lines.json
+            amb-lines.json rail-lines.json rail-lines-es.json

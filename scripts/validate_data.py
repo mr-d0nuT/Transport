@@ -6,7 +6,9 @@ con suficientes paradas se publicaba solo. Esto comprueba, además:
   · cada JSON parsea, no está vacío y tiene tamaño plausible
   · si trae fecha de versión ('v': 'YYYY-MM-DD'), no está caducada
   · tram-sched.json tiene hoy/ayer con servicios
-  · las geometrías de líneas caen en Catalunya (lon/lat plausibles)
+  · las geometrías de líneas caen donde les toca: en Catalunya, salvo las
+    de España entera (rail-lines-es.json), que caen en España y NO en
+    Catalunya —esa ya la trae rail-lines.json, con mejor trazado
 
 Uso: python3 scripts/validate_data.py [--max-age-days N] ruta [ruta...]
 """
@@ -19,6 +21,11 @@ import sys
 # Catalunya y alrededores, con margen.
 LON_MIN, LON_MAX = -1.0, 4.5
 LAT_MIN, LAT_MAX = 40.0, 43.5
+# Península, Baleares y Canarias, con margen.
+ES_LON_MIN, ES_LON_MAX = -18.5, 4.6
+ES_LAT_MIN, ES_LAT_MAX = 27.4, 43.9
+# Los ficheros cuya geometría es de toda España y NO de Catalunya.
+FUERA_DE_CATALUNYA = {"rail-lines-es.json"}
 
 
 def errores_de_fichero(path, max_age_days):
@@ -56,8 +63,13 @@ def errores_de_fichero(path, max_age_days):
     if isinstance(data, dict) and data and all(
         isinstance(v, dict) and "g" in v for v in list(data.values())[:5]
     ):
+        es_espana = path.name in FUERA_DE_CATALUNYA
+        zona = "España" if es_espana else "Catalunya"
+        lon_min, lon_max = (ES_LON_MIN, ES_LON_MAX) if es_espana else (LON_MIN, LON_MAX)
+        lat_min, lat_max = (ES_LAT_MIN, ES_LAT_MAX) if es_espana else (LAT_MIN, LAT_MAX)
         fuera = 0
         total = 0
+        dentro_cat = 0
         for linea in data.values():
             if not isinstance(linea, dict):
                 continue
@@ -69,12 +81,22 @@ def errores_de_fichero(path, max_age_days):
                     if not (isinstance(lon, (int, float)) and isinstance(lat, (int, float))):
                         continue
                     total += 1
-                    if not (LON_MIN <= lon <= LON_MAX and LAT_MIN <= lat <= LAT_MAX):
+                    if not (lon_min <= lon <= lon_max and lat_min <= lat <= lat_max):
                         fuera += 1
+                    if (LON_MIN <= lon <= LON_MAX and LAT_MIN <= lat <= LAT_MAX):
+                        dentro_cat += 1
         if total and fuera / total > 0.02:
             errores.append(
-                f"{path}: {fuera}/{total} puntos fuera de Catalunya "
+                f"{path}: {fuera}/{total} puntos fuera de {zona} "
                 "(¿lat/lon intercambiados o GTFS de otra zona?)"
+            )
+        # El de España entera además NO puede ser Catalunya disfrazada: si
+        # casi todo cae dentro de Catalunya, el filtro por núcleo se ha roto
+        # y estaríamos pintando Rodalies dos veces, una encima de la otra.
+        if es_espana and total and dentro_cat / total > 0.5:
+            errores.append(
+                f"{path}: {dentro_cat}/{total} puntos en Catalunya "
+                "(esa red ya está en rail-lines.json: ¿se ha colado el núcleo 51?)"
             )
     return errores
 

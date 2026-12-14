@@ -741,7 +741,16 @@
         }
         .bus-info { min-width: 0; }
         .bus-dest { font-size: clamp(.74rem, 3.4cqw, .82rem); color: var(--text-soft); font-weight: 700; text-transform: uppercase; letter-spacing: .2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .bus-dest-label { font-size: .68rem; color: var(--text-faint); font-weight: 600; white-space: nowrap; }
+        /* v245: «Consorcio Regional de Transportes de Madrid» se salía de
+           su columna y pasaba POR ENCIMA de la hora: en Madrid la tarjeta
+           era ilegible. nowrap sin recorte no recorta nada. Ahora el nombre
+           del operador cede y se corta con puntos suspensivos; el «hacia»
+           no se mueve, y el nombre entero sigue en el title. */
+        .bus-dest-label {
+            font-size: .68rem; color: var(--text-faint); font-weight: 600;
+            white-space: nowrap; display: flex; align-items: baseline;
+            min-width: 0; max-width: 100%; overflow: hidden;
+        }
         .bus-next { font-size: .72rem; color: var(--text-faint); font-weight: 600; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .bus-eta { text-align: right; min-width: 0; }
         .bus-time { font-size: clamp(1.1rem, 6.4cqw, 1.6rem); font-weight: 900; color: var(--text); font-variant-numeric: tabular-nums; line-height: 1; letter-spacing: -1px; white-space: nowrap; }
@@ -2343,6 +2352,8 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
     margin-left: 6px; padding-left: 6px;
     border-left: 1px solid var(--border);
     color: var(--text-soft); text-transform: none; letter-spacing: 0;
+    flex: 0 1 auto; min-width: 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 
 /* ============================================================================

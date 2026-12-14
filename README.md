@@ -76,6 +76,7 @@ Es una **app web estática sin paso de build ni dependencias que instalar**, ser
 | `amb-bus/` + `amb-lines.json` | Horarios troceados y trazados del bus metropolitano de AMB y NitBus |
 | `tmb-sched/` | Horarios troceados de metro y bus de TMB para uso sin cobertura y líneas L9/L10 |
 | `fgc-sched.json` + `renfe-md.json` + `rail-lines.json` | Horarios compilados de FGC y Renfe (Rodalies + Media Distancia) y geometría ferroviaria por carriles |
+| `rail-lines-es.json` | Trazado de Cercanías de los 14 núcleos del resto de España, con su color oficial; se baja solo al mirar fuera de Catalunya |
 | `tram-sched.json` | Horario del TRAM del día compilado cada madrugada desde la API de AMB (`todayService`) |
 | `cobertura.json` | Dónde tiene paradas de verdad cada operador, en rejilla de 0,02°: el raíl de la izquierda solo enseña los botones que sirven donde estás mirando |
 | `correspondencias.json` + `andenes-metro.json` | Enlaces entre líneas por parada y geometría de andenes/accesos de OpenStreetMap (cálculo de vagón óptimo) |
@@ -98,10 +99,14 @@ Las fuentes sin cabeceras CORS (AMB, Renfe, TRAM) pasan primero por el relé pro
 No hace falta compilar nada, solo servir la carpeta por HTTP (la geolocalización y el service worker no funcionan con `file://`):
 
 ```bash
-python3 -m http.server 8000
+python3 scripts/dev_server.py
 ```
 
-Y abrir `http://localhost:8000`. Para la cámara del modo AR hace falta HTTPS o `localhost`.
+Y abrir `http://localhost:8797`. Usa este y no `python3 -m http.server`: los
+datos del NAP (`nap/`, 246 MB) no están en git —viven en la Release
+`nap-data` y los monta el despliegue—, así que con un servidor normal media
+España sale sin transporte. Este reenvía lo que falte de `/nap/` al sitio
+publicado, y además no cachea nada. Para la cámara del modo AR hace falta HTTPS o `localhost`.
 
 Para comprobar la sintaxis de todos los módulos y el relé:
 
@@ -119,6 +124,7 @@ for t in tests/test_*.js; do node "$t" || echo "FALLA $t"; done
 Para regenerar a mano los datos precompilados:
 
 ```bash
+python3 scripts/build_railes.py
 python3 scripts/build_ambbus.py
 python3 scripts/build_tmb.py
 python3 scripts/build_catbus.py

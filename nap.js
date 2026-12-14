@@ -625,7 +625,34 @@
         await cargaManifiesto();
         if (!document.body.contains(panel)) return;
         const encendida = !window.Capas || window.Capas.on('altres');
-        const total = manifiesto ? manifiesto.paradas : 0;
+        /* v245: sin índice, el panel decía «0 paradas en toda España» y
+         * ofrecía precargar una región de «0 paradas · ≈0 KB». Era mentira
+         * del mismo tipo que la de los vehículos: no es que no haya paradas,
+         * es que no se ha podido leer el índice (sin red, el fichero aún no
+         * publicado, o la copia local de desarrollo sin nap/). Se dice lo
+         * que pasa y se ofrece reintentar, que es lo único que sirve. */
+        if (!manifiesto) {
+            panel.innerHTML =
+                `<div class="nap-panel">` +
+                `<div class="nap-cab"><strong>${esc(T('Bus interurbano'))}</strong>` +
+                `<button type="button" class="nap-cerrar" data-nap-cerrar aria-label="${esc(T('Cerrar'))}" title="${esc(T('Cerrar'))}">✕</button></div>` +
+                `<p class="nap-detalle">${esc(T('No se ha podido descargar el manifiesto del NAP.'))}</p>` +
+                `<button type="button" class="nap-precarga" data-nap-reintentar>${esc(T('Reintentar'))}</button>` +
+                `</div>`;
+            panel.querySelector('[data-nap-cerrar]').addEventListener('click', () => {
+                if (cierra) cierra(); else panel.remove();
+            });
+            panel.querySelector('[data-nap-reintentar]').addEventListener('click', async e => {
+                const b = e.currentTarget;
+                b.disabled = true;
+                b.textContent = T('Cargando…');
+                manifiestoReq = null;            // que vuelva a pedirlo de verdad
+                await cargaManifiesto();
+                if (document.body.contains(panel)) pintaPanel(panel, refresca, cierra);
+            });
+            return;
+        }
+        const total = manifiesto.paradas;
         const opciones = [`<option value=""${regionElegida === '' ? ' selected' : ''}>` + esc(T('Automática')) + '</option>']
             .concat(Object.keys(REGIONES).sort().map(nombre =>
                 `<option value="${esc(nombre)}"${nombre === regionElegida ? ' selected' : ''}>${esc(nombre)}</option>`
@@ -686,8 +713,11 @@
             const ok = await precargaRegion(nombre, (hechas, todas) => {
                 boton.textContent = T('Precargando {r}… {a}/{b}', { r: nombre, a: hechas, b: todas });
             });
-            if (!ok) detalle.textContent = T('No se ha podido descargar el manifiesto del NAP.');
+            // v245: el aviso iba ANTES de pintaBoton(), que repinta el
+            // detalle y por tanto lo borraba en el acto: al pulsar, el
+            // botón no hacía nada visible, ni siquiera cuando fallaba.
             pintaBoton();
+            if (!ok) detalle.textContent = T('No se ha podido descargar el manifiesto del NAP.');
         });
     }
 

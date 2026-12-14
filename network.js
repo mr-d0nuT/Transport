@@ -330,6 +330,50 @@
         return Object.keys(d).length;
     }
 
+    /* v245: el resto de España. El mapa solo dibujaba líneas en Catalunya:
+     * en Madrid salían las estaciones de Cercanías sueltas sobre el
+     * callejero y ni una vía, sin saber qué une con qué. Son 53 líneas de
+     * catorce núcleos (115 KB, 35 comprimidos) con su COLOR OFICIAL, del
+     * GTFS público de Renfe (ver scripts/build_railes.py).
+     *
+     * No se baja al arrancar: quien se mueve por Barcelona no tiene por qué
+     * pagar la vía de Ferrol. Se pide la primera vez que miras fuera de
+     * Catalunya, y ya se queda. Misma idea que las celdas del NAP. */
+    const CAT = { sur: 40.45, norte: 42.95, oeste: 0.10, este: 3.40 };
+    let espanaPedida = null;
+    async function pintaEspana() {
+        const r = await fetchConTimeout('./rail-lines-es.json', 20000);
+        if (!r.ok) throw new Error('rail-lines-es.json ' + r.status);
+        const d = await r.json();
+        Object.entries(d).forEach(([clave, l]) => {
+            // El nombre que se ve es el de la línea («C1»), no la clave
+            // interna («10:C1»): el núcleo solo sirve para que Madrid y
+            // Asturias no se pisen en el fichero.
+            const nombre = l.linea || clave;
+            (l.g || []).forEach(tramo => { try { traza(tramo, l.color, l.c || 0, nombre, l.red); } catch {} });
+        });
+        return Object.keys(d).length;
+    }
+    function miraFueraDeCatalunya() {
+        const m = elMapa();
+        if (!m || espanaPedida || typeof m.getBounds !== 'function') return;
+        const b = m.getBounds();
+        const dentro = b.getSouth() >= CAT.sur && b.getNorth() <= CAT.norte &&
+                       b.getWest() >= CAT.oeste && b.getEast() <= CAT.este;
+        if (dentro) return;
+        espanaPedida = pintaEspana()
+            .then(n => {
+                aplicaCapas(); aplicaZoom();
+                window.dispatchEvent(new CustomEvent('redlista', { detail: 'espana' }));
+                return n;
+            })
+            .catch(e => {
+                console.warn('[red] espana:', e.message);
+                espanaPedida = null;        // que se pueda reintentar al mover
+                return 0;
+            });
+    }
+
     // El bus metropolitano (AMB) y el Aerobús: 238 KB compilados del GTFS que
     // AMB publica en el NAP. Se cargan siempre, aunque la capa de bus esté
     // apagada, porque no son solo para verlos: los buses calculados se colocan
@@ -482,6 +526,7 @@
             // Si la capa base se recrea encima o algo quita la red del mapa,
             // al mover se reafirma: las líneas no pueden desaparecer en silencio.
             m.on('moveend', reafirma);
+            m.on('moveend zoomend', miraFueraDeCatalunya);
             window.addEventListener('capaschange', aplicaCapas);
             // v180 vigilante: vehículos sí y líneas no (v177) no puede
             // quedarse así en silencio. Cada 5 s se reafirman pane,
@@ -501,6 +546,7 @@
             }, 5000);
         }
         aplicaZoom();   // la capa, al mapa desde el primer momento
+        miraFueraDeCatalunya();   // ya estás mirando Madrid: no esperes a mover
         if (pintando) return pintando;
         const fuentes = [
             ['compiladas', pintaCompiladas],
