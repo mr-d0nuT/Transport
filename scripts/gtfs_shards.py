@@ -27,8 +27,35 @@ Con index_cells=True (España entera desde el NAP, scripts/build_nap.py) no hay
 stops.json nacional: celdas.json es el manifiesto ligero, <celda>.json trae
 las paradas de cada celda de 0,2° y h/<trozo>.json sus horarios.
 """
-import collections, csv, hashlib, io, json, math, os, re, shutil, sys, time, urllib.request, zipfile
+import collections, csv, hashlib, io, json, math, os, re, shutil, sys, time, urllib.error, urllib.request, zipfile
 from datetime import date, timedelta
+
+
+def _baja_con_reintentos(url, cab, intentos=4):
+    """Baja el ZIP reintentando: el servidor de AMB suelta 401 de vez en
+    cuando sin que la clave tenga nada de malo (falló el 10/11 y el 08/12 de
+    2026, y funcionó las semanas de en medio con la misma clave). Sin esto, un
+    401 de un segundo tiraba el build de la semana entera y los horarios se
+    quedaban viejos hasta el martes siguiente. Se espera cada vez un poco más,
+    por si lo que hay detrás es un limitador."""
+    ultimo = None
+    for intento in range(1, intentos + 1):
+        try:
+            pet = urllib.request.Request(url, headers=cab)
+            return urllib.request.urlopen(pet, timeout=900).read()
+        except urllib.error.HTTPError as e:
+            ultimo = e
+            # 404 o 410 no se arreglan esperando: la URL ha cambiado y hay que
+            # enterarse, no reintentar tres veces para fallar igual.
+            if e.code in (404, 410):
+                raise
+            print(f"  aviso: {url} ha dado HTTP {e.code} (intento {intento}/{intentos})", flush=True)
+        except urllib.error.URLError as e:
+            ultimo = e
+            print(f"  aviso: {url} no responde ({e.reason}) (intento {intento}/{intentos})", flush=True)
+        if intento < intentos:
+            time.sleep(intento * 20)
+    raise ultimo
 
 
 def fetch_gtfs(url, headers=None):
@@ -49,7 +76,7 @@ def fetch_gtfs(url, headers=None):
             return zipfile.ZipFile(cache)
     cab = {"User-Agent": "transport-bcn-build/1.0"}
     cab.update(headers or {})
-    raw = urllib.request.urlopen(urllib.request.Request(url, headers=cab), timeout=900).read()
+    raw = _baja_con_reintentos(url, cab)
     if cache:
         with open(cache, "wb") as f:
             f.write(raw)
