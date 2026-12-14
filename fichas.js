@@ -116,6 +116,22 @@
             + '</div>'
             + (d.estadoTipo ? estadoPill(d.estadoTipo, d.estadoDesde, d.estadoUmbral) : '')
             + '</div>';
+        // v232: LO QUE DE VERDAD QUIERES SABER MIENTRAS ESPERAS.
+        // Elegida la parada, el transporte y el destino, la pregunta deja de
+        // ser «¿dónde está?» y pasa a ser «¿cuánto le falta para llegar AQUÍ,
+        // donde estoy yo?». Esa cuenta va arriba del todo, en grande y con
+        // segundos, porque los últimos treinta segundos son los que deciden
+        // si corres o no. Solo sale en el vehículo que esperas.
+        const esp = d.espera || (typeof window !== 'undefined' && window.Espera
+            && window.Espera.clave && d.cogerClave && window.Espera.clave === d.cogerClave
+            ? window.Espera : null);
+        if (esp && Number.isFinite(esp.hasta)) {
+            h += '<div class="vp-espera">'
+                + `<div class="vp-espera-rotulo">${esc(T('Llega a tu parada en'))}</div>`
+                + cuentaLargaHTML(esp.hasta, 'vp-espera-cuenta')
+                + (esp.parada ? `<div class="vp-espera-parada">${esc(limpia(esp.parada))}</div>` : '')
+                + '</div>';
+        }
         // v214: un toque y a elegir dónde bajas. Sin texto de relleno:
         // la acción va arriba, grande, antes que el detalle del tramo.
         // v216: el botón lleva la clave del vehículo de ESTA ficha; si un

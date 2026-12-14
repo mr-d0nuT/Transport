@@ -1512,13 +1512,71 @@
         };
     }
 
+    // v232: abrir la ficha de UN vehículo concreto desde fuera. Se dispara su
+    // propio 'click' en vez de montar otra ficha aparte: así la ventana que
+    // sale es exactamente la misma que al tocarlo con el dedo -sheet en móvil,
+    // popup en escritorio- sin duplicar nada.
+    function abreFicha(clave) {
+        if (!/^v:/.test(String(clave || ''))) return false;
+        const vivo = vivos.get(String(clave).slice(2));
+        const mk = vivo && vivo.marker;
+        if (!mk || typeof mk.fire !== 'function') return false;
+        try { mk.fire('click'); return true; } catch { return false; }
+    }
+
+    // v232: ¿CUÁL de los de esta línea es el que viene a MI parada?
+    // Tocar una salida de la lista de una parada no decía a qué vehículo
+    // correspondía (la salida viene del feed de la parada, no de la flota),
+    // así que la app no podía ni enfocarlo ni contar su llegada en vivo.
+    // Aquí se busca: mismo nombre de línea y su PRÓXIMA parada es la tuya.
+    // De varios, el que llegue antes. Si no hay ninguno, null y a seguir con
+    // el horario, que es lo honesto: no se adivina.
+    function claveParaParada(linea, parada, cuando) {
+        const L = String(linea || '').toUpperCase().trim();
+        const P = String(parada || '').toLowerCase().trim();
+        if (!L || !P) return null;
+        // Si sabemos a qué hora decía la parada que llega ESA salida, se elige
+        // el vehículo cuya llegada se le parece. Sin esto se cogía el primero
+        // de la línea, que puede ser otro bus a catorce minutos: enfocar el
+        // autobús equivocado es peor que no enfocar ninguno.
+        const quiero = Number.isFinite(cuando) ? cuando : null;
+        // La parada y el modelo de posiciones miden la misma llegada con dos
+        // reglas distintas y se separan minutos: pedir que coincidan al cuarto
+        // de minuto era pedir que no coincidieran nunca. Seis minutos de
+        // margen; y si de esa línea solo viene UNO hacia tu parada, es ese,
+        // porque no hay otro que pueda ser (hasta 20 min, por no agarrar el
+        // de dentro de media hora).
+        const TOLERANCIA = 360000, TOLERANCIA_UNICO = 1200000;
+        let candidatos = 0;   // 4 min: la diferencia normal entre dos fuentes
+        let mejor = null;
+        vivos.forEach((vivo, id) => {
+            const v = vivo && vivo.datos;
+            if (!v || String(v.linea || '').toUpperCase().trim() !== L) return;
+            const sig = String(v.siguiente || '').toLowerCase().trim();
+            if (!sig) return;
+            // Los nombres vienen de dos fuentes: basta con que uno contenga al otro.
+            if (!(sig === P || sig.includes(P) || P.includes(sig))) return;
+            const e = etaDe('v:' + id);
+            const t = e && Number.isFinite(e.llegaEn) ? e.llegaEn : Infinity;
+            const error = quiero != null ? Math.abs(t - quiero) : t;
+            if (quiero != null && error > TOLERANCIA_UNICO) return;
+            candidatos++;
+            if (!mejor || error < mejor.error) mejor = { clave: 'v:' + id, error };
+        });
+        if (!mejor) return null;
+        if (quiero != null && mejor.error > TOLERANCIA && candidatos > 1) return null;
+        return mejor.clave;
+    }
+
     window.Vehiculos = {
         enciende,
+        claveParaParada,
         aplicaCapas,
         refresca: tira,
         destaca,
         etaDe,
         marcaMio,
+        abreFicha,
         marcadoresVisibles,
         get cuantos() { return vivos.size; },
         _test: { estaParado, situacion, perfilDesliza, perfilDerivada, durDesliza,

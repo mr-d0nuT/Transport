@@ -238,7 +238,7 @@ const modoDe = mk => mk._mixta ? 'mixta' : mk._modoCapa;
     assert.ok(!rd('app.js').includes('Capas.set(modoCapaDe'), 'exploreAt no enciende modos');
     assert.ok(rd('network.js').includes('naceVisible'), 'traza nace según filtro');
     assert.ok(rd('paradas.js').includes('generacionPinta++; aplicaLineas()'), 'capaschange invalida repintado');
-    assert.ok(rd('index.html').includes('>v231<') && rd('sw.js').includes('v222'), 'v221 coherente');
+    assert.ok(rd('index.html').includes('>v232<') && rd('sw.js').includes('v222'), 'v221 coherente');
     assert.ok(rd('.github/workflows/ci.yml').includes('test_v221.js'), 'CI v221');
 
     console.log('test_v221 OK: cada modo solo, triestado, línea aislada, mixta, sin resurrección');

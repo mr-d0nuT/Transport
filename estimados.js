@@ -1442,8 +1442,73 @@
         limpia();
     }
 
+    // v232: igual que en vehicles.js, para los vehículos calculados.
+    function abreFicha(clave) {
+        const id = String(clave || '').replace(/^e:/, '');
+        const vivo = vivos.get(id);
+        const mk = vivo && vivo.marker;
+        if (!mk || typeof mk.fire !== 'function') return false;
+        try { mk.fire('click'); return true; } catch { return false; }
+    }
+    function posicionDe(clave) {
+        const id = String(clave || '').replace(/^e:/, '');
+        const vivo = vivos.get(id);
+        const mk = vivo && vivo.marker;
+        if (!mk || typeof mk.getLatLng !== 'function') return null;
+        const p = mk.getLatLng();
+        return p ? { lat: p.lat, lon: p.lng } : null;
+    }
+
+    // v232: igual que en vehicles.js, pero aquí además sirve la lista de
+    // próximas paradas: un bus calculado que aún está tres paradas antes
+    // también es «el que viene a tu parada».
+    function claveParaParada(linea, parada, cuando) {
+        const L = String(linea || '').toUpperCase().trim();
+        const P = String(parada || '').toLowerCase().trim();
+        if (!L || !P) return null;
+        const casa = (a, b) => a && b && (a === b || a.includes(b) || b.includes(a));
+        // Como en vehicles.js: con hora esperada manda el parecido, no el
+        // primero de la línea. Dos 47 seguidos son dos buses distintos.
+        const quiero = Number.isFinite(cuando) ? cuando : null;
+        // La parada y el modelo de posiciones miden la misma llegada con dos
+        // reglas distintas y se separan minutos: pedir que coincidan al cuarto
+        // de minuto era pedir que no coincidieran nunca. Seis minutos de
+        // margen; y si de esa línea solo viene UNO hacia tu parada, es ese,
+        // porque no hay otro que pueda ser (hasta 20 min, por no agarrar el
+        // de dentro de media hora).
+        const TOLERANCIA = 360000, TOLERANCIA_UNICO = 1200000;
+        let candidatos = 0;
+        let mejor = null;
+        vivos.forEach((vivo, clave) => {
+            const v = vivo && vivo.datos;
+            if (!v || String(v.linea || '').toUpperCase().trim() !== L) return;
+            let t = null;
+            if (casa(String(v.siguiente || '').toLowerCase().trim(), P)) {
+                t = Number.isFinite(v.llegaEn) ? v.llegaEn : Date.now();
+            } else {
+                // v.proximas se corta en cuatro, y tu parada puede estar la
+                // sexta: el 47 de Pepe Rubianes llegaba a Via Laietana - Comtal
+                // dos paradas después del final de esa lista y no lo
+                // encontrábamos. v.cogible es el recorrido ENTERO que le queda,
+                // con su hora en cada parada, que es justo esta pregunta.
+                const p = (v.cogible || []).find(x => casa(String(x.name || '').toLowerCase().trim(), P))
+                    || (v.proximas || []).find(x => casa(String(x.nom || x.nombre || '').toLowerCase().trim(), P));
+                if (p && Number.isFinite(p.en)) t = p.en;
+            }
+            if (t == null) return;
+            const error = quiero != null ? Math.abs(t - quiero) : t;
+            if (quiero != null && error > TOLERANCIA_UNICO) return;
+            candidatos++;
+            if (!mejor || error < mejor.error) mejor = { clave: 'e:' + clave, error };
+        });
+        if (!mejor) return null;
+        if (quiero != null && mejor.error > TOLERANCIA && candidatos > 1) return null;
+        return mejor.clave;
+    }
+
     window.Estimados = {
         refresca, apaga, aplicaCapas, destaca, marcadoresVisibles,
+        abreFicha, posicionDe, claveParaParada,
         get cuantos() { return vivos.size; },
         // para tests de invariantes (distancia a la línea, velocidad)
         _test: { ficha, barre, pegaAlTrazado, pintaContador, _vivos: vivos, avance, conElReloj, fraccionArco, paradaFrac, minutosEntre, uEnInstante, instanteEnParada, destinoDesliza, firmaIcono, recorrido, puntoDe, indexa, reparte, sondasSeleccionada, conSeleccionada, esDuplicado, claveEstable, limitaCorreccion, _tabla: TABLA, esParadoEstimado: faltanSeg => faltanSeg <= 3 }

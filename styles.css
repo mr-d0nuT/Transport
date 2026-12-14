@@ -4114,3 +4114,24 @@ body.coger-abierta .zoom-fijo { display: none; }
 .home-btn-ico { width: 30px; height: 30px; display: block; overflow: visible; }
 .home-btn.sin-casa { color: #6b7179; opacity: .9; }
 .home-btn.sin-casa .hb-chapa { fill: #6b7179; }
+
+/* ---- CUÁNTO LE FALTA PARA LLEGAR A TU PARADA ------------------------
+   Mientras esperas, esta es LA cifra: va arriba de la ficha, en grande y
+   con segundos, porque los últimos treinta son los que deciden si corres. */
+.vp-espera {
+    margin: 10px 0 2px; padding: 10px 12px; border-radius: 14px; text-align: center;
+    background: linear-gradient(170deg, color-mix(in srgb, var(--primary) 16%, var(--card)), var(--card));
+    border: 1px solid color-mix(in srgb, var(--primary) 38%, var(--border));
+}
+.vp-espera-rotulo {
+    font-size: .68rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase;
+    color: var(--text-dim);
+}
+.vp-espera-cuenta {
+    display: block; font-size: 1.9rem; font-weight: 900; line-height: 1.05;
+    font-variant-numeric: tabular-nums; color: var(--primary); margin: 2px 0 1px;
+}
+.vp-espera-parada {
+    font-size: .82rem; font-weight: 700; color: var(--text);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
