@@ -130,7 +130,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v235'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v236'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -154,8 +154,8 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v235<') &&
-    swSrc.includes('transport-bcn-v235') && swSrc.includes("const VER = 'v=235'"),
+assert(html.includes('<html lang="ca">') && html.includes('>v236<') &&
+    swSrc.includes('transport-bcn-v236') && swSrc.includes("const VER = 'v=236'"),
     'document, versió i caché en v223 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
@@ -905,3 +905,32 @@ assert(appSrc.includes('function muestraFavoritos()') &&
     appSrc.includes("showToast(t('Aún no tienes favoritas: abre una parada y toca su ★'))"),
     'v234: sin favoritas, la estrella dice cómo se guardan');
 console.log('✓ v234: una sola lista de bajada y estrella de favoritas');
+
+// --- v236: el buscador de «on vas» ---------------------------------------
+// Tres fallos reales, medidos con consultas de verdad:
+//   «sagrada famila» (una letra de menos)  -> 0 resultados
+//   «Carrer de Mallorca 401»               -> la fila decía «Carrer de Mallorca»
+//   «Gran Vía 1» con el mapa en Madrid     -> un estanco de Salamanca
+assert(appSrc.includes('function coincideBusca(') && appSrc.includes('function pareceA(') &&
+    appSrc.includes('function distanciaCorta('),
+    'v236: el buscador tolera erratas y el orden de las palabras');
+assert(/if \(!out\.length\) \{ tolerante = true; await barre\(\); \}/.test(appSrc),
+    'v236: la pasada con erratas solo se hace si la exacta no dio nada');
+assert(appSrc.includes("buscada.length >= 7 ? 2 : 1"),
+    'v236: una letra a partir de cuatro, dos a partir de siete; más convierte Sants en Santa');
+// Las direcciones, del callejero oficial de TODA España (IGN), no de un
+// servicio que va bien en una ciudad y mal en otra.
+assert(appSrc.includes("cartociudad.es/geocoder/api/geocoder/candidates") &&
+    appSrc.includes("cartociudad.es/geocoder/api/geocoder/reverseGeocode"),
+    'v236: direcciones del IGN, que cubre toda España igual');
+assert(appSrc.includes("map.on('moveend', () => { try { municipioDelCentro(); } catch {} });"),
+    'v236: el municipio se pregunta al mover el mapa, no al escribir');
+assert(appSrc.includes('const exacto = x => (nPedido != null && x.portal === nPedido ? 0 : 1);'),
+    'v236: el portal que has escrito va antes que el de al lado');
+assert(appSrc.includes('const conNumero = p.street && p.housenumber'),
+    'v236: la fila enseña el número de portal');
+assert(appSrc.includes('function mezclaSitios(') && appSrc.includes('const esDireccion = /\\d/.test(q);'),
+    'v236: con número mandan las calles; sin número, los sitios con nombre');
+assert(appSrc.includes('getDistance(a.lat, a.lon, b.lat, b.lon) > 35'),
+    'v236: el mismo portal de dos fuentes no sale dos veces');
+console.log('✓ v236: buscador con erratas, portal exacto y toda España');

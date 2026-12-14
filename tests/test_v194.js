@@ -103,8 +103,8 @@ assert.ok(css.includes('body[data-menu-izq="plegado"] .veh-pop'), 'ficha gana el
 
 // 6) Versión coherente y CI.
 const html = rd('index.html');
-assert.ok(html.includes('>v235<') && html.includes('capas.js?v=235') && html.includes('styles.css?v=235'), 'v194 assets');
-assert.ok(rd('sw.js').includes('transport-bcn-v235') && rd('intro.js').includes('somhi_intro_v235'), 'v194 SW/intro');
+assert.ok(html.includes('>v236<') && html.includes('capas.js?v=236') && html.includes('styles.css?v=236'), 'v194 assets');
+assert.ok(rd('sw.js').includes('transport-bcn-v236') && rd('intro.js').includes('somhi_intro_v236'), 'v194 SW/intro');
 assert.ok(rd('.github/workflows/ci.yml').includes('test_v194.js'), 'CI ejecuta v194');
 
 console.log('✓ v194: barra izquierda plegable, plegada por defecto y persistente');

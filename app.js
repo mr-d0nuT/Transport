@@ -575,6 +575,9 @@
             // La aureola de la parada elegida se dibuja al tamaño de su señal,
             // y la señal crece con el zoom: hay que rehacerla al acercarse.
             map.on('zoomend', () => { try { highlightMarkers(); } catch {} });
+            // v236: el municipio del centro, al vuelo, para que el buscador
+            // sepa dónde estás antes de que escribas.
+            map.on('moveend', () => { try { municipioDelCentro(); } catch {} });
             // …y cuando paradas.js pinta o quita señales, porque de eso depende
             // que el pin viejo sobre o haga falta.
             window.addEventListener('paradaspintadas', () => { try { highlightMarkers(); } catch {} });
@@ -5353,7 +5356,13 @@
                 const p = f.properties;
                 const detail = [p.street ? `${p.street}${p.housenumber ? ' ' + p.housenumber : ''}` : null, p.district, p.city]
                     .filter(Boolean).join(' · ');
-                return { name: p.name || p.street || t('Sin nombre'), detail,
+                // v236: con el número, el número. Buscando «Carrer de Mallorca
+                // 401» la fila decía «Carrer de Mallorca» a secas: el punto
+                // era el portal correcto, pero en pantalla parecía que te
+                // mandaba a la calle entera, que son dos kilómetros.
+                const conNumero = p.street && p.housenumber
+                    ? `${p.street} ${p.housenumber}` : null;
+                return { name: p.name || conNumero || p.street || t('Sin nombre'), detail,
                          lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0],
                          lugar: p.osm_value || p.type || '',
                          osm: (p.osm_type && p.osm_id) ? { tipo: p.osm_type, id: p.osm_id } : null };
@@ -5363,11 +5372,68 @@
             return (Array.isArray(data) ? data : []).map(x => {
                 const a = x.address || {};
                 const calle = a.road ? `${a.road}${a.house_number ? ' ' + a.house_number : ''}` : '';
-                return { name: a.amenity || a.shop || calle || (x.display_name || '').split(',')[0] || t('Sin nombre'),
+                // Igual que en Photon: si hay número, va en el nombre.
+                return { name: (a.house_number && calle) || a.amenity || a.shop || calle
+                               || (x.display_name || '').split(',')[0] || t('Sin nombre'),
                          detail: [a.suburb || a.quarter, a.city || a.town || a.village].filter(Boolean).join(' · '),
                          lat: +x.lat, lon: +x.lon, lugar: x.type || '', osm: null };
             });
         }
+        /* v236: las direcciones, del IGN (CartoCiudad), que es el callejero
+         * oficial de TODA España y sabe el portal exacto. OpenStreetMap va
+         * bien para sitios con nombre -el Camp Nou, la Pedrera- pero en
+         * direcciones depende de quién haya mapeado ese barrio, y eso hace
+         * que la app vaya fina en un sitio y mal en otro. Esto tiene que
+         * funcionar igual en Barcelona que en Oviedo.
+         *
+         * Las dos fuentes a la vez y se juntan: direcciones del IGN y sitios
+         * de Photon, como ves las dos cosas en cualquier buscador de mapas.
+         * Sin clave y sin relé: responde con CORS abierto. */
+        const CARTO = 'https://www.cartociudad.es/geocoder/api/geocoder/candidates';
+        const CARTO_REV = 'https://www.cartociudad.es/geocoder/api/geocoder/reverseGeocode';
+        /* En qué municipio está el centro del mapa. Hace falta porque ninguna
+         * de las dos fuentes ordena por cercanía de verdad: con el mapa en
+         * Madrid, «Gran Vía 1» devolvía un estanco de Salamanca y un portal
+         * de Mula (Murcia). Diciendo el municipio, el IGN acierta a la
+         * primera, que es justo lo que haría una persona al preguntar.
+         * Se pregunta al MOVER el mapa, no al escribir: cuando escribes ya
+         * está sabido y no se paga ninguna espera. */
+        let muniCentro = null;    // { muni, lat, lon }
+        function municipioDelCentro() {
+            if (typeof map === 'undefined' || !map || !map.getCenter) return null;
+            const c = map.getCenter();
+            if (muniCentro && getDistance(c.lat, c.lng, muniCentro.lat, muniCentro.lon) < 3000)
+                return muniCentro.muni;
+            conTope(`${CARTO_REV}?lat=${c.lat}&lon=${c.lng}`, 4000).then(d => {
+                if (d && d.muni) muniCentro = { muni: String(d.muni), lat: c.lat, lon: c.lng };
+            });
+            // Lo que haya por ahora: si aún no ha contestado, se busca sin
+            // municipio, que es como se buscaba antes.
+            return muniCentro ? muniCentro.muni : null;
+        }
+        function tituloCalle(s) {
+            // El IGN lo da todo en mayúsculas: «CALLE DE MALLORCA 401».
+            const menores = new Set(['de', 'del', 'la', 'las', 'los', 'el', 'y', 'i', "d'", 'da', 'dos']);
+            return String(s || '').toLowerCase().split(/\s+/).map((w, i) => {
+                if (i && menores.has(w)) return w;
+                return w.replace(/^([a-zà-ÿ])/, c => c.toUpperCase());
+            }).join(' ').trim();
+        }
+        function deCarto(lista) {
+            return (Array.isArray(lista) ? lista : []).filter(x => Number.isFinite(x.lat) && Number.isFinite(x.lng))
+                .map(x => {
+                    // «CALLE DE MALLORCA 40, Andratx» -> calle y municipio aparte
+                    const trozos = String(x.address || '').split(',');
+                    const calle = tituloCalle(trozos[0]);
+                    const muni = x.muni || (trozos[1] || '').trim();
+                    return { name: calle || tituloCalle(x.muni), lat: x.lat, lon: x.lng,
+                             portal: Number.isFinite(x.portalNumber) ? x.portalNumber : null,
+                             detail: [muni, x.province && x.province !== muni ? x.province : null]
+                                 .filter(Boolean).join(' · '),
+                             lugar: x.type || '', osm: null };
+                });
+        }
+
         async function buscaDirecciones(q) {
             const limpia = lista => {
                 const visto = new Set();
@@ -5380,16 +5446,82 @@
             const centro = (typeof map !== 'undefined' && map && map.getCenter) ? map.getCenter() : { lat: 41.39, lng: 2.17 };
             const photon = conTope(`https://photon.komoot.io/api?q=${encodeURIComponent(q)}&lat=${centro.lat}&lon=${centro.lng}&limit=8`, 9000)
                 .then(d => limpia(dePhoton(d)));
+            // El IGN no ordena por cercanía: buscando «mallorca 40» lo primero
+            // que da es un portal de Andratx. Se ordena aquí, que cada
+            // candidato trae sus coordenadas.
+            // Con el municipio delante, el IGN da el portal bueno; sin él,
+            // da el mismo nombre de calle de cualquier pueblo de España.
+            const muni = municipioDelCentro();
+            const qCarto = muni && !normBusca(q).includes(normBusca(muni)) ? `${q}, ${muni}` : q;
+            // El número que has escrito manda sobre la cercanía: ordenando solo
+            // por distancia, «Mallorca 401» devolvía el 404, el 406 y el 408,
+            // que están a diez metros del 401 pero no son tu portal.
+            const pedido = (q.match(/\b(\d{1,4})\b/) || [])[1];
+            const nPedido = pedido ? parseInt(pedido, 10) : null;
+            const carto = conTope(`${CARTO}?q=${encodeURIComponent(qCarto)}&limit=8`, 9000)
+                .then(d => limpia(deCarto(d).sort((a, b) => {
+                    const exacto = x => (nPedido != null && x.portal === nPedido ? 0 : 1);
+                    if (exacto(a) !== exacto(b)) return exacto(a) - exacto(b);
+                    return getDistance(centro.lat, centro.lng, a.lat, a.lon)
+                         - getDistance(centro.lat, centro.lng, b.lat, b.lon);
+                })));
             // A los 2,5 s se lanza el recambio en paralelo; si Photon contesta
             // antes, gana Photon, que conoce las puertas de los edificios.
             const recambio = new Promise(ok => setTimeout(ok, 2500))
                 .then(() => conTope(`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=8&countrycodes=es&q=${encodeURIComponent(q)}`, 9000))
                 .then(d => limpia(deNominatim(d)));
             const conAlgo = p => p.then(l => (l && l.length) ? l : new Promise(() => {}));
-            const primero = await Promise.race([conAlgo(photon), conAlgo(recambio),
-                Promise.all([photon, recambio]).then(([a, b]) => a.length ? a : b)]);
+            // Plazo corto a las dos fuentes buenas. Lo que no llegue a tiempo
+            // no sale: una lista incompleta al instante es mejor que una
+            // completa dentro de cinco segundos, que para entonces ya has
+            // escrito otra cosa.
+            const plazo = (pr, ms) => Promise.race([
+                pr.catch(() => []),
+                new Promise(ok => setTimeout(() => ok(null), ms))
+            ]);
+            const [sitios, calles] = await Promise.all([plazo(photon, 1400), plazo(carto, 1400)]);
+            const juntas = mezclaSitios(sitios || [], calles || [], q);
+            if (juntas.length) return juntas;
+            // Ninguna a tiempo: ahora sí se espera a la primera que traiga algo.
+            const primero = await Promise.race([conAlgo(photon), conAlgo(carto), conAlgo(recambio),
+                Promise.all([photon, carto, recambio]).then(l => l.find(x => x.length) || [])]);
             return primero || [];
         }
+        /* Qué va antes. Si lo escrito lleva un número es una dirección y
+         * mandan las calles; si no, es un sitio con nombre y manda Photon.
+         * Es lo que hace cualquiera al leer «Mallorca 401» o «camp nou». */
+        function mezclaSitios(sitios, calles, q) {
+            const esDireccion = /\d/.test(q);
+            const orden = esDireccion ? [calles, sitios] : [sitios, calles];
+            const visto = new Set();
+            const out = [];
+            // «Calle Mallorca 401» del IGN y «Carrer de Mallorca 401» de OSM
+            // son el mismo portal escrito de dos maneras, y salían las dos.
+            // Se comparan por dónde caen y por el número, no por el texto:
+            // el tipo de vía y el idioma cambian, el portal no.
+            const clave = x => {
+                const n = normBusca(x.name + ' ' + (x.detail || ''))
+                    .replace(/\b(carrer|calle|c|avinguda|avenida|av|passeig|paseo|placa|plaza|pl|ronda|via|rambla|de|del|la|el|los|las|i|y)\b/g, '')
+                    .replace(/\s+/g, ' ').trim();
+                return n;
+            };
+            const mismoSitio = (a, b) => {
+                if (!(a.lat != null && b.lat != null)) return false;
+                if (getDistance(a.lat, a.lon, b.lat, b.lon) > 35) return false;
+                const ka = clave(a), kb = clave(b);
+                if (!ka || !kb) return false;
+                return ka.includes(kb) || kb.includes(ka);
+            };
+            orden.forEach(lista => lista.forEach(s => {
+                const k = (s.name + '|' + (s.detail || '')).toLowerCase();
+                if (visto.has(k)) return;
+                if (out.some(x => mismoSitio(x, s))) return;
+                visto.add(k);
+                out.push(s);
+            }));
+            return out.slice(0, 5);
+        }
+
         // Con un número, la sugerencia es esa parada, con su nombre si la conocemos
         async function sugerenciaParada(code) {
             let nombre = '';
@@ -5408,11 +5540,64 @@
         // Paradas y estaciones que se llaman así (para que "Sant Cugat Centre"
         // abra la estación y no solo direcciones parecidas)
         const normBusca = x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+        /* v236: buscar como busca la gente, no como guarda la base de datos.
+         *
+         * Hasta ahora una parada aparecía solo si lo escrito era un trozo
+         * EXACTO de su nombre. Así, «sagrada famila» con una letra de menos
+         * no daba NADA (y el geocodificador tampoco: sus únicas «Sagrada
+         * Famila» están en Portugal y Brasil, y el filtro de España las
+         * descarta con razón). Tampoco encontraba «catalunya plaça», que es
+         * el mismo sitio con las palabras al revés.
+         *
+         * Tres niveles, de más barato a más caro:
+         *   1. trozo exacto, como siempre;
+         *   2. todas las palabras, en cualquier orden;
+         *   3. con erratas, y SOLO si los dos primeros no han dado nada:
+         *      una letra de diferencia a partir de cuatro, dos a partir de
+         *      siete. Más manga ancha convierte «Sants» en «Santa», y una
+         *      lista de sitios que no has pedido es peor que una vacía.
+         */
+        function distanciaCorta(a, b, tope) {
+            const la = a.length, lb = b.length;
+            if (Math.abs(la - lb) > tope) return tope + 1;
+            let prev = Array.from({ length: lb + 1 }, (_, i) => i);
+            for (let i = 1; i <= la; i++) {
+                const fila = [i];
+                let mejorFila = i;
+                for (let j = 1; j <= lb; j++) {
+                    const coste = a[i - 1] === b[j - 1] ? 0 : 1;
+                    fila[j] = Math.min(prev[j] + 1, fila[j - 1] + 1, prev[j - 1] + coste);
+                    if (fila[j] < mejorFila) mejorFila = fila[j];
+                }
+                // Si toda la fila ya pasa del tope, no hay vuelta atrás.
+                if (mejorFila > tope) return tope + 1;
+                prev = fila;
+            }
+            return prev[lb];
+        }
+        function pareceA(palabra, buscada) {
+            if (buscada.length < 4) return false;
+            const tope = buscada.length >= 7 ? 2 : 1;
+            return distanciaCorta(palabra, buscada, tope) <= tope;
+        }
+        function coincideBusca(nombreNorm, consultaNorm, tolerante) {
+            if (!nombreNorm || !consultaNorm) return false;
+            if (nombreNorm.includes(consultaNorm)) return true;
+            const qs = consultaNorm.split(' ').filter(Boolean);
+            if (qs.length < 2 && !tolerante) return false;
+            const ns = nombreNorm.split(' ').filter(Boolean);
+            return qs.every(q => ns.some(w => w.includes(q) || (tolerante && pareceA(w, q))));
+        }
+
         async function paradasPorNombre(q) {
             const n = normBusca(q);
             if (n.length < 2) return [];
             const out = [];
             const vistas = new Set();
+            // Nivel de manga ancha: empieza cerrado y solo se abre si no
+            // aparece nada. Así escribir bien no trae ruido.
+            let tolerante = false;
+            const casa = nombre => coincideBusca(normBusca(nombre), n, tolerante);
             const mete = (stop, etiqueta) => {
                 if (out.length >= 40) return;
                 const llave = `${stop.type}:${stop.amb ? 'amb:' : ''}${normBusca(stop.name)}:${stop.code || ''}`;
@@ -5420,20 +5605,21 @@
                 vistas.add(llave);
                 out.push({ stop, name: stop.name, detail: etiqueta, icono: MODE_ICON[stop.type] || '🚏' });
             };
+            const barre = async () => {
             FGC_STATIONS.forEach(([code, name, lat, lon]) => {
-                if (normBusca(name).includes(n)) mete({ type: 'fgc', code, name, lat, lon }, 'FGC');
+                if (casa(name)) mete({ type: 'fgc', code, name, lat, lon }, 'FGC');
             });
             RENFE_STATIONS.forEach(([code, name, lat, lon, dirs]) => {
-                if (normBusca(name).includes(n)) mete({ type: 'train', code, name, lat, lon, dirs }, 'Renfe');
+                if (casa(name)) mete({ type: 'train', code, name, lat, lon, dirs }, 'Renfe');
             });
             TRAM_STOPS.forEach(([name, lat, lon, out2, ret]) => {
-                if (normBusca(name).includes(n)) mete({ type: 'tram', name, lat, lon, out: out2, ret }, 'TRAM');
+                if (casa(name)) mete({ type: 'tram', name, lat, lon, out: out2, ret }, 'TRAM');
             });
             try {
                 const metroVistas = new Set();
                 (await getMetroStations()).forEach(st => {
                     if (metroVistas.has(st.name)) return;
-                    if (normBusca(st.name).includes(n)) {
+                    if (casa(st.name)) {
                         metroVistas.add(st.name);
                         mete({ type: 'metro', id: st.id, name: st.name, lines: st.lines, lat: st.lat, lon: st.lon }, st.lines || 'Metro');
                     }
@@ -5442,15 +5628,21 @@
             if (n.length >= 3) {
                 try {
                     (await getTmbBusStops()).forEach(([code, name, lat, lon]) => {
-                        if (normBusca(name).includes(n)) mete({ type: 'bus', code: String(code), name, lat, lon }, t('Parada {n}', { n: code }));
+                        if (casa(name)) mete({ type: 'bus', code: String(code), name, lat, lon }, t('Parada {n}', { n: code }));
                     });
                 } catch { /* idem */ }
                 try {
                     (await ensureAmbStops()).forEach(([code, name, lat, lon, shard, lines]) => {
-                        if (normBusca(name).includes(n)) mete({ type: 'bus', amb: true, code: String(code), name, lat, lon, lines }, 'AMB · ' + (lines || []).slice(0, 4).join(' '));
+                        if (casa(name)) mete({ type: 'bus', amb: true, code: String(code), name, lat, lon, lines }, 'AMB · ' + (lines || []).slice(0, 4).join(' '));
                     });
                 } catch { /* idem */ }
             }
+            };
+            await barre();
+            // Nada con lo escrito tal cual: se repite admitiendo erratas.
+            // Segunda pasada solo en ese caso, que recorrer todas las paradas
+            // midiendo distancias de edición no es gratis.
+            if (!out.length) { tolerante = true; await barre(); }
             // España (NAP): solo celdas cargadas o región precargada, y la
             // etiqueta lo dice. Sin prometer toda España sin bajarla.
             if (window.Nap) {
