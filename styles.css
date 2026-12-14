@@ -1989,6 +1989,23 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
     @keyframes capa-late { 0%, 100% { opacity: .25; } 50% { opacity: .9; } }
 }
 .capa-btn.abierto { background: var(--border); box-shadow: inset 2px 0 0 var(--primary); }
+
+/* --- Operador que no llega hasta aquí ---------------------------------
+   v243. Fuera de su zona el botón no se pone gris: se va. Un botón gris
+   invita a tocarlo, y tocarlo no traería nada porque ahí ese operador no
+   tiene ni una parada. display:none y no «invisible»: así no deja hueco,
+   no se puede tabular hasta él y el lector de pantalla tampoco lo lee.
+   Al volver a su zona entra con un fundido de 0,26 s para que se vea que
+   ha aparecido algo y no parezca que el raíl ha dado un salto. */
+.capa-btn.capa-fuera { display: none; }
+.capa-btn.capa-entra { animation: capa-entra .26s cubic-bezier(.2,.8,.3,1) both; }
+@keyframes capa-entra {
+    from { opacity: 0; transform: scale(.72); }
+    to   { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .capa-btn.capa-entra { animation: none; }
+}
 /* Dentro del botón va la marca del operador (logos.js), no un emoji:
    la misma que se ve en la calle y en la señal de la parada. Apagada
    queda en gris por el filter de .capa-btn. */

@@ -193,6 +193,135 @@
         const m = window.map;
         return esMapa(m) ? m : null;
     };
+    /* --- Dónde trabaja cada operador --------------------------------------
+     * v243. El raíl enseñaba los diez botones en todas partes. En Lleida no
+     * hay Bicing, por Girona no pasa el Tram y el bus de TMB no sale de la
+     * conurbación de Barcelona: tener ahí su botón no es una opción, es una
+     * promesa falsa — lo enciendes y no aparece nada, y parece que la app
+     * está rota cuando lo que pasa es que ese operador no llega.
+     *
+     * Así que el raíl enseña lo que de verdad se puede coger donde estás
+     * mirando. La cobertura NO es una caja a ojo: sale de las paradas reales
+     * que ya tiene compiladas la app, en rejilla de 0,02° (unos 2,2 × 1,7 km),
+     * de scripts/build_cobertura.py a cobertura.json.
+     *
+     * Esconder es SOLO cosmético: no apaga la capa ni para los datos. Un modo
+     * escondido que estuviera encendido sigue encendido, y su botón vuelve tal
+     * como estaba en cuanto vuelves a su zona. Si el fichero no llega, no se
+     * esconde nada: peor que diez botones es ninguno. */
+    const COBERTURA = 'cobertura.json';
+    const PAD_VER = 1200;      // m de margen para que un botón aparezca
+    const PAD_FUERA = 2200;    // ...y para que se vaya: histéresis, que
+                               // paseando por el borde de una celda no se
+                               // pongan a entrar y salir a cada arrastre
+    let cob = null;            // { celda, estatales:Set, modos:{id:Map<y,Set<x>>} }
+    let cobPedida = null;
+    const fuera = {};          // id -> ¿fuera de cobertura ahora mismo?
+
+    function cargaCobertura() {
+        if (cobPedida) return cobPedida;
+        cobPedida = fetch(COBERTURA)
+            .then(r => (r.ok ? r.json() : Promise.reject(new Error(COBERTURA + ' ' + r.status))))
+            .then(d => {
+                const modos = {};
+                Object.keys(d.modos || {}).forEach(id => {
+                    const g = new Map();
+                    Object.keys(d.modos[id]).forEach(y => g.set(Number(y), new Set(d.modos[id][y])));
+                    modos[id] = g;
+                });
+                cob = { celda: Number(d.celda) || 0.05, estatales: new Set(d.estatales || []), modos };
+                // Su propio try: un tropiezo al repasar (mapa a medio montar,
+                // por ejemplo) no puede tirar a la basura una cobertura que
+                // ya está bien cargada. Al siguiente movimiento se repasa.
+                try { recalculaCobertura(); } catch (e) { console.warn('[capas] primer repaso:', e.message); }
+                return cob;
+            })
+            .catch(e => {
+                // Sin cobertura se enseña todo, que es como estaba antes.
+                console.warn('[capas] sin cobertura por regiones:', e.message);
+                cob = null;
+                return null;
+            });
+        return cobPedida;
+    }
+
+    function cajaConMargen(mapa, metros) {
+        const b = mapa.getBounds();
+        const sur = b.getSouth(), norte = b.getNorth();
+        const dLat = metros / 111320;
+        // La latitud, de la propia caja y no de getCenter(): un trozo menos
+        // de mapa que hace falta que exista para poder esconder un botón.
+        const cos = Math.cos((sur + norte) / 2 * Math.PI / 180) || 1;
+        const dLon = metros / (111320 * cos);
+        return [sur - dLat, norte + dLat, b.getWest() - dLon, b.getEast() + dLon];
+    }
+
+    /* Se recorre lo más corto de los dos: las filas de la vista o las del
+     * operador. Alejado del todo la vista son miles de filas y el operador
+     * nunca pasa de unos cientos; de cerca es al revés. Así el bucle está
+     * acotado se mire desde donde se mire. */
+    function tocaCobertura(id, caja) {
+        const g = cob && cob.modos[id];
+        if (!g) return true;             // de ese modo no hay dato: no se esconde
+        const c = cob.celda;
+        const y0 = Math.floor(caja[0] / c), y1 = Math.floor(caja[1] / c);
+        const x0 = Math.floor(caja[2] / c), x1 = Math.floor(caja[3] / c);
+        const dentro = fila => {
+            for (const x of fila) if (x >= x0 && x <= x1) return true;
+            return false;
+        };
+        if (y1 - y0 < g.size) {
+            for (let y = y0; y <= y1; y++) {
+                const fila = g.get(y);
+                if (fila && dentro(fila)) return true;
+            }
+            return false;
+        }
+        for (const [y, fila] of g) {
+            if (y >= y0 && y <= y1 && dentro(fila)) return true;
+        }
+        return false;
+    }
+
+    function recalculaCobertura() {
+        const mapa = elMapa();
+        if (!mapa || !cob) return;
+        const cajaVer = cajaConMargen(mapa, PAD_VER);
+        const cajaFuera = cajaConMargen(mapa, PAD_FUERA);
+        const nuevo = {};
+        MODOS.forEach(m => {
+            if (cob.estatales.has(m.id)) { nuevo[m.id] = false; return; }
+            nuevo[m.id] = fuera[m.id] === false
+                ? !tocaCobertura(m.id, cajaFuera)   // está puesto: cuesta irse
+                : !tocaCobertura(m.id, cajaVer);    // está fuera: basta rozar
+        });
+        // Jamás el raíl vacío: si nada cubre esto, es que estamos donde la app
+        // no sabe nada, y ahí es mejor enseñarlo todo que no enseñar nada.
+        if (MODOS.every(m => nuevo[m.id])) MODOS.forEach(m => { nuevo[m.id] = false; });
+        let cambio = false;
+        MODOS.forEach(m => {
+            if (fuera[m.id] !== nuevo[m.id]) { fuera[m.id] = nuevo[m.id]; cambio = true; }
+        });
+        if (cambio) pintaCobertura();
+    }
+
+    function pintaCobertura() {
+        if (!document.querySelector) return;
+        MODOS.forEach(m => {
+            const b = document.querySelector(`.capa-btn[data-modo="${m.id}"]`);
+            if (!b) return;
+            // El panel abierto manda: no se le quita el botón de debajo a un
+            // desplegable que el usuario está mirando.
+            const f = !!fuera[m.id] && abierto !== m.id;
+            if (b.classList.contains('capa-fuera') === f) return;
+            b.classList.toggle('capa-fuera', f);
+            if (!f) {           // al volver, entra con un fundido corto
+                b.classList.add('capa-entra');
+                setTimeout(() => b.classList.remove('capa-entra'), 300);
+            }
+        });
+    }
+
     const on = id => estado[id] !== false;
     const lineaOn = (modo, nombre) => {
         const o = ocultas[modo];
@@ -421,6 +550,7 @@
             b.title = T2(m.nombre) + ' · ' + cola + ' · '
                 + T2('toca para activar o desactivar, mantén para las líneas');
         });
+        pintaCobertura();
     }
 
     function cierra() {
@@ -769,12 +899,25 @@
         });
         m.addControl(new Ctl());
         m.on('click movestart', cierra);
+        /* El raíl se repasa al soltar el mapa, no mientras se arrastra: a
+         * media pasada la vista está a medio camino y los botones se pondrían
+         * a parpadear. Y con un respiro, que un doble zoom son dos eventos. */
+        let repaso = null;
+        const repasa = () => {
+            clearTimeout(repaso);
+            repaso = setTimeout(() => { try { recalculaCobertura(); } catch (e) { console.warn('[capas] cobertura:', e); } }, 250);
+        };
+        m.on('moveend zoomend', repasa);
+        cargaCobertura();
         avisa();
         return true;
     }
 
     window.Capas = {
         on,
+        // ¿Este operador llega a lo que se está mirando? Mientras no haya
+        // cobertura cargada, la respuesta es que sí: no se esconde nada.
+        cubre: id => !fuera[id],
         lineaOn,
         filtrando,
         verTransportes,

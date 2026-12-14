@@ -52,6 +52,7 @@ Se abre en el navegador, detecta tu posición y muestra al instante qué llega y
 - **Modo túnel.** Bajo tierra no hay GPS, así que el trayecto sigue por tu propio vehículo: al subir se apunta cuál es (el tren por su número de servicio, el bus por su identificador, el de FGC por su viaje) y se le pregunta a la parada de bajada a qué hora llega. El panel sigue avanzando.
 - **Comparte tu llegada.** Un enlace que sigue a tu vehículo: quien lo abre ve a qué hora llegas, actualizado solo. Sin servidor: el enlace lleva el identificador del vehículo y la parada.
 - **Modo realidad aumentada.** Con la cámara y la brújula del móvil, superpone las paradas cercanas sobre lo que estás viendo, con sus próximas salidas.
+- **Los botones de operador que sirven ahí**: el raíl de la izquierda enseña solo los que llegan a lo que estás mirando. En Lleida no sale Bicing, por Girona no sale el Tram y en Mataró no sale el bus de TMB, porque esos operadores no pasan por ahí. Sale de las paradas reales compiladas (`cobertura.json`), no de cajas a ojo, y esconder un botón nunca apaga su capa.
 - **Favoritos**, guardados en el navegador (`localStorage`), sin cuenta ni servidor.
 - **Compartir parada** con enlace directo: `#p=bus:<código>`, `#p=metro:<id>`, `#p=tram:<ida>:<vuelta>`, `#p=train:<código>`, `#p=fgc:<código>`, `#p=hbus:<código>`.
 - **Catalán, castellano e inglés**, con selector de banderas en la cabecera: cambia la interfaz al vuelo, sin recargar. Los nombres de paradas y estaciones se quedan como los publica cada operador.
@@ -76,6 +77,7 @@ Es una **app web estática sin paso de build ni dependencias que instalar**, ser
 | `tmb-sched/` | Horarios troceados de metro y bus de TMB para uso sin cobertura y líneas L9/L10 |
 | `fgc-sched.json` + `renfe-md.json` + `rail-lines.json` | Horarios compilados de FGC y Renfe (Rodalies + Media Distancia) y geometría ferroviaria por carriles |
 | `tram-sched.json` | Horario del TRAM del día compilado cada madrugada desde la API de AMB (`todayService`) |
+| `cobertura.json` | Dónde tiene paradas de verdad cada operador, en rejilla de 0,02°: el raíl de la izquierda solo enseña los botones que sirven donde estás mirando |
 | `correspondencias.json` + `andenes-metro.json` | Enlaces entre líneas por parada y geometría de andenes/accesos de OpenStreetMap (cálculo de vagón óptimo) |
 | `scripts/` + `.github/workflows/` | Compiladores GTFS/Overpass (`gtfs_shards.py`, `build_*.py`) y flujos automáticos diarios/semanales con validación antes de publicar |
 

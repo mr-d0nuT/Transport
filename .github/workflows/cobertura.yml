@@ -1,0 +1,86 @@
+name: Recalcula dónde llega cada operador
+
+# El raíl de la izquierda solo enseña los operadores que llegan a lo que
+# estás mirando, y eso sale de las paradas reales que tiene compiladas la
+# app. Esas paradas las refrescan otros workflows de lunes a jueves, así
+# que esto va el viernes, detrás de todas: catbus (lu), ambbus y catgtfs
+# (ma), busshapes/corresp/nap (mi), tmbsched (ju).
+on:
+  schedule:
+    - cron: '30 5 * * 5'   # viernes 05:30 UTC, detrás de todos los datos
+  workflow_dispatch:
+
+concurrency:
+  group: datos-main
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: write      # para pedir la publicación de la web
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Recalcular cobertura.json desde las paradas compiladas
+        run: python3 scripts/build_cobertura.py
+      - name: Comprobar que el resultado tiene sentido
+        run: |
+          python3 - <<'PY'
+          import json, sys
+          d = json.load(open('cobertura.json'))
+          m = d['modos']
+          c = d['celda']
+          faltan = [k for k in ('renfe','fgc','metro','bus','amb','tram','altres','bicing','taxi') if k not in m]
+          if faltan:
+              sys.exit(f'Faltan operadores: {faltan}')
+          def toca(id, lat, lon):
+              y, x = int(lat // c), int(lon // c)
+              return any(xx in m[id].get(str(yy), []) for yy in (y-1, y, y+1) for xx in (x-1, x, x+1))
+          # Verdades de la calle: si alguna deja de cumplirse, la rejilla se
+          # ha compilado mal y no queremos esconder botones por un fichero roto.
+          for id, lat, lon, hay in [
+              ('metro',  41.3874, 2.1686, True),   # Pl. Catalunya
+              ('bicing', 41.3874, 2.1686, True),
+              ('tram',   41.3922, 2.1431, True),   # Francesc Macià
+              ('renfe',  41.9794, 2.8214, True),   # Girona
+              ('metro',  41.9794, 2.8214, False),  # ...pero metro no hay
+              ('bicing', 41.6176, 0.6200, False),  # Lleida
+              ('bus',    41.5390, 2.4450, False),  # Mataró
+          ]:
+              if toca(id, lat, lon) != hay:
+                  sys.exit(f'{id} en {lat},{lon}: esperaba {hay}')
+          total = sum(len(v) for g in m.values() for v in g.values())
+          print(f'{len(m)} operadores, {total} celdas de {c} grados')
+          if total < 3000:
+              sys.exit(f'Solo {total} celdas: algún fichero de paradas ha venido vacío')
+          PY
+      - name: Commit si hay cambios
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add cobertura.json
+          if git diff --cached --quiet; then echo "Sin cambios"; else git commit -m "Cobertura por operador recalculada"; hay=1; fi
+          empujado=0
+          for intento in 1 2 3 4 5; do
+            if git push; then empujado=1; break; fi
+            echo "Push rechazado (intento $intento): rebase y reintento"
+            git pull --rebase --autostash origin main || exit 1
+            sleep $((intento * 5))
+          done
+          [ "$empujado" = 1 ] || { echo "No se ha podido empujar tras 5 intentos"; exit 1; }
+          # Un push con el token de Actions no dispara los demás workflows:
+          # hay que pedir la publicación a mano o los datos nuevos se quedan
+          # en main sin llegar a ningún móvil.
+          if [ "${hay:-0}" = 1 ]; then
+            curl -sS -X POST \
+              -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${{ github.repository }}/actions/workflows/pages.yml/dispatches" \
+              --data '{"ref":"main"}' && echo "Publicación de la web pedida"
+          fi
