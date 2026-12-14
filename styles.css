@@ -4189,3 +4189,33 @@ body.coger-abierta .zoom-fijo { display: none; }
     font-size: .68rem; color: var(--text-soft); line-height: 1.35;
 }
 .taxi-pop-dir { font-size: .9rem; }
+
+/* v234: la hora en cada parada del recorrido y el «ya voy dentro» al final.
+   Los dos venían de la pantalla de «¿dónde bajas?», que se quitó porque
+   preguntaba lo mismo que esta lista tapándola. */
+.itinerary-node .node-hora {
+    margin-left: auto; padding-left: 8px;
+    font: 700 .82rem/1 system-ui, sans-serif; font-variant-numeric: tabular-nums;
+    color: var(--text-soft); white-space: nowrap; align-self: center;
+}
+.itinerary-node.tocable .node-hora { color: var(--text); }
+.itin-pie { display: flex; justify-content: center; padding: 10px 4px 4px; }
+.itin-pie .coger-dentro { width: 100%; max-width: 320px; }
+
+/* v234: la estrella del buscador, hermana de la casa. Las paradas marcadas
+   con ★ estaban en unos chips más abajo que el panel desplegado tapaba: si
+   habías abierto «on vas», no se veían. Ahora salen donde se pregunta. */
+.favs-btn {
+    position: relative; flex: 0 0 auto; width: 46px; border-radius: 12px; cursor: pointer;
+    background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow-sm);
+    display: flex; align-items: center; justify-content: center; color: #E8A317;
+    transition: transform .12s, background .16s, border-color .16s;
+    -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none;
+}
+.favs-btn:active { transform: scale(.93); }
+.favs-btn-ico { width: 26px; height: 26px; display: block; fill: currentColor; }
+.favs-btn.abierto {
+    background: color-mix(in srgb, #E8A317 16%, var(--card));
+    border-color: color-mix(in srgb, #E8A317 55%, var(--border));
+}
+.dest-sug-fav { color: #E8A317; font-weight: 900; }

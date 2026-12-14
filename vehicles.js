@@ -1531,6 +1531,19 @@
     // Aquí se busca: mismo nombre de línea y su PRÓXIMA parada es la tuya.
     // De varios, el que llegue antes. Si no hay ninguno, null y a seguir con
     // el horario, que es lo honesto: no se adivina.
+    // De un vehículo en vivo solo se sabe a qué hora llega a su SIGUIENTE
+    // parada: no hay recorrido estimado detrás. Si la tuya no es esa, se
+    // devuelve null, que es la verdad, en vez de un número inventado.
+    function etaEnParada(clave, parada) {
+        const v = vivos.get(String(clave || '').replace(/^v:/, ''));
+        if (!v) return null;
+        const P = String(parada || '').toLowerCase().trim();
+        const sig = String(v.siguiente || '').toLowerCase().trim();
+        if (!P || !sig || !(sig === P || sig.includes(P) || P.includes(sig))) return null;
+        const e = etaDe(String(clave));
+        return e && Number.isFinite(e.llegaEn) ? e.llegaEn : null;
+    }
+
     function claveParaParada(linea, parada, cuando) {
         const L = String(linea || '').toUpperCase().trim();
         const P = String(parada || '').toLowerCase().trim();
@@ -1570,7 +1583,7 @@
 
     window.Vehiculos = {
         enciende,
-        claveParaParada,
+        claveParaParada, etaEnParada,
         aplicaCapas,
         refresca: tira,
         destaca,

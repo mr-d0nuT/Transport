@@ -130,7 +130,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v233'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v234'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -154,8 +154,8 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v233<') &&
-    swSrc.includes('transport-bcn-v233') && swSrc.includes("const VER = 'v=233'"),
+assert(html.includes('<html lang="ca">') && html.includes('>v234<') &&
+    swSrc.includes('transport-bcn-v234') && swSrc.includes("const VER = 'v=234'"),
     'document, versió i caché en v223 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
@@ -873,3 +873,35 @@ assert(fs.existsSync(path.join(ROOT, '.github/workflows/taxi.yml')) &&
     fs.readFileSync(path.join(ROOT, '.github/workflows/taxi.yml'), 'utf8').includes('schedule:'),
     'v233: las paradas de taxi tienen su cron, no se quedan congeladas');
 console.log('✓ v233: Bicing en vivo y paradas de taxi');
+
+// --- v234: una sola pregunta de «¿dónde bajas?» --------------------------
+// Desplegar el recorrido de una salida abría DOS listas de las mismas
+// paradas a la vez: la del recorrido y, encima, la pantalla de «¿dónde
+// bajas?» tapándola junto con el mapa recién dibujado. Ahora esa pantalla
+// se prepara callada y contestan las paradas del recorrido, que tienen que
+// hacer lo MISMO que hacía ella (fijar el viaje a ese vehículo, enfocarlo
+// y abrir su ficha), no la mitad.
+assert(appSrc.includes('function abreDondeBajas({ info, nodes, sube }, callada)') &&
+    /nodes, sube: iSube\s*\n\s*\}, true\);/.test(appSrc),
+    'v234: desde el recorrido desplegado, la pantalla se prepara callada');
+assert(/if \(cogerSel && cogerSel\.nodes === it\.nodes && i > cogerSel\.sube\) \{\s*\n\s*eligeDestinoCoger\(i\);/.test(appSrc),
+    'v234: tocar una parada del recorrido entra por el camino completo');
+assert(appSrc.includes("class=\"itin-pie\"") && appSrc.includes('marcaYaDentro()'),
+    'v234: «ya voy dentro» no se pierde al quitar la pantalla');
+assert(appSrc.includes("document.querySelectorAll('.coger-dentro').forEach"),
+    'v234: se marca esté donde esté el botón');
+// La cuenta hasta tu parada, cuando la salida no trae hora: se la pregunta
+// al propio vehículo en vez de quedarse sin enseñarla.
+assert(/fuente\.etaEnParada/.test(appSrc) &&
+    fs.readFileSync(path.join(ROOT, 'estimados.js'), 'utf8').includes('function etaEnParada') &&
+    fs.readFileSync(path.join(ROOT, 'vehicles.js'), 'utf8').includes('function etaEnParada'),
+    'v234: la hora a tu parada se le pide al vehículo si la salida no la trae');
+
+// La estrella del buscador: lista las favoritas en la MISMA lista que los
+// resultados, y no duplica el id de la ★ que guarda una parada.
+assert(html.includes('id="favsBtn"') && (html.match(/id="favBtn"/g) || []).length === 1,
+    'v234: la estrella del buscador no pisa el id de la ★ de guardar');
+assert(appSrc.includes('function muestraFavoritos()') &&
+    appSrc.includes("showToast(t('Aún no tienes favoritas: abre una parada y toca su ★'))"),
+    'v234: sin favoritas, la estrella dice cómo se guardan');
+console.log('✓ v234: una sola lista de bajada y estrella de favoritas');

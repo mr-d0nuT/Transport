@@ -1462,6 +1462,26 @@
     // v232: igual que en vehicles.js, pero aquí además sirve la lista de
     // próximas paradas: un bus calculado que aún está tres paradas antes
     // también es «el que viene a tu parada».
+    // v234: a qué hora llega a esa parada el vehículo que ya sabes cuál es.
+    // claveParaParada lo calculaba para elegir entre varios y lo tiraba; aquí
+    // se devuelve, porque la cuenta de «llega a tu parada en» lo necesita
+    // cuando la salida no traía hora (el caso del recorrido desplegado).
+    function etaEnParada(clave, parada) {
+        const id = String(clave || '').replace(/^e:/, '');
+        const v = vivos.get(id);
+        const d = v && v.datos;
+        if (!d) return null;
+        const P = String(parada || '').toLowerCase().trim();
+        if (!P) return null;
+        const casa = (a, b) => a && b && (a === b || a.includes(b) || b.includes(a));
+        if (casa(String(d.siguiente || '').toLowerCase().trim(), P)) {
+            return Number.isFinite(d.llegaEn) ? d.llegaEn : null;
+        }
+        const p = (d.cogible || []).find(x => casa(String(x.name || '').toLowerCase().trim(), P))
+            || (d.proximas || []).find(x => casa(String(x.nom || '').toLowerCase().trim(), P));
+        return p && Number.isFinite(p.en) ? p.en : null;
+    }
+
     function claveParaParada(linea, parada, cuando) {
         const L = String(linea || '').toUpperCase().trim();
         const P = String(parada || '').toLowerCase().trim();
@@ -1508,7 +1528,7 @@
 
     window.Estimados = {
         refresca, apaga, aplicaCapas, destaca, marcadoresVisibles,
-        abreFicha, posicionDe, claveParaParada,
+        abreFicha, posicionDe, claveParaParada, etaEnParada,
         get cuantos() { return vivos.size; },
         // para tests de invariantes (distancia a la línea, velocidad)
         _test: { ficha, barre, pegaAlTrazado, pintaContador, _vivos: vivos, avance, conElReloj, fraccionArco, paradaFrac, minutosEntre, uEnInstante, instanteEnParada, destinoDesliza, firmaIcono, recorrido, puntoDe, indexa, reparte, sondasSeleccionada, conSeleccionada, esDuplicado, claveEstable, limitaCorreccion, _tabla: TABLA, esParadoEstimado: faltanSeg => faltanSeg <= 3 }

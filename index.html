@@ -43,14 +43,14 @@
 
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-    <script src="assets/leaflet.polylineoffset.js?v=233"></script>
+    <script src="assets/leaflet.polylineoffset.js?v=234"></script>
 
     <!-- Teselas vectoriales de OpenFreeMap (gratis y sin API key) sobre Leaflet -->
     <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
     <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
     <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js"></script>
 
-    <link rel="stylesheet" href="styles.css?v=233">
+    <link rel="stylesheet" href="styles.css?v=234">
 </head>
 <body>
 
@@ -156,7 +156,7 @@
                  donde el lema se esconde y ella se queda. -->
             <div class="topbar-sub-row">
                 <span class="subtitle" data-i18n="en transporte público">amb transport públic</span>
-                <span class="app-ver" id="appVer">v233</span>
+                <span class="app-ver" id="appVer">v234</span>
             </div>
         </div>
         <!-- v229: «a dónde vas» es LA pregunta de una app de transporte, y
@@ -237,6 +237,16 @@
                     <circle class="hb-cerco" cx="37.4" cy="37.4" r="9.6" fill="#fff" stroke="none"/>
                     <circle class="hb-chapa" cx="37.4" cy="37.4" r="8.1" fill="#0a8f4e" stroke="none"/>
                     <path class="hb-flecha" d="M42.1 33.2l-8.9 4c-.6.26-.55 1.1.06 1.3l3.5 1.25 1.25 3.5c.2.6 1.05.66 1.3.06z" fill="#fff" stroke="none"/>
+                </svg>
+            </button>
+            <!-- v234: la estrella, hermana de la casa. Las paradas que marcas
+                 con ★ vivían en unos chips más abajo, fuera del buscador: si
+                 el panel estaba desplegado buscando, no se veían. Aquí las
+                 tienes donde se pregunta a dónde vas. -->
+            <button class="favs-btn" id="favsBtn" type="button" onclick="muestraFavoritos()"
+                    title="Els teus favorits" data-i18n-label="Tus favoritos">
+                <svg class="favs-btn-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M12 2.6l2.9 5.88 6.49.95-4.7 4.58 1.11 6.46L12 17.42l-5.8 3.05 1.1-6.46-4.69-4.58 6.49-.95z"/>
                 </svg>
             </button>
         </div>
@@ -388,14 +398,14 @@
         <div class="ar-hint" id="arHint" data-i18n="Mueve el móvil para calibrar la brújula 🔄">Mueve el móvil para calibrar la brújula 🔄</div>
     </div>
 
-    <script src="./logos.js?v=233"></script>
-    <script src="db.js?v=233"></script>
-    <script src="fichas.js?v=233"></script>
-    <script src="viaje.js?v=233"></script>
-    <script src="trayecto.js?v=233"></script>
-    <script src="intro.js?v=233"></script>
-    <script src="./pwa.js?v=233"></script>
-    <script src="app.js?v=233"></script>
+    <script src="./logos.js?v=234"></script>
+    <script src="db.js?v=234"></script>
+    <script src="fichas.js?v=234"></script>
+    <script src="viaje.js?v=234"></script>
+    <script src="trayecto.js?v=234"></script>
+    <script src="intro.js?v=234"></script>
+    <script src="./pwa.js?v=234"></script>
+    <script src="app.js?v=234"></script>
 <!-- ===== dOnuT badge · mr_d0nuT ===== -->
 <script>
 /* Distintivo de autoría de mr_d0nuT: botón flotante con el dónut que abre
@@ -500,18 +510,18 @@
 })();
 </script>
 <!-- ===== /dOnuT badge ===== -->
-<script src="./bottom_sheet.js?v=233"></script>
-<script src="./capas.js?v=233"></script>
-<script src="./linea.js?v=233"></script>
-    <script src="./network.js?v=233"></script>
-<script src="./nap.js?v=233"></script>
-<script src="./paradas.js?v=233"></script>
-<script src="./nap-rt.js?v=233"></script>
-<script src="./vehicles.js?v=233"></script>
-<script src="./estimados.js?v=233"></script>
-<script src="./bicing.js?v=233"></script>
-<script src="./taxi.js?v=233"></script>
-    <script src="./encuadre.js?v=233"></script>
-    <script src="./timeline.js?v=233"></script>
+<script src="./bottom_sheet.js?v=234"></script>
+<script src="./capas.js?v=234"></script>
+<script src="./linea.js?v=234"></script>
+    <script src="./network.js?v=234"></script>
+<script src="./nap.js?v=234"></script>
+<script src="./paradas.js?v=234"></script>
+<script src="./nap-rt.js?v=234"></script>
+<script src="./vehicles.js?v=234"></script>
+<script src="./estimados.js?v=234"></script>
+<script src="./bicing.js?v=234"></script>
+<script src="./taxi.js?v=234"></script>
+    <script src="./encuadre.js?v=234"></script>
+    <script src="./timeline.js?v=234"></script>
 </body>
 </html>
