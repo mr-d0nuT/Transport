@@ -698,10 +698,17 @@ function decodificaGtfsRtJson(d, conjunto) {
 function esUrlPublica(url) {
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return false;
     if (url.username || url.password) return false;
-    const host = url.hostname.toLowerCase();
+    // OJO: url.hostname deja los corchetes de una IPv6 literal, así que
+    // «http://[::1]/» llegaba aquí como «[::1]» y NINGUNA de las
+    // comparaciones de abajo coincidía: ::1, fd00::1 y ::ffff:127.0.0.1
+    // pasaban el filtro enteras. Se quitan los corchetes primero.
+    const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
     if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) return false;
-    if (host === '::1' || host.startsWith('fc') && host.includes(':')
-        || host.startsWith('fd') && host.includes(':') || host.startsWith('fe80')) return false;
+    // Cualquier IPv6 escrita a pelo, fuera. El relé solo tiene que llegar a
+    // servidores con nombre, y las formas de disfrazar una IPv6 son muchas
+    // (::1, ::ffff:7f00:1, 0:0:0:0:0:0:0:1, fd00::, fe80::...): una lista de
+    // prohibidas siempre se queda corta, así que se permite ninguna.
+    if (host.includes(':')) return false;
     const ip = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
     if (ip) {
         const [a, b] = [Number(ip[1]), Number(ip[2])];

@@ -24,9 +24,9 @@ assert(css.includes('.pi-vehiculo-pulse {') &&
     'pulse de ciclo de colores');
 assert(css.includes('.pi-vehiculo.estimado .pi-vehiculo-core { border-style: dashed; }'),
     'sin GPS: borde discontinuo honesto');
-assert(html.includes('>v236<') && html.includes('app.js?v=236') &&
-       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v236') &&
-       fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v236'),
+assert(html.includes('>v237<') && html.includes('app.js?v=237') &&
+       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v237') &&
+       fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v237'),
     'v214 coherente');
 
 // --- Comportamiento: R15 entre Vilanova y Sants, como la captura ---

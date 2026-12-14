@@ -13,6 +13,7 @@ concurrency:
 
 permissions:
   contents: write
+  actions: write      # para pedir la publicación de la web
 
 jobs:
   build:
@@ -35,7 +36,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add tram-sched.json
-          git diff --cached --quiet && echo "Sin cambios" || git commit -m "Horario del TRAM de hoy (API de AMB)"
+          if git diff --cached --quiet; then echo "Sin cambios"; else git commit -m "Horario del TRAM de hoy (API de AMB)"; hay=1; fi
           # Varios de estos workflows corren a la misma hora y además la
           # web se despliega desde main: si otro ha empujado mientras este
           # generaba datos, el push se rechaza y el trabajo se tira a la
@@ -48,3 +49,16 @@ jobs:
             sleep $((intento * 5))
           done
           [ "$empujado" = 1 ] || { echo "No se ha podido empujar tras 5 intentos"; exit 1; }
+          # Un push hecho con el token de Actions NO dispara los demás
+          # workflows: GitHub lo impide para que nadie monte un bucle. El
+          # efecto era que la web NO se republicaba sola, así que los datos
+          # nuevos se quedaban en main sin llegar a ningún móvil hasta que
+          # alguien subía otra cosa a mano. Se pide el despliegue, y solo si
+          # de verdad ha cambiado algo.
+          if [ "${hay:-0}" = 1 ]; then
+            curl -sS -X POST \
+              -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${{ github.repository }}/actions/workflows/pages.yml/dispatches" \
+              --data '{"ref":"main"}' && echo "Publicación de la web pedida"
+          fi

@@ -130,7 +130,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v236'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v237'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -154,8 +154,8 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v236<') &&
-    swSrc.includes('transport-bcn-v236') && swSrc.includes("const VER = 'v=236'"),
+assert(html.includes('<html lang="ca">') && html.includes('>v237<') &&
+    swSrc.includes('transport-bcn-v237') && swSrc.includes("const VER = 'v=237'"),
     'document, versió i caché en v223 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
@@ -934,3 +934,66 @@ assert(appSrc.includes('function mezclaSitios(') && appSrc.includes('const esDir
 assert(appSrc.includes('getDistance(a.lat, a.lon, b.lat, b.lon) > 35'),
     'v236: el mismo portal de dos fuentes no sale dos veces');
 console.log('✓ v236: buscador con erratas, portal exacto y toda España');
+
+// --- v237: ninguna variable de color inventada -----------------------------
+// En v229 y v232 se usó var(--text-dim), que no existe en ninguna parte.
+// Una variable sin definir no es un aviso: el navegador tira la línea
+// entera, así que esos subtítulos salían con el color del padre, a todo
+// trapo, y en modo oscuro a saber. Se comprueban TODAS de una vez.
+{
+    const cssSrc = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8');
+    // Las definiciones no están solo en el CSS: hay variables que pone cada
+    // módulo en el propio elemento, como el --bc del marcador del Bicing,
+    // que lleva el color según cuántas bicis quedan. Se miran todas.
+    const fuentes = ['styles.css', 'index.html']
+        .concat(fs.readdirSync(ROOT).filter(f => f.endsWith('.js')))
+        .map(f => fs.readFileSync(path.join(ROOT, f), 'utf8')).join('\n');
+    const definidas = new Set();
+    for (const m of fuentes.matchAll(/(--[a-z0-9-]+)\s*:/gi)) definidas.add(m[1]);
+    const huerfanas = new Set();
+    for (const m of cssSrc.matchAll(/var\((--[a-z0-9-]+)\s*(,)?/gi)) {
+        if (!m[2] && !definidas.has(m[1])) huerfanas.add(m[1]);   // sin valor de respaldo
+    }
+    assert.deepStrictEqual([...huerfanas], [],
+        'v237: variables usadas en styles.css que no están definidas en ningún sitio: ' + [...huerfanas].join(', '));
+}
+
+// --- v237: el relé no se deja engañar con una IPv6 -------------------------
+// url.hostname conserva los corchetes, así que «http://[::1]/» llegaba al
+// filtro como «[::1]» y no coincidía con nada: pasaban ::1, fd00::1 y la
+// IPv4 disfrazada ::ffff:127.0.0.1.
+{
+    const relaySrc = fs.readFileSync(path.join(ROOT, 'relay/worker.js'), 'utf8');
+    const esUrlPublica = new Function('return ' + relaySrc.match(/function esUrlPublica[\s\S]*?\n\}/)[0])();
+    for (const u of ['http://[::1]/x', 'http://[fd00::1]/x', 'http://[::ffff:127.0.0.1]/x',
+                     'http://[0:0:0:0:0:0:0:1]/x', 'http://127.0.0.1/x', 'http://10.0.0.5/x',
+                     'http://169.254.169.254/latest/meta-data/', 'http://localhost:8080/x']) {
+        assert.strictEqual(esUrlPublica(new URL(u)), false, 'v237: el relé debe rechazar ' + u);
+    }
+    for (const u of ['https://nap.transportes.gob.es/x', 'https://api.tmb.cat/x']) {
+        assert.strictEqual(esUrlPublica(new URL(u)), true, 'v237: el relé debe aceptar ' + u);
+    }
+}
+console.log('✓ v237: sin variables de color inventadas y el relé cierra la puerta a las IPv6');
+
+// --- v237: los datos nuevos llegan a publicarse ---------------------------
+// GitHub no dispara workflows con pushes hechos con su propio token, para
+// que nadie monte un bucle. Consecuencia real: los nueve workflows que
+// compilan datos commiteaban horarios nuevos en main y la web NO se
+// republicaba. Comprobado en el historial: el commit del TRAM del bot no
+// tenía despliegue de Pages; todos los commits humanos sí. Los horarios
+// solo salían cuando alguien subía otra cosa a mano.
+{
+    const dirW = path.join(ROOT, '.github', 'workflows');
+    const sinPedirlo = [];
+    for (const f of fs.readdirSync(dirW).filter(x => x.endsWith('.yml'))) {
+        const w = fs.readFileSync(path.join(dirW, f), 'utf8');
+        if (!/git commit -m/.test(w)) continue;              // no toca el repo
+        const pide = /actions\/workflows\/pages\.yml\/dispatches/.test(w)
+                  || /gh workflow run pages\.yml/.test(w);
+        if (!pide) sinPedirlo.push(f);
+    }
+    assert.deepStrictEqual(sinPedirlo, [],
+        'v237: estos workflows commitean datos pero no piden publicar la web: ' + sinPedirlo.join(', '));
+}
+console.log('✓ v237: todo workflow que commitea datos pide publicar la web');
