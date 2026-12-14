@@ -3,8 +3,8 @@
 // Los datos en tiempo real (iBus, iMetro, iTransit, TRAM, FGC, AMB, relé)
 // NUNCA se cachean: sin red deben fallar al instante para que la app active
 // el respaldo de horarios GTFS compilados.
-const CACHE = 'transport-bcn-v232';
-const VER = 'v=232';
+const CACHE = 'transport-bcn-v233';
+const VER = 'v=233';
 const DATA_CACHE = 'transport-bcn-data-v2';
 // Carcasa versionada: el HTML pide cada JS/CSS con ?v=169 y el SW guarda
 // exactamente esas URL. Un HTML viejo pide ?v=163 (o sin query): no está en
@@ -16,6 +16,7 @@ const SHELL = [
         'nap-rt.js', 'viaje.js', 'trayecto.js', 'bottom_sheet.js', 'capas.js',
         'linea.js', 'network.js', 'paradas.js', 'nap.js', 'vehicles.js',
         'estimados.js', 'encuadre.js', 'logos.js', 'timeline.js',
+        'bicing.js', 'taxi.js', 'taxi-parades.json',
         'assets/leaflet.polylineoffset.js'].map(u => './' + u + '?' + VER),
     './icon-192.png', './icon-512.png', './icon-maskable-192.png', './icon-maskable-512.png', './apple-touch-icon.png', './favicon-64.png', './manifest.webmanifest', './assets/mark-somhi.png'
 ];

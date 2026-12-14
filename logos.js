@@ -23,7 +23,9 @@
         tram:  '#008e78',   // verde TRAM (anagrama de 2024)
         bus:   '#d42e12',   // rojo de los buses de TMB
         hbus:  '#0a7b3e',
-        cbus:  '#0a7b3e'
+        cbus:  '#0a7b3e',
+        bicing:'#E30613',   // rojo del círculo y la bici del anagrama
+        taxi:  '#FFB300'    // ámbar del taxi metropolitano (AMB)
     };
 
     // --- FGC: las dos baules encadenadas -----------------------------------
@@ -111,6 +113,39 @@
              + '<path style="fill:#fff" d="' + TMB_LETRAS + '"/></svg>';
     }
 
+    // --- Bicing: el círculo con la bici dentro -----------------------------
+    // El anagrama es un trazo, no una mancha, así que se dibuja con stroke y
+    // toma el color de `color` (ver marca(), que lo pone junto al fill).
+    const BICING = '<g fill="none" stroke="currentColor" stroke-width="1.9"'
+                 + ' stroke-linecap="round" stroke-linejoin="round">'
+                 + '<circle cx="5.9" cy="16.3" r="4.4"/>'
+                 + '<circle cx="18.1" cy="16.3" r="4.4"/>'
+                 + '<path d="M5.9 16.3h4.8l4.1-7.6"/>'
+                 + '<path d="M10.7 16.3 9.1 9.3"/>'
+                 + '<path d="M14.8 8.7l3.3 7.6"/>'
+                 + '<path d="M7.7 8.6h2.8"/>'
+                 + '<path d="M13.5 7.9h2.6"/>'
+                 + '</g>';
+
+    // --- Taxi: el coche de frente, como en el icono de AMB Taxi ------------
+    // Va en negro sobre ámbar, que es como se ve en la calle y en su app; por
+    // eso lleva los colores escritos y no toma el blanco de las demás marcas.
+    const TAXI = '<g fill="#101010">'
+               // el cartel del techo, separado del coche para que se lea
+               + '<rect x="9.2" y="1.6" width="5.6" height="2.8" rx=".9"/>'
+               + '<path d="M5.9 11.4 7.8 6.2C8.1 5.4 8.9 4.9 9.8 4.9h4.4c.9 0 1.7.5 2 1.3l1.9 5.2Z"/>'
+               + '<rect x="2.7" y="10.6" width="18.6" height="7.4" rx="2.4"/>'
+               + '<rect x="4.5" y="17.2" width="3.6" height="4.2" rx="1.4"/>'
+               + '<rect x="15.9" y="17.2" width="3.6" height="4.2" rx="1.4"/>'
+               + '</g>'
+               // parabrisas y faros del color del fondo: sin esto el coche es
+               // una mancha negra. El pasajero que lleva el icono de AMB se
+               // queda fuera a propósito: a 28px no se distingue y solo
+               // ensucia el parabrisas.
+               + '<path fill="#FFB300" d="M8.3 10.2 9.5 6.9C9.6 6.6 9.9 6.4 10.2 6.4h3.6c.3 0 .6.2.7.5l1.2 3.3Z"/>'
+               + '<circle fill="#FFB300" cx="5.8" cy="14.3" r="1.45"/>'
+               + '<circle fill="#FFB300" cx="18.2" cy="14.3" r="1.45"/>';
+
     // Cada marca con su lienzo propio: así no se deforma ninguna.
     const CAJA = {
         fgc:   { vb: '9.2 21.8 38.1 25.3', d: FGC },
@@ -118,7 +153,9 @@
         bus:   { vb: '0 0 22 13',          d: BUS },
         hbus:  { vb: '0 0 22 13',          d: BUS },
         cbus:  { vb: '0 0 22 13',          d: BUS },
-        tram:  { vb: '0 0 221.3 217.8',    d: TRAM }
+        tram:  { vb: '0 0 221.3 217.8',    d: TRAM },
+        bicing:{ vb: '0 0 24 24',          d: BICING },
+        taxi:  { vb: '0 0 24 24',          d: TAXI }
     };
 
     // El dibujo suelto, para meter dentro de un panel que ya tiene su fondo.
@@ -127,8 +164,11 @@
         if (!c) return '';
         // El color va en style, no en el atributo fill: una regla CSS de
         // .pd-svg ganaría al atributo y dejaría todas las marcas blancas.
+        // `color` además de `fill`: un anagrama de trazo (Bicing) usa
+        // stroke="currentColor" y sin esto saldría negro.
+        const t = tinta || '#fff';
         return '<svg viewBox="' + c.vb + '" class="' + (clase || 'mk-svg') + '"'
-             + ' style="fill:' + (tinta || '#fff') + '">' + c.d + '</svg>';
+             + ' style="fill:' + t + ';color:' + t + '">' + c.d + '</svg>';
     }
 
     // La insignia completa: el cuadradito de color con la marca en blanco.
@@ -144,6 +184,10 @@
         }
         if (tipo === 'amb') {
             return '<span class="mk mk-amb"' + tit + '>' + amb('mk-svg') + '</span>';
+        }
+        if (tipo === 'taxi') {
+            return '<span class="mk mk-taxi" style="--mk:' + COLOR.taxi + '"' + tit + '>'
+                 + marca('taxi', '#101010', 'mk-svg') + '</span>';
         }
         const fondo = tipo === 'bus' || tipo === 'hbus' || tipo === 'cbus'
             ? (color || COLOR[tipo] || COLOR.bus) : COLOR[tipo];

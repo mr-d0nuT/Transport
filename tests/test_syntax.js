@@ -130,7 +130,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v232'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v233'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -154,8 +154,8 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v232<') &&
-    swSrc.includes('transport-bcn-v232') && swSrc.includes("const VER = 'v=232'"),
+assert(html.includes('<html lang="ca">') && html.includes('>v233<') &&
+    swSrc.includes('transport-bcn-v233') && swSrc.includes("const VER = 'v=233'"),
     'document, versió i caché en v223 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
@@ -450,9 +450,18 @@ console.log('✓ bocas Renfe compartidas');
 // arrancan apagados y el estado persistido no puede apagar los modos en
 // vivo ni dejar un filtro de líneas que oculte todos los vehículos.
 const capasSrc = fs.readFileSync(path.join(ROOT, 'capas.js'), 'utf8');
-// v223: ya no arranca nada apagado. «altres» lo hacía por ser el segundo
-// botón de bus; ahora es el único, y fuera de Catalunya es la única red.
-assert(capasSrc.includes("const APAGADOS = {};") &&
+// v223: ya no arranca apagada ninguna RED. «altres» lo hacía por ser el
+// segundo botón de bus; ahora es el único, y fuera de Catalunya es la única.
+// v233: Bicing y taxi sí arrancan apagados -son 548 estaciones y 292 paradas
+// que taparían el transporte-, así que no se comprueba que la lista esté
+// vacía, sino lo que de verdad importa: que no haya en ella ningún modo con
+// vehículos en vivo.
+const apagadosSrc = (capasSrc.match(/const APAGADOS = \{([^}]*)\}/) || [, ''])[1];
+Object.keys({ renfe: 1, fgc: 1, metro: 1, bus: 1, amb: 1, tram: 1, altres: 1 }).forEach(m => {
+    assert(!new RegExp('\\b' + m + '\\s*:').test(apagadosSrc),
+        'la red ' + m + ' no puede arrancar apagada');
+});
+assert(capasSrc.includes("const APAGADOS = {") &&
     capasSrc.includes("const VIVOS = { renfe: 1, fgc: 1, metro: 1, bus: 1, amb: 1, tram: 1 }") &&
     capasSrc.includes('if (VIVOS[k]) { estado[k] = true; return; }') &&
     capasSrc.includes('Object.keys(VIVOS).forEach(k => { if (ocultas[k]) ocultas[k].clear(); });'),
@@ -779,8 +788,24 @@ assert(cssSrc.includes('width: min(300px, calc(100vw - 116px))') &&
 // v223: el raíl ya no se coloca botón a botón ni mide 42 px: es UNA columna
 // de discos. Lo que seguimos vigilando es lo mismo de la v188, que en pantalla
 // pequeña los bloques de iconos no se coman el mapa.
-assert(cssSrc.includes('.capa-btn { width: 36px; height: 32px;') &&
-    cssSrc.includes('.map-fab { width: 40px; height: 40px; }'),
+// v233: la medida exacta ya no se clava, porque lo que importa no es que
+// sean 36x32 sino que sean CUADRADOS, que no pasen de 44 de alto (si no se
+// comen el mapa) y que el anagrama de dentro aproveche el botón: medían
+// 36x44 con el logo a 21px y más de la mitad era aire.
+// La que manda es la ÚLTIMA declaración del fichero, no la primera: hay
+// varias y la de abajo pisa a las de arriba.
+const capaTodas = [...cssSrc.matchAll(/\.capa-btn \{ width: (\d+)px; height: (\d+)px;/g)];
+assert(capaTodas.length, 'v233: .capa-btn tiene que declarar ancho y alto');
+const capaBtn = capaTodas[capaTodas.length - 1];
+assert(+capaBtn[1] === +capaBtn[2], 'v233: los botones de capa son cuadrados');
+assert(+capaBtn[2] <= 44, 'v233: no más de 44px de alto, que se comen el mapa');
+const capaMk = cssSrc.match(/\.capa-btn \.mk \{ width: (\d+)px/g) || [];
+const mayorMk = Math.max(...capaMk.map(x => +x.match(/(\d+)px/)[1]));
+assert(mayorMk >= +capaBtn[1] * 0.6,
+    'v233: el anagrama tiene que llenar el botón, no perderse en medio');
+assert(cssSrc.includes('.capa-btn { min-height: 0; }'),
+    'v233: el mínimo global de 44px no puede volver a estirar estos botones');
+assert(cssSrc.includes('.map-fab { width: 40px; height: 40px; }'),
     'v188/v223: bloques de iconos más pequeños en pantalla baja');
 console.log('✓ v188: ficha contenida y bloques de iconos compactos');
 
@@ -801,3 +826,50 @@ console.log('✓ v188: aturat coherente e intro sin título tapado');
 assert(appSrc.includes('function ocultaHomeCard') && appSrc.includes('homeCardSeq'),
     'v189: cerrar casa oculta la tarjeta e invalida cálculos en vuelo');
 console.log('✓ v189: mostrar ruta cierra casa');
+
+// --- v233: Bicing y paradas de taxi -------------------------------------
+// Dos capas nuevas que NO son transporte de línea. Lo que se vigila aquí es
+// de dónde sale cada dato, que es lo que las distingue: el Bicing se pregunta
+// en vivo (cuántas bicis hay cambia cada minuto) y el taxi se compila (dónde
+// está una parada no cambia, y el fichero del Ayuntamiento son 3,8 MB).
+const bicingSrc = fs.readFileSync(path.join(ROOT, 'bicing.js'), 'utf8');
+const taxiSrc = fs.readFileSync(path.join(ROOT, 'taxi.js'), 'utf8');
+assert(bicingSrc.includes('gbfs/v2/en/station_information') &&
+    bicingSrc.includes('gbfs/v2/en/station_status'),
+    'v233: el Bicing sale del GBFS en vivo');
+assert(!/lat:\s*41\.\d{3}/.test(bicingSrc),
+    'v233: ninguna estación de Bicing escrita a mano en el código');
+assert(bicingSrc.includes("/electric/i.test(v.propulsion_type"),
+    'v233: cuál es eléctrica lo dice el feed, no una lista nuestra');
+assert(taxiSrc.includes("'taxi-parades.json'"),
+    'v233: el taxi lee el fichero compilado');
+assert(/no se sabe cuántos taxis hay ahora/.test(taxiSrc),
+    'v233: la ficha del taxi dice lo que NO se sabe, en vez de inventarlo');
+
+// Las dos, con botón de solo encender y apagar: no tienen líneas que elegir.
+['bicing', 'taxi'].forEach(m => {
+    assert(new RegExp("id: '" + m + "'[^}]*sinLineas: true").test(capasSrc),
+        'v233: ' + m + ' no abre panel de líneas');
+    assert(html.includes('./' + m + '.js?v='), 'v233: ' + m + '.js cargado en index.html');
+    assert(swSrc.includes("'" + m + ".js'"), 'v233: ' + m + '.js en la caché del service worker');
+});
+assert(capasSrc.includes('const APAGADOS = { bicing: 1, taxi: 1 };'),
+    'v233: las dos arrancan apagadas, que si no tapan el transporte');
+assert(swSrc.includes("'taxi-parades.json'"),
+    'v233: las paradas de taxi, en la caché: sin red también se ven');
+
+// El fichero compilado: que esté, que tenga las paradas y que caigan dentro
+// de Barcelona (un par de coordenadas del revés las manda al mar).
+const taxiJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'taxi-parades.json'), 'utf8'));
+assert(Array.isArray(taxiJson.p) && taxiJson.p.length >= 250,
+    'v233: el fichero de taxi trae las ~293 paradas');
+const fueraBcn = taxiJson.p.filter(x => !(x[1] >= 41.3 && x[1] <= 41.5 && x[2] >= 2.0 && x[2] <= 2.3));
+assert(fueraBcn.length === 0, 'v233: ninguna parada de taxi fuera de Barcelona');
+assert(taxiJson.p.every(x => x[0] && !/parada de taxi/i.test(x[0])),
+    'v233: el nombre es la dirección, sin repetir «parada de taxi» 292 veces');
+
+// Y que se actualice solo, como el resto de ficheros compilados.
+assert(fs.existsSync(path.join(ROOT, '.github/workflows/taxi.yml')) &&
+    fs.readFileSync(path.join(ROOT, '.github/workflows/taxi.yml'), 'utf8').includes('schedule:'),
+    'v233: las paradas de taxi tienen su cron, no se quedan congeladas');
+console.log('✓ v233: Bicing en vivo y paradas de taxi');

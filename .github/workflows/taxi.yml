@@ -1,0 +1,56 @@
+name: Actualiza las paradas de taxi
+
+on:
+  schedule:
+    - cron: '50 4 2 * *'   # el día 2 de cada mes, 04:50 UTC (un día después de los andenes)
+  workflow_dispatch:
+
+concurrency:
+  group: datos-main
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Regenerar taxi-parades.json desde el portal de datos abiertos
+        run: python3 scripts/build_taxi.py
+      - name: Comprobar que el resultado tiene sentido
+        run: |
+          python3 - <<'PY'
+          import json, sys
+          d = json.load(open('taxi-parades.json'))
+          p = d['p']
+          print(f'{len(p)} paradas de taxi')
+          # Barcelona tiene unas 293: si salen muchas menos, el portal ha
+          # devuelto el fichero a medias y no queremos commitear eso.
+          if len(p) < 250:
+              sys.exit(f'Solo {len(p)} paradas: no se commitea')
+          # y todas dentro de la ciudad, no en medio del mar por un par
+          # de coordenadas del revés
+          fuera = [x for x in p if not (41.3 <= x[1] <= 41.5 and 2.0 <= x[2] <= 2.3)]
+          if fuera:
+              sys.exit(f'{len(fuera)} paradas fuera de Barcelona, p.ej. {fuera[0]}')
+          PY
+      - name: Commit si hay cambios
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add taxi-parades.json
+          git diff --cached --quiet && echo "Sin cambios" || git commit -m "Paradas de taxi actualizadas (OpenData BCN)"
+          empujado=0
+          for intento in 1 2 3 4 5; do
+            if git push; then empujado=1; break; fi
+            echo "Push rechazado (intento $intento): rebase y reintento"
+            git pull --rebase --autostash origin main || exit 1
+            sleep $((intento * 5))
+          done
+          [ "$empujado" = 1 ] || { echo "No se ha podido empujar tras 5 intentos"; exit 1; }

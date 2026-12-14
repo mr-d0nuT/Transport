@@ -3192,9 +3192,15 @@ body.en-viaje #tripPanel { z-index: 1300; }
 /* Bloques de iconos más pequeños, igual o más calidad: misma tesela
    glossy 3D, brillo y resplandor; solo encoge la caja y el paso. */
 .capas-ctl { gap: 4px; padding: 4px; border-radius: 14px; }
-.capa-btn { width: 36px; height: 32px; border-radius: 10px; }
-.capa-btn .mk { width: 21px; height: 21px; }
-.capa-btn.on::after { width: 6px; height: 6px; transform: translate(12px, 11px); }
+/* v233: cuadrados y con la marca grande. Medían 36 de ancho por 44 de
+   alto -el alto no lo ponía esta regla sino el mínimo de 44px de más
+   abajo- y el anagrama se quedaba en 21px: menos de la mitad del botón
+   era logo, y el resto, aire. Ahora la caja es cuadrada y la marca llena
+   el 70%, que es lo que se mira. */
+.capa-btn { width: 40px; height: 40px; border-radius: 11px; }
+.capa-btn .mk { width: 28px; height: 28px; }
+.capa-btn .mk-metro b { font-size: 17px; }
+.capa-btn.on::after { width: 6px; height: 6px; transform: translate(14px, 14px); }
 .leaflet-top.leaflet-left { top: calc(env(safe-area-inset-top) + 68px); left: max(8px, env(safe-area-inset-left)); }
 .leaflet-top.leaflet-left .leaflet-bar a {
     width: 32px; height: 30px; line-height: 30px; font-size: 17px;
@@ -3206,8 +3212,10 @@ body.en-viaje #tripPanel { z-index: 1300; }
    cabecera ni contador; el icono casa no cambia de dibujo. */
 .map-fab .fab-ico, #tripRecenter .fab-ico { width: 24px; height: 24px; }
 @media (max-height: 620px) {
-    .capa-btn { width: 33px; height: 29px; }
-    .capa-btn .mk { width: 19px; height: 19px; }
+    .capa-btn { width: 35px; height: 35px; }
+    .capa-btn .mk { width: 25px; height: 25px; }
+    .capa-btn .mk-metro b { font-size: 15px; }
+    .capa-btn.on::after { transform: translate(12px, 12px); }
     .leaflet-popup.veh-popup .leaflet-popup-content-wrapper { max-height: calc(100dvh - 120px); }
 }
 /* Cabecera compacta en móvil: título, idioma y tema sin apretarse */
@@ -3639,7 +3647,11 @@ body[data-menu-izq="plegado"] .vehiculo-sheet .veh-pop {
 .tema-btn, .lang-btn, .sheet-close, .casa-dialog-x, .pi-close,
 .ar-close, .install-tanca, .trip-ok, .pi-ok { min-height: 44px; }
 .tema-btn, .sheet-close, .casa-dialog-x, .pi-close, .ar-close { min-width: 44px; }
-.capa-btn { min-height: 44px; }
+/* Excepción al mínimo de 44px: estos siete van pegados en una tira
+   vertical con 4px de separación, así que la zona que responde al dedo
+   de cada uno llega de hecho a 44. Dejarlos a 44 de alto los volvía
+   rectángulos altos con el logo perdido en medio. */
+.capa-btn { min-height: 0; }
 .vista-switch, .menu-izq-toggle { min-height: 44px; }
 @media (forced-colors: active) {
     :focus-visible { outline: 3px solid Highlight; }
@@ -4135,3 +4147,45 @@ body.coger-abierta .zoom-fijo { display: none; }
     font-size: .82rem; font-weight: 700; color: var(--text);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+
+/* --- v233: Bicing y paradas de taxi ------------------------------------
+   Dos capas que no son transporte de línea. El marcador del Bicing lleva
+   el número de bicis que hay AHORA, que es el único dato por el que uno
+   mira una estación; el del taxi solo dice dónde está, porque cuántos
+   taxis esperan no lo publica nadie y no se va a inventar. */
+.bicing-pin, .taxi-pin { background: none; border: none; }
+.bicing-caja {
+    display: inline-flex; align-items: center; gap: 2px;
+    padding: 2px 5px 2px 3px; border-radius: 999px;
+    background: var(--card); color: var(--bc);
+    border: 1.5px solid var(--bc);
+    box-shadow: 0 2px 6px rgba(10,18,40,.28);
+    font: 700 12px/1 system-ui, sans-serif;
+}
+.bicing-bici { width: 14px; height: 14px; flex: none; }
+.bicing-caja b { font-weight: 800; font-variant-numeric: tabular-nums; }
+.taxi-caja {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 24px; height: 24px; border-radius: 7px;
+    background: #FFB300; border: 1.5px solid rgba(10,18,40,.25);
+    box-shadow: 0 2px 6px rgba(10,18,40,.28);
+}
+.taxi-ico { width: 18px; height: 18px; }
+.mk-bicing { background: var(--mk, #E30613); }
+.mk-taxi { background: var(--mk, #FFB300); }
+
+.bicing-pop, .taxi-pop { min-width: 180px; }
+.bicing-pop-cab, .taxi-pop-cab { display: flex; align-items: center; gap: 7px; margin-bottom: 6px; }
+.bicing-pop-cab b, .taxi-pop-cab b { font-size: .98rem; line-height: 1.2; }
+.bicing-pop-cab .mk, .taxi-pop-cab .mk { width: 24px; height: 24px; flex: none; }
+.bicing-pop-cifras { display: flex; gap: 14px; margin: 8px 0 6px; }
+.bicing-dato { display: flex; flex-direction: column; align-items: center; min-width: 58px; }
+.bicing-n { font: 800 1.6rem/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.bicing-dato small { font-size: .68rem; color: var(--text-soft); text-align: center; margin-top: 2px; }
+.bicing-pop-reparto { display: flex; gap: 10px; font-size: .78rem; color: var(--text-soft); }
+.bicing-pop-mal { color: #CF2318; font-weight: 700; font-size: .85rem; margin: 6px 0; }
+.bicing-pop-pie, .taxi-pop-pie {
+    margin-top: 7px; padding-top: 6px; border-top: 1px solid var(--border);
+    font-size: .68rem; color: var(--text-soft); line-height: 1.35;
+}
+.taxi-pop-dir { font-size: .9rem; }

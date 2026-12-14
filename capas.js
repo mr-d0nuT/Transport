@@ -48,7 +48,14 @@
         // dice «bus interurbano» y por debajo se usa la fuente que toque:
         // dentro de Catalunya la propia, que es mejor, y en el resto de España
         // el NAP, por celdas de lo que estés mirando (nap.js).
-        { id: 'altres', marca: 'cbus',  icono: '🚌', nombre: 'Bus interurbano', color: '#2f9e8f', paradas: ['hbus', 'cbus', 'nap'] }
+        { id: 'altres', marca: 'cbus',  icono: '🚌', nombre: 'Bus interurbano', color: '#2f9e8f', paradas: ['hbus', 'cbus', 'nap'] },
+        // v233: las dos que no son transporte de línea. No tienen líneas que
+        // elegir, así que su botón solo enciende y apaga: la pulsación larga
+        // no abre nada (ver `sinLineas`). Arrancan apagadas porque son 548
+        // estaciones y 292 paradas: encendidas por defecto taparían el
+        // transporte, que es a lo que viene la app.
+        { id: 'bicing', marca: 'bicing', icono: '🚲', nombre: 'Bicing', color: '#E30613', paradas: [], sinLineas: true },
+        { id: 'taxi',   marca: 'taxi',   icono: '🚕', nombre: 'Taxi',   color: '#FFB300', paradas: [], sinLineas: true }
     ];
     // El botón se llamaba 'nap' cuando eran dos. Quien lo tenga guardado así
     // no puede perder su elección por un cambio de nombre nuestro.
@@ -119,7 +126,7 @@
     // v223: el bus interurbano arranca ENCENDIDO. Antes lo hacía apagado
     // porque era «el otro botón»; ahora es el único bus de fuera del área
     // metropolitana, y fuera de Catalunya es la única red que hay.
-    const APAGADOS = {};
+    const APAGADOS = { bicing: 1, taxi: 1 };
     // Modos con vehículos en vivo: apagarlos vale para ESTA sesión. Lo
     // persistido no puede dejar la app sin vehículos al reabrirla (un
     // estado guardado corrupto o de una sesión de pruebas apagaba bus,
@@ -581,16 +588,21 @@
             // alternaban y otros solo abrían el panel: parecía roto.
             let largo = null, fueLargo = false;
             const suelta = () => { clearTimeout(largo); largo = null; };
-            b.addEventListener('pointerdown', () => {
-                fueLargo = false;
-                suelta();
-                largo = setTimeout(() => { fueLargo = true; abre(m.id, b); }, 550);
-            });
-            ['pointerup','pointerleave','pointercancel'].forEach(ev => b.addEventListener(ev, suelta));
-            b.addEventListener('contextmenu', e => { e.preventDefault(); suelta(); abre(m.id, b); });
-            b.addEventListener('keydown', e => {
-                if (e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); abre(m.id, b); }
-            });
+            // Bicing y taxi no tienen líneas: abrirles un panel vacío al
+            // mantener pulsado sería enseñar una puerta que no lleva a
+            // ningún sitio. En ellos, mantener pulsado es un toque más.
+            if (!m.sinLineas) {
+                b.addEventListener('pointerdown', () => {
+                    fueLargo = false;
+                    suelta();
+                    largo = setTimeout(() => { fueLargo = true; abre(m.id, b); }, 550);
+                });
+                ['pointerup','pointerleave','pointercancel'].forEach(ev => b.addEventListener(ev, suelta));
+                b.addEventListener('contextmenu', e => { e.preventDefault(); suelta(); abre(m.id, b); });
+                b.addEventListener('keydown', e => {
+                    if (e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); abre(m.id, b); }
+                });
+            }
             b.addEventListener('click', e => {
                 e.preventDefault(); e.stopPropagation();
                 suelta();
