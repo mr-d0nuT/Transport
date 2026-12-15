@@ -79,9 +79,9 @@ jobs:
             cuerpo=$(curl -fsS --max-time 20 "$URL" || true)
             echo "intento $intento: $cuerpo"
             case "$cuerpo" in
-              *'"clave":true'*'"nap":true'*) echo "El relé responde y tiene las claves de AMB y del NAP"; exit 0 ;;
+              *'"clave":true'*'"tmb":true'*'"nap":true'*) echo "El relé responde y tiene las claves de AMB, TMB y del NAP"; exit 0 ;;
             esac
             sleep 10
           done
-          echo "::error::El relé no ha contestado con clave:true y nap:true. Último cuerpo: $cuerpo"
+          echo "::error::El relé no ha contestado con clave:true, tmb:true y nap:true (sin tmb:true la app se queda sin TMB: la clave ya no va en el cliente; pon TMB_APP_ID/TMB_APP_KEY como secretos del Worker). Último cuerpo: $cuerpo"
           exit 1
