@@ -52,3 +52,26 @@ async function getJSON(key) {
 }
 
 window.DB = { setJSON, getJSON };
+
+// Frescura de una respuesta del relé (relay/worker.js): X-Transport-Stale
+// dice si es la última copia válida con el origen caído y X-Transport-Age
+// cuántos segundos tiene la copia, también dentro de TTL. Vive aquí, que
+// carga antes que app.js y vehicles.js, para que todos los consumidores
+// del relé lean el mismo contrato en vez de inventar el suyo. Sin
+// cabeceras (fuente directa, relé viejo aún sin desplegar) el dato se
+// trata como de ahora: no se degrada lo que no se sabe viejo.
+//   { obsoleto, edadSeg, desde }  desde = epoch ms en que nació el dato,
+// para fechar cachés en memoria con su hora real y no rejuvenecerlo.
+window.FrescuraRele = function (res, ahora) {
+    const t = ahora == null ? Date.now() : ahora;
+    let obsoleto = false, edadSeg = 0;
+    try {
+        const h = res && res.headers;
+        if (h && typeof h.get === 'function') {
+            obsoleto = h.get('X-Transport-Stale') === '1';
+            const e = Number(h.get('X-Transport-Age'));
+            if (Number.isFinite(e) && e > 0) edadSeg = e;
+        }
+    } catch { /* una cabecera rota no tumba el dato */ }
+    return { obsoleto, edadSeg, desde: t - edadSeg * 1000 };
+};
