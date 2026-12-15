@@ -22,9 +22,9 @@ assert(css.includes('@keyframes user-vehicle-pulse') &&
        css.includes('border-color: #ff375f') &&
        css.includes('prefers-reduced-motion'),
     'pulse con ciclo de colores y respeto a reduced-motion');
-assert(html.includes('>v246<') && html.includes('app.js?v=246') &&
-       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v246') &&
-       fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v246'),
+assert(html.includes('>v247<') && html.includes('app.js?v=247') &&
+       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v247') &&
+       fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v247'),
     'v201 coherente');
 
 // --- Comportamiento real de pintaMiPosicion con Leaflet simulado ---
@@ -101,7 +101,8 @@ const nap = fs.readFileSync(path.join(ROOT, 'nap.js'), 'utf8');
 assert(nap.includes("vehiculo: vehiculoDeLinea(linea, stop)"),
     'la salida NAP conserva su tipo de vehículo');
 assert(app.includes("vehiculo: d.itin.vehiculo") &&
-       app.includes("{ tren: 'RAIL', metro: 'SUBWAY', tram: 'TRAM', ferry: 'FERRY' }[it.vehiculo]"),
+       app.includes("Viaje.modoDeTransporte(it.modo, it.vehiculo)") &&
+       require(path.join(ROOT, 'viaje.js')).modoDeTransporte('nap', 'tren') === 'RAIL',
     'el directo NAP entra con su modo real');
 
 

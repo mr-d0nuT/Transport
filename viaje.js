@@ -277,7 +277,8 @@
     function modosDeGeometria(modo) {
         var m = String(modo || '').toLowerCase();
         if (m === 'bus') return ['bus', 'amb', 'altres'];
-        if (m === 'nap') return ['altres', 'bus'];
+        if (m === 'cat' || m === 'cbus' || m === 'hbus') return ['altres'];
+        if (m === 'nap') return ['renfe', 'fgc', 'metro', 'tram', 'bus', 'amb'];
         if (m === 'metro' || m === 'subway') return ['metro'];
         if (m === 'tram') return ['tram'];
         if (m === 'fgc') return ['fgc'];
@@ -288,6 +289,7 @@
     function puntosDelTramo(tramo, linea, modo) {
         var reg = (typeof window !== 'undefined') && (window.SobreLinea || window.Linea);
         var recta = tramo.map(function (n) { return [n.lat, n.lon]; });
+        Object.defineProperty(recta, '_trazado', { value: 'sin' });
         if (!reg || !reg.proyecta || !reg.camino || !linea) return recta;
         var candidatos = modosDeGeometria(modo).filter(function (m) {
             return !reg.tiene || reg.tiene(m, linea);
@@ -333,7 +335,90 @@
                 pts.push([b.lat, b.lon]);
             }
         }
-        return usados ? pts : recta;
+        if (!usados) return recta;
+        // La traza buena se declara: quien pinta no puede reemplazarla por
+        // paradas unidas ni pintarla sólida si algún trecho quedó recto.
+        Object.defineProperty(pts, '_trazado', { value: usados >= tramo.length - 1 ? 'real' : 'parcial' });
+        return pts;
+    }
+
+    /* Sentido de un recorrido que la fuente publica en un orden fijo.
+     *
+     * Metro y TRAM publican la línea siempre en el mismo orden, pero una
+     * salida concreta va hacia una de las dos cabeceras. Quedarse con el
+     * orden fijo (y, si el andén no casaba, con el índice 0) hacía que
+     * Passeig de Gràcia -> Sagrada Família en L2 acabase esperando en
+     * Paral·lel, con el destino fuera de la tira. Aquí el origen se busca
+     * por cualquiera de sus códigos (una estación de enlace los trae
+     * separados por comas) o por su nombre, el destino de ESA salida decide
+     * el sentido y el recorrido se corta en él. Si origen o destino no
+     * están, null: no se inventa un sentido ni se cae a la primera parada. */
+    function normNombre(x) {
+        return String(x || '').toLowerCase().normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+    }
+    function indiceNombre(nodes, nombre) {
+        var buscado = normNombre(nombre);
+        if (!buscado) return -1;
+        // «Ciutadella|V.O.» y «Ciutadella | Vila Olímpica» son la misma
+        // parada: el trozo de antes de la barra también identifica.
+        var cabeza = normNombre(String(nombre || '').split('|')[0]);
+        var mejor = -1, mejorPuntos = 0;
+        nodes.forEach(function (n, i) {
+            var suyo = normNombre(n && n.name);
+            var suCabeza = normNombre(String((n && n.name) || '').split('|')[0]);
+            var puntos = 0;
+            if (suyo === buscado) puntos = 100;
+            else if (suyo.length >= 5 && buscado.length >= 5
+                && (suyo.indexOf(buscado) >= 0 || buscado.indexOf(suyo) >= 0)) puntos = 80;
+            else if (cabeza.length >= 5 && cabeza === suCabeza) puntos = 70;
+            if (puntos > mejorPuntos) { mejor = i; mejorPuntos = puntos; }
+        });
+        return mejor;
+    }
+    function recorridoEnSentido(nodes, op) {
+        op = op || {};
+        if (!Array.isArray(nodes) || nodes.length < 2) return null;
+        var codigos = (Array.isArray(op.origenCodigos) ? op.origenCodigos
+            : String(op.origenCodigos == null ? '' : op.origenCodigos).split(','))
+            .map(function (c) { return String(c).trim(); }).filter(Boolean);
+        // El horario TMB marca el metro con «m» delante; la topología, no.
+        var variantes = {};
+        codigos.forEach(function (c) {
+            variantes[c] = true;
+            variantes[c.replace(/^m(?=\d)/, '')] = true;
+            variantes['m' + c] = true;
+        });
+        var origen = nodes.findIndex(function (n) {
+            return n && n.code != null && variantes[String(n.code).trim()];
+        });
+        if (origen < 0) origen = indiceNombre(nodes, op.origenNombre);
+        var destino = indiceNombre(nodes, op.destinoNombre);
+        if (origen < 0 || destino < 0 || origen === destino) return null;
+        var tramo = destino > origen
+            ? nodes.slice(origen, destino + 1)
+            : nodes.slice(destino, origen + 1).reverse();
+        if (tramo.length < 2) return null;
+        return tramo.map(function (n, i) {
+            var copia = {};
+            Object.keys(n).forEach(function (k) { copia[k] = n[k]; });
+            copia.hl = i === 0;   // tu parada es una, y es la primera
+            return copia;
+        });
+    }
+
+    /* El modo del viaje, no el nombre de la fuente que lo contó: una salida
+     * «rsched» es un tren (RAIL), no un modo desconocido que cae a velocidad
+     * e icono de bus. */
+    function modoDeTransporte(modo, vehiculo) {
+        var m = String(modo || '').trim();
+        if (/^(BUS|RAIL|SUBWAY|TRAM|FERRY)$/.test(m)) return m;
+        m = m.toLowerCase();
+        if (m === 'tmbs') return vehiculo === 'metro' ? 'SUBWAY' : 'BUS';
+        if (m === 'nap')
+            return ({ tren: 'RAIL', metro: 'SUBWAY', tram: 'TRAM', ferry: 'FERRY' })[vehiculo] || 'BUS';
+        return ({ metro: 'SUBWAY', tram: 'TRAM', train: 'RAIL', fgc: 'RAIL',
+                  rsched: 'RAIL', fgcsched: 'RAIL', rail: 'RAIL' })[m] || 'BUS';
     }
 
     function itinerarioDirecto(op) {
@@ -346,10 +431,20 @@
         var dist = 0;
         for (var i = 1; i < tramo.length; i++)
             dist += distM(tramo[i - 1].lat, tramo[i - 1].lon, tramo[i].lat, tramo[i].lon);
-        var velocidad = op.mode === 'RAIL' ? 13 : op.mode === 'SUBWAY' ? 9 : op.mode === 'TRAM' ? 7 : 5; // m/s, estimación honesta
+        var modo = modoDeTransporte(op.mode, op.vehiculo);
+        var velocidad = modo === 'RAIL' ? 13 : modo === 'SUBWAY' ? 9 : modo === 'TRAM' ? 7 : 5; // m/s, estimación honesta
         var rideMs = Math.max(60000, dist / velocidad * 1000 + (tramo.length - 1) * 20000);
         var ahora = op.ahora != null ? op.ahora : Date.now();
-        var dep = op.arriveAt != null && op.arriveAt > ahora - 3 * 3600000 ? op.arriveAt : ahora; // v200: tren ya en marcha
+        // Un horario caducado se puede mirar en la ficha, pero no arranca
+        // ninguna guía: reanclarlo a «ahora» inventaba un vehículo que hoy
+        // no existe. Lo mismo una salida de hace más de seis horas (el tren
+        // ya en marcha de v200 se enseña dos horas, no medio día).
+        if (op.caducado) return null;
+        var depConocida = Number.isFinite(op.arriveAt) ? op.arriveAt
+            : (Number.isFinite(tramo[0].arrival) ? tramo[0].arrival
+            : (Number.isFinite(tramo[0].en) ? tramo[0].en : null));
+        if (depConocida != null && depConocida < ahora - 6 * 3600000) return null;
+        var dep = depConocida != null ? depConocida : ahora;
         // v206/v217: la hora real de cada parada viaja con el directo:
         // arrival/en en ms si la fuente la da, o horaMin (minutos del
         // servicio) anclada a la salida de tu parada. Sin hora de la
@@ -361,16 +456,20 @@
         var stops = tramo.map(function (n) {
             var llegada = n.arrival != null ? n.arrival
                 : (n.en != null ? n.en
-                : (n.horaMin != null && tramo[0].horaMin != null
-                    ? dep + (n.horaMin - tramo[0].horaMin) * 60000 : null));
+                // horaMin solo se ancla a una salida REAL conocida. Sin
+                // ella, anclarla a «ahora» era el bug del R16 de las 12:35
+                // enseñado a las 12:14: horas con pinta de horario y
+                // ninguna verdad detrás.
+                : (depConocida != null && n.horaMin != null && tramo[0].horaMin != null
+                    ? depConocida + (n.horaMin - tramo[0].horaMin) * 60000 : null));
             return { name: n.name, lat: n.lat, lon: n.lon, code: n.code || null, arrival: llegada };
         });
         var iniHorario = stops[0].arrival, finHorario = stops[stops.length - 1].arrival;
-        if (iniHorario != null && iniHorario > ahora - 3 * 3600000) dep = iniHorario;
+        if (iniHorario != null) dep = iniHorario;
         var fin = finHorario != null && finHorario > dep ? finHorario : dep + rideMs;
         rideMs = Math.max(60000, fin - dep);
         var leg = {
-            transitLeg: true, mode: op.mode || 'BUS', _est: true, _directo: true,
+            transitLeg: true, mode: modo, _est: true, _directo: true,
             routeShortName: op.linea, routeColor: String(op.color || '').replace(/^#/, '') || null,
             headsign: op.dest || tramo[tramo.length - 1].name,
             from: { name: tramo[0].name, lat: tramo[0].lat, lon: tramo[0].lon },
@@ -378,8 +477,11 @@
             startTime: dep, endTime: fin, duration: rideMs / 1000, distance: dist,
             intermediateStops: null,
             _stops: stops,
-            _pts: puntosDelTramo(tramo, op.linea, op.modo || op.mode),
+            _pts: null,
         };
+        leg._pts = puntosDelTramo(tramo, op.linea, op.modo || op.mode);
+        leg._real = leg._pts._trazado === 'real' || leg._pts._trazado === 'parcial';
+        leg._sinTrazado = leg._pts._trazado !== 'real';
         return {
             startTime: dep, endTime: leg.endTime, duration: rideMs / 1000,
             legs: [leg], _directoFijado: true, _esperaOk: true,
@@ -394,7 +496,8 @@
 
     var api = { crea: crea, actualiza: actualiza, tick: tick, distM: distM,
                 confirmaEmbarque: confirmaEmbarque, confirmaBajada: confirmaBajada, itinerarioDirecto: itinerarioDirecto,
-                puntosDelTramo: puntosDelTramo };
+                puntosDelTramo: puntosDelTramo, recorridoEnSentido: recorridoEnSentido,
+                modoDeTransporte: modoDeTransporte };
     raiz.Viaje = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

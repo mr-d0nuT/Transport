@@ -129,17 +129,14 @@ function arranca(guardado) {
 // la diferencia entre ellos no era de transporte sino de fuente: el mismo
 // autobús salía en uno o en otro según de qué fichero viniera. v233 sumó
 // Bicing y taxi, que no tienen líneas que filtrar.
-const CON_LINEAS = ['renfe', 'fgc', 'metro', 'bus', 'amb', 'tram', 'altres'];
+const CON_LINEAS = ['renfe', 'fgc', 'metro', 'bus', 'amb', 'tram', 'altres', 'nap'];
 const SIN_LINEAS = ['bicing', 'taxi'];
 const MODOS = CON_LINEAS.concat(SIN_LINEAS);
 let a = arranca({});
 MODOS.forEach(m => assert.ok(a.boton(m), 'botón ' + m));
-assert.ok(!a.boton('nap'), 'v223: el botón «ES» se fundió con el interurbano');
-assert.ok(!a.boton('altres').textContent.includes('CAT')
-    && !a.boton('altres').textContent.includes('ES'),
-    'y el interurbano ya no lleva sigla de fuente');
-assert.ok(a.boton('altres').getAttribute('aria-label').includes('interurbano'),
-    'el botón se llama por lo que es, un bus interurbano');
+assert.ok(a.boton('nap'), 'CAT y ES otra vez dos botones (orden v220)');
+assert.ok(a.boton('altres').textContent.includes('CAT') && a.boton('nap').textContent.includes('ES'),
+    'siglas CAT/ES distinguibles');
 assert.ok(a.boton('altres').title.includes('mantén'), 'tooltip explica pulsación larga');
 
 // Toque corto alterna TODOS los modos, con aria/clase/evento coherentes.
@@ -203,8 +200,11 @@ assert.strictEqual(a.panel().querySelector('.cl-rejilla').scrollTop, 42, 'scroll
 // v223: la pulsación larga del interurbano abre su panel de regiones del
 // NAP, que es lo que sustituyó al botón «ES».
 a.largo('altres');
-assert.ok(a.panel() && a.panel().classList.contains('nap-caja'), 'panel de regiones del interurbano');
-assert.strictEqual(a.capas.on('altres'), true, 'larga no apaga el interurbano');
+assert.ok(a.panel() && a.chip('C1'), 'larga en CAT: sus líneas');
+assert.strictEqual(a.capas.on('altres'), true, 'larga no apaga CAT');
+a.largo('nap');
+assert.ok(a.panel() && a.panel().classList.contains('nap-caja'), 'panel de regiones de ES');
+assert.strictEqual(a.capas.on('nap'), true, 'larga no apaga ES');
 
 // Persistencia: los vivos vuelven encendidos al abrir; lo demás se queda
 // como lo dejaste, filtro de líneas incluido.

@@ -24,9 +24,9 @@ assert(css.includes('.trip-actions .trip-interior'), 'botón Interior con estilo
 assert(css.includes('@media (orientation: portrait)') &&
        css.includes('#pantallaInterior .pi-track'),
     'panel manual legible en vertical');
-assert(html.includes('>v246<') && html.includes('app.js?v=246') &&
-       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v246') &&
-       fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v246'),
+assert(html.includes('>v247<') && html.includes('app.js?v=247') &&
+       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v247') &&
+       fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v247'),
     'v208 coherente');
 
 // --- Comportamiento: portrait, botón abre, ✕ cierra, giro automático ---

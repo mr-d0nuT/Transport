@@ -60,7 +60,7 @@ const ventanaNap = {
 const ctxNap = vm.createContext({
     window: ventanaNap, Date: FechaFija, console,
     localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
-    fetch: async url => ({ ok: !!ficheros[url], json: async () => ficheros[url] }),
+    fetch: async url => { const u = String(url).split('?')[0]; return { ok: !!ficheros[u], json: async () => ficheros[u] }; },
     CustomEvent: ventanaNap.CustomEvent
 });
 vm.runInContext(fs.readFileSync(path.join(ROOT, 'nap.js'), 'utf8'), ctxNap);

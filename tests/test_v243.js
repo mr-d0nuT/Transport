@@ -16,24 +16,25 @@ const assert = require('assert');
 const ROOT = path.join(__dirname, '..');
 const rd = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
-assert(rd('index.html').includes('>v246<') && rd('index.html').includes('app.js?v=246') &&
-    rd('sw.js').includes('transport-bcn-v246') && rd('sw.js').includes("const VER = 'v=246'") &&
-    rd('intro.js').includes('somhi_intro_v246'), 'v243 coherente index/sw/intro');
+assert(rd('index.html').includes('>v247<') && rd('index.html').includes('app.js?v=247') &&
+    rd('sw.js').includes('transport-bcn-v247') && rd('sw.js').includes("const VER = 'v=247'") &&
+    rd('intro.js').includes('somhi_intro_v247'), 'v243 coherente index/sw/intro');
 assert(rd('.github/workflows/ci.yml').includes('test_v243.js'), 'CI v243');
 
 // --- 1. El fichero de cobertura -----------------------------------------
 const cob = JSON.parse(rd('cobertura.json'));
 assert(cob.celda > 0 && cob.celda <= 0.05, 'celda de rejilla razonable');
-assert(Array.isArray(cob.estatales) && cob.estatales.includes('altres'),
-    'el bus interurbano es estatal: tira del NAP fuera de Catalunya');
+assert(Array.isArray(cob.estatales) && cob.estatales.includes('nap'),
+    'ES es estatal: el NAP cubre toda España; CAT va por celdas');
 
 // Todos los modos del raíl tienen cobertura compilada (si se añade un
 // operador y se olvida el compilador, aquí salta).
 const capas = rd('capas.js');
-const listaModos = capas.slice(capas.indexOf('const MODOS = ['), capas.indexOf('const VIEJO_NAP'));
+const listaModos = capas.slice(capas.indexOf('const MODOS = ['), capas.indexOf('const LLAVE ='));
 const ids = [...listaModos.matchAll(/\{ id: '([a-z]+)',/g)].map(m => m[1]);
 assert(ids.length >= 9, 'leídos los modos de capas.js: ' + ids.join(','));
 ids.forEach(id => {
+    if (id === 'nap') return;   // ES es estatal (NAP): sin celdas, nunca se esconde
     assert(cob.modos[id], `cobertura de ${id} compilada`);
     const filas = Object.keys(cob.modos[id]);
     assert(filas.length > 0, `${id} tiene celdas`);
@@ -121,6 +122,6 @@ assert(build.includes('NADA DE CAJAS A OJO'), 'el compilador sale de las paradas
 assert(rd('.github/workflows/cobertura.yml').includes('build_cobertura.py'),
     'hay workflow que la mantiene al día');
 
-const celdas = ids.reduce((n, id) => n + Object.values(cob.modos[id]).reduce((a, b) => a + b.length, 0), 0);
+const celdas = ids.filter(id => cob.modos[id]).reduce((n, id) => n + Object.values(cob.modos[id]).reduce((a, b) => a + b.length, 0), 0);
 console.log(`test_v243 OK: ${ids.length} operadores, ${celdas} celdas de ${C}°, ` +
     `aparece a ${padVer} m y se va a ${padFuera} m`);

@@ -18,17 +18,17 @@ const ROOT = path.join(__dirname, '..');
 const rd = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const app = rd('app.js');
 
-assert(rd('index.html').includes('>v246<') && rd('index.html').includes('app.js?v=246') &&
-    rd('sw.js').includes('transport-bcn-v246') && rd('sw.js').includes("const VER = 'v=246'") &&
-    rd('intro.js').includes('somhi_intro_v246'), 'v222 coherente index/sw/intro');
+assert(rd('index.html').includes('>v247<') && rd('index.html').includes('app.js?v=247') &&
+    rd('sw.js').includes('transport-bcn-v247') && rd('sw.js').includes("const VER = 'v=247'") &&
+    rd('intro.js').includes('somhi_intro_v247'), 'v222 coherente index/sw/intro');
 assert(rd('.github/workflows/ci.yml').includes('test_v222.js'), 'CI v222');
 assert.strictEqual((app.match(/function confirmaBajada\(/g) || []).length, 1,
     'una sola confirmaBajada: la de He baixat');
 assert.strictEqual((app.match(/function confirmaParadaBajada\(/g) || []).length, 1,
     'una sola confirmaParadaBajada: la de elegir parada');
-// v223 se llevó el diálogo de tres botones: tocar la parada basta y llama
-// directamente al handler de elección. El invariante de v222 no era el
-// diálogo, era que los dos handlers son dos y no se pisan.
+// v223 se llevó el diálogo de tres botones y la capa de graves lo ha
+// restaurado (regla de Josep). El invariante de v222 sigue: los dos
+// handlers son dos y no se pisan.
 assert(app.includes('confirmaParadaBajada(i);'),
     'tocar la parada llama al handler de elección');
 assert(app.includes('onclick="confirmaBajada()"'),
@@ -96,6 +96,10 @@ sandbox.Viaje = Object.assign({}, ViajeReal, {
 // v234: bajarEnParada mira si vienes de la pantalla de «¿dónde bajas?»
 // (cogerSel). Aquí no se viene de ahí: el camino es el directo.
 sandbox.cogerSel = null;
+// La confirmación real se prueba en test_graves_viaje.js; aquí se captura
+// para poder pulsar «Sí, aquest mateix» sobre este trozo.
+let confirmacion = null;
+sandbox.abreConfirmacionEmbarque = op => { confirmacion = op; eventos.push('confirmacion'); };
 sandbox.planSeq = 0;
 sandbox.journeyDest = null;
 sandbox.journeyItins = [];
@@ -134,8 +138,7 @@ assert.strictEqual(typeof sandbox.confirmaBajada, 'function',
 assert.notStrictEqual(sandbox.confirmaParadaBajada, sandbox.confirmaBajada,
     'handlers distintos, sin colisión de nombre');
 
-// v223: ya no hay diálogo que pintar. Tocar la parada lleva directo al
-// handler de elección, así que el "click real" es la propia llamada.
+// Tocar la parada pregunta; el "click real" es confirmar después.
 const click = codigo => vm.runInContext(codigo, sandbox);
 
 (async () => {
@@ -143,8 +146,11 @@ const click = codigo => vm.runInContext(codigo, sandbox);
     eventos = [];
     sandbox.activeTrip = null;
     await click('bajarEnParada(' + iAltafulla + ')');
+    assert.deepStrictEqual(eventos, ['confirmacion'], 'tocar la parada no autoarranca');
+    eventos = [];
+    await confirmacion.alConfirmar(false);   // «Sí, aquest mateix»
     assert(eventos[0] && eventos[0].startsWith('toast:✓ Trajecte fixat al R16 fins a Altafulla-Tamarit'),
-        'feedback visible inmediato al tocar la parada: ' + eventos.join(' | '));
+        'feedback visible inmediato al confirmar: ' + eventos.join(' | '));
     assert(eventos.indexOf('cierraPanel') > 0 &&
         eventos.indexOf('cierraPanel') < eventos.indexOf('startTrip'),
         'panel cierra antes de arrancar la guía');
@@ -155,7 +161,7 @@ const click = codigo => vm.runInContext(codigo, sandbox);
     assert(sandbox.journeyItins[0]._directoFijado && sandbox.journeyItins[0]._esperaOk,
         'viaje directo fijado con espera OK');
     assert.strictEqual(sandbox.activeTrip.estado.fase, 'espera',
-        'guía en espera tras tocar la parada');
+        'guía en espera tras confirmar');
 
     // --- Diciendo que ya vas dentro: a bordo al momento
     eventos = [];
@@ -175,5 +181,5 @@ const click = codigo => vm.runInContext(codigo, sandbox);
     assert(eventos.includes('llegado') && eventos.includes('stopTrip'),
         'He baixat cierra el viaje al destino');
 
-    console.log('test_v222 OK: tocar parada espera OK, ya dentro a bordo, He baixat intacto, sin colisión');
+    console.log('test_v222 OK: confirmar espera OK, ya dentro a bordo, He baixat intacto, sin colisión');
 })().catch(e => { console.error(e); process.exit(1); });
