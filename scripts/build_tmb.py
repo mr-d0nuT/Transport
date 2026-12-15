@@ -22,24 +22,14 @@ OUT_DIR = "tmb-sched"
 
 
 def credentials():
-    """Obtiene APP_ID y APP_KEY desde variables de entorno (TMB_APP_ID /
-    TMB_APP_KEY en CI) o, como respaldo, desde el código del cliente."""
+    """Solo variables de entorno (secretos TMB_APP_ID / TMB_APP_KEY en CI).
+    Antes caía a la clave escrita en el cliente: esa clave ya no existe en
+    el código y debe rotarse, así que sin secretos esto falla diciéndolo."""
     env_id = os.environ.get("TMB_APP_ID", "").strip()
     env_key = os.environ.get("TMB_APP_KEY", "").strip()
-    if env_id and env_key:
-        return env_id, env_key
-    mirados = []
-    for fichero in ("app.js", "index.html"):
-        try:
-            src = open(fichero, encoding="utf-8").read()
-        except OSError:
-            continue
-        mirados.append(fichero)
-        app_id = re.search(r"const APP_ID = '([^']+)'", src)
-        app_key = re.search(r"const APP_KEY = '([^']+)'", src)
-        if app_id and app_key:
-            return app_id.group(1), app_key.group(1)
-    sys.exit("No encuentro APP_ID/APP_KEY en " + (", ".join(mirados) or "ningún fichero"))
+    if not (env_id and env_key):
+        sys.exit("Faltan los secretos TMB_APP_ID / TMB_APP_KEY (ya no hay clave en el cliente)")
+    return env_id, env_key
 
 def clave_parada(fila):
     """Metro y bus numeran por separado y sus códigos chocan: el metro se marca."""

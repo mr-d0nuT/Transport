@@ -83,9 +83,28 @@
         const lineas = new Map();   // "modo:NOMBRE" → { trozos, rejilla }
         let generacion = 0;
 
-        const llave = (modo, nombre) => (modo || '') + ':' + String(nombre || '').toUpperCase();
+        // Clave con ÁMBITO cuando el dato lo trae (red/operador/núcleo/
+        // sentido): «renfe:C1» a secas colisionaba todas las C1 de España
+        // (v245) en un solo registro. Sin ámbito, la clave de siempre.
+        const llave = (modo, nombre, ambito) => (modo || '') + ':'
+            + (ambito ? String(ambito) + ':' : '') + String(nombre || '').toUpperCase();
+        // Registros de una línea: el de su ámbito si se sabe, o todos los
+        // ámbitos de ese modo+nombre (quien proyecta elige por cercanía;
+        // una C1 de otra ciudad queda a cientos de km y no gana nunca).
+        function registros(modo, nombre, ambito) {
+            if (ambito) {
+                const k = llave(modo, nombre, ambito), l = lineas.get(k);
+                return l ? [[k, l]] : [];
+            }
+            const exacta = llave(modo, nombre), sufijo = ':' + String(nombre || '').toUpperCase();
+            const out = [];
+            lineas.forEach((l, k) => {
+                if (k === exacta || (k.startsWith((modo || '') + ':') && k.endsWith(sufijo))) out.push([k, l]);
+            });
+            return out;
+        }
 
-        function registra(modo, nombre, puntos, carril) {
+        function registra(modo, nombre, puntos, carril, ambito) {
             if (!Array.isArray(puntos) || puntos.length < 2) return false;
             const pts = [];
             for (const p of puntos) {
@@ -96,7 +115,7 @@
                 if (!u || Math.abs(u[0] - lat) > 1e-9 || Math.abs(u[1] - lon) > 1e-9) pts.push([lat, lon]);
             }
             if (pts.length < 2) return false;
-            const k = llave(modo, nombre);
+            const k = llave(modo, nombre, ambito);
             let lin = lineas.get(k);
             if (!lin) { lin = { trozos: [], rejilla: new Map(), vistos: new Set() }; lineas.set(k, lin); }
             // network.js pinta filo + vía con la misma geometría: registrar
@@ -108,6 +127,7 @@
             const tr = mide(pts);
             tr.carril = carril || 0;
             tr.idx = lin.trozos.length;
+            tr.llave = k;   // de qué registro salió: los índices no cruzan líneas
             lin.trozos.push(tr);
             for (let i = 1; i < pts.length; i++) {
                 const a = pts[i - 1], b = pts[i];
@@ -140,51 +160,52 @@
             celda.push([trozo, seg]);
         }
 
-        const tiene = (modo, nombre) => {
-            const lin = lineas.get(llave(modo, nombre));
-            return !!(lin && lin.trozos.length);
-        };
-        const trozosDe = (modo, nombre) => {
-            const lin = lineas.get(llave(modo, nombre));
-            return lin ? lin.trozos : null;
+        const tiene = (modo, nombre, ambito) =>
+            registros(modo, nombre, ambito).some(([, l]) => l.trozos.length);
+        const trozosDe = (modo, nombre, ambito) => {
+            const r = registros(modo, nombre, ambito);
+            return r.length ? r.flatMap(([, l]) => l.trozos) : null;
         };
 
         // Proyecta (lat, lon) sobre la línea pintada. Devuelve null si no hay
         // geometría o si la lectura queda a más de maxDesvio: quien llama
         // decide no pintar, nunca pintar fuera.
-        function proyecta(modo, nombre, lat, lon, maxDesvio) {
-            const lin = lineas.get(llave(modo, nombre));
-            if (!lin || !lin.trozos.length || !Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+        function proyecta(modo, nombre, lat, lon, maxDesvio, ambito) {
+            if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
             const tope = maxDesvio == null ? MAX_DESVIO_GPS : maxDesvio;
-            // Radio de celdas que hay que mirar para cubrir el desvío máximo.
-            const radio = Math.max(1, Math.ceil((tope / M_POR_GRADO) / CELDA));
-            const ci = Math.floor(lat / CELDA), cj = Math.floor(lon / CELDA);
-            let mejor = null;
-            const mirados = new Set();
-            for (let i = ci - radio; i <= ci + radio; i++) {
-                for (let j = cj - radio; j <= cj + radio; j++) {
-                    const celda = lin.rejilla.get(i + ':' + j);
-                    if (!celda) continue;
-                    for (const [ti, seg] of celda) {
-                        const id = ti + ':' + seg;
-                        if (mirados.has(id)) continue;
-                        mirados.add(id);
-                        const tr = lin.trozos[ti];
-                        const q = proyectaSegmento(lat, lon, tr.pts[seg], tr.pts[seg + 1]);
-                        if (!mejor || q.d < mejor.d) {
-                            mejor = {
-                                d: q.d, trozo: tr,
-                                s: tr.acum[seg] + q.t * (tr.acum[seg + 1] - tr.acum[seg])
-                            };
+            let mejorGlobal = null;
+            for (const [k, lin] of registros(modo, nombre, ambito)) {
+                if (!lin.trozos.length) continue;
+                // Radio de celdas que hay que mirar para cubrir el desvío máximo.
+                const radio = Math.max(1, Math.ceil((tope / M_POR_GRADO) / CELDA));
+                const ci = Math.floor(lat / CELDA), cj = Math.floor(lon / CELDA);
+                let mejor = null;
+                const mirados = new Set();
+                for (let i = ci - radio; i <= ci + radio; i++) {
+                    for (let j = cj - radio; j <= cj + radio; j++) {
+                        const celda = lin.rejilla.get(i + ':' + j);
+                        if (!celda) continue;
+                        for (const [ti, seg] of celda) {
+                            const id = ti + ':' + seg;
+                            if (mirados.has(id)) continue;
+                            mirados.add(id);
+                            const tr = lin.trozos[ti];
+                            const q = proyectaSegmento(lat, lon, tr.pts[seg], tr.pts[seg + 1]);
+                            if (!mejor || q.d < mejor.d) {
+                                mejor = { d: q.d, trozo: tr, llave: k,
+                                    s: tr.acum[seg] + q.t * (tr.acum[seg + 1] - tr.acum[seg]) };
+                            }
                         }
                     }
                 }
+                if (mejor && (!mejorGlobal || mejor.d < mejorGlobal.d)) mejorGlobal = mejor;
             }
+            const mejor = mejorGlobal;
             if (!mejor || mejor.d > tope) return null;
             const p = enArco(mejor.trozo, mejor.s);
             return {
                 lat: p.lat, lon: p.lon, dir: p.dir,
-                s: mejor.s, d: mejor.d, trozo: mejor.trozo,
+                s: mejor.s, d: mejor.d, trozo: mejor.trozo, llave: mejor.llave,
                 carril: mejor.trozo.carril || 0,
                 modo, nombre: String(nombre || '').toUpperCase()
             };
@@ -197,12 +218,18 @@
         // hay camino razonable: entonces el vehículo salta a la nueva
         // posición ya proyectada, pero jamás viaja en recta fuera de la vía.
         function camino(modo, nombre, desde, hasta) {
-            if (!desde || !hasta) return null;
+            if (!desde || !hasta || !desde.trozo || !hasta.trozo) return null;
+            // Los índices de trozo solo valen DENTRO de su registro: una
+            // proyección que cayó a otra línea/ámbito (lineaFiltro que no
+            // casó y se usó el nombre a secas) no puede indexar esta.
+            const kD = desde.llave || desde.trozo.llave, kH = hasta.llave || hasta.trozo.llave;
+            if (kD && kH && kD !== kH) return null;
             if (desde.trozo === hasta.trozo) {
                 return recorta(desde.trozo, desde.s, hasta.s);
             }
-            const lin = lineas.get(llave(modo, nombre));
-            if (!lin) return null;
+            const lin = (kD && lineas.get(kD)) || lineas.get(llave(modo, nombre));
+            if (!lin || lin.trozos[desde.trozo.idx] !== desde.trozo
+                     || lin.trozos[hasta.trozo.idx] !== hasta.trozo) return null;
             const trozos = lin.trozos;
             const M = trozos.length;
             if (M > 120) return null;

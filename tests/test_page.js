@@ -8,7 +8,16 @@ let puppeteer;
 try {
     puppeteer = require('puppeteer');
 } catch {
-    console.log('test_page saltado: falta puppeteer (npm i -D puppeteer para ejecutarlo)');
+    // Salto EXPLÍCITO, no un verde vacío: en Actions sale como warning en
+    // el resumen, y quien quiera el humo de navegador obligatorio lo pide
+    // con TRANSPORT_REQUIRE_PUPPETEER=1 y entonces la falta es un fallo.
+    const msg = 'test_page SALTADO (no ejecutado): falta puppeteer; '
+        + 'el arranque en navegador real NO se ha comprobado en esta tirada';
+    if (process.env.TRANSPORT_REQUIRE_PUPPETEER === '1') {
+        console.error('::error::' + msg);
+        process.exit(1);
+    }
+    console.log('::warning::' + msg);
     process.exit(0);
 }
 const { exec } = require('child_process');

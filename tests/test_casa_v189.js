@@ -12,7 +12,7 @@ const app = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
 // planTo cierra casa antes de cualquier espera: la ruta se ve en el mapa.
 const planTo = app.slice(app.indexOf('async function planTo'), app.indexOf('const MAX_WALK_MIN'));
 assert(planTo.indexOf('cierraDialogoCasa()') >= 0 &&
-    planTo.indexOf('cierraDialogoCasa()') < planTo.indexOf('await ensureOrigin()') &&
+    planTo.indexOf('cierraDialogoCasa()') < planTo.indexOf('await origenDeRuta()') &&
     planTo.indexOf('cierraDialogoCasa()') < planTo.indexOf('marcaDestino('),
     'planTo cierra el panel de casa al instante, antes de calcular');
 assert(planTo.includes('fetchSeq++'), 'planTo invalida llegadas pendientes de la parada');

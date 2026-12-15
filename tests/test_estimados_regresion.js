@@ -106,7 +106,7 @@ setTimeout(() => {
     // el cliente a propósito (son de uso público) y el relé se reserva para
     // AMB, que sí lleva clave secreta. Lo que no puede cambiar es que las
     // llegadas se pidan de verdad, a iTransit y con credenciales.
-    assert(urls.length && urls.every(u => /^https:\/\/api\.tmb\.cat\/v1\/itransit\/bus\/parades\/\d+\?/.test(u)),
+    assert(urls.length && urls.every(u => /^https:\/\/rele\.test\/tmb\/v1\/itransit\/bus\/parades\/\d+$/.test(u)),
         'las llegadas deben pedirse a iTransit: ' + urls[0]);
     const [la, lo] = markers[0].pos;
     assert(la >= 41.38 && la <= 41.44 && lo >= 2.15 && lo <= 2.21,

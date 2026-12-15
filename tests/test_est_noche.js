@@ -153,9 +153,9 @@ assert(src.includes('destinoDesliza(r, v, uAntes)') && src.includes('destinoDesl
     'todo deslizamiento pasa por destinoDesliza');
 assert(!src.includes('x.de[0] + (x.a[0] - x.de[0])'),
     'sin interpolación en línea recta fuera de la vía');
-assert(src.includes('fetchJson(`https://api.tmb.cat/v1/itransit') &&
-    src.includes('fetchJson(`https://api.tmb.cat/v1/imetro'),
-    'sondas TMB con plazo');
+assert(src.includes('fetchJson(`${RELAY}/tmb/v1/itransit') &&
+    src.includes('fetchJson(`${RELAY}/tmb/v1/imetro'),
+    'sondas TMB con plazo, por el relé (sin clave en el cliente)');
 assert(src.includes('enTerminal ? 12000'), 'fantasma en terminal caduca antes');
 assert(src.includes('Math.max(llegaApi, llegaIcono)'),
     'cuenta atrás nunca por delante del icono pintado');

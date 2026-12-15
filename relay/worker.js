@@ -51,6 +51,19 @@ const TTL = {
     tmbVivo: 15, tmbPlan: 30, tmbRed: 3600, napRt: 20
 }; // segundos
 
+// Edad MÁXIMA de una copia servida con el origen caído (stale-if-error),
+// por tipo de dato. Sin esto, un isolate longevo servía el último dato
+// válido para siempre: llegadas de hace horas con un 200 encima. Lo vivo
+// aguanta 3 min (declarado obsoleto, las horas absolutas aún sirven y el
+// cliente degrada); la flota de Renfe, los 30 min que el cliente conserva
+// un tren declarado obsoleto, ni uno más; avisos y red, que cambian
+// despacio, horas/días. Pasado el tope se devuelve el error del origen:
+// el cliente cae a horario compilado, que es la verdad disponible.
+const STALE_MAX = {
+    vivo: 180, planner: 180, napRt: 300, flota: 1800,
+    avisos: 6 * 3600, red: 7 * 86400, parada: 30 * 86400
+}; // segundos desde que se guardó la copia
+
 const ESPERA_UPSTREAM = 8000;
 // Ningún upstream puede colgar el relé: aborta a los 8 s y cacheado()
 // sirve el último dato válido marcado como obsoleto si lo hay.
@@ -91,6 +104,9 @@ function cabecerasCors(origen) {
         'Access-Control-Allow-Origin': ok ? origen : 'https://mr-d0nut.github.io',
         'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
         'Access-Control-Allow-Headers': 'Content-Type',
+        // Sin exponerlas, el navegador esconde las cabeceras de frescura
+        // al JS de otro origen y el cliente no puede saber que es stale.
+        'Access-Control-Expose-Headers': 'X-Transport-Stale, X-Transport-Age',
         'Access-Control-Max-Age': '86400',
         'Vary': 'Origin'
     };
@@ -130,39 +146,55 @@ async function leerCuerpoLimitado(request, maxBytes) {
 // parada, el origen recibe una petición cada 15 s y no una por persona.
 const MEM = new Map();
 const EN_CURSO = new Map();
-async function cacheado(clave, ttl, producir) {
+// Toda respuesta que sale de la caché dice su edad y si es stale: fresco
+// dentro de TTL también (edad > 0), porque un «llega en 300 s» relativo
+// guardado hace 15 s ya no son 300 s y el cliente lo corrige con esto.
+function respuestaCache(hit, obsoleto) {
+    const edad = Math.max(0, Math.floor((Date.now() - hit.guardadoEn) / 1000));
+    return new Response(hit.cuerpo, {
+        status: hit.status || 200,
+        headers: { ...hit.cabeceras,
+                   'X-Transport-Stale': obsoleto ? '1' : '0',
+                   'X-Transport-Age': String(edad) }
+    });
+}
+async function cacheado(clave, ttl, producir, maxStale) {
+    const tope = (maxStale == null ? STALE_MAX.vivo : maxStale) * 1000;
     const hit = MEM.get(clave);
-    if (hit && hit.exp > Date.now()) {
-        return new Response(hit.cuerpo, { status: hit.status, headers: hit.cabeceras });
-    }
+    if (hit && hit.exp > Date.now()) return respuestaCache(hit, false);
     // Coalescing: N peticiones con la caché expirada comparten un solo
     // fetch upstream en vez de lanzar N.
     if (EN_CURSO.has(clave)) return EN_CURSO.get(clave).then(r => r.clone());
+    // Stale solo si la copia aún está dentro de su edad máxima; si no, se
+    // tira para que no resucite en el siguiente fallo.
+    const staleValido = () => {
+        if (hit && Date.now() - hit.guardadoEn <= tope) return respuestaCache(hit, true);
+        if (hit) MEM.delete(clave);
+        return null;
+    };
     const promesa = (async () => {
         try {
             const res = await producir();
             const cuerpo = await res.arrayBuffer();
             const cabeceras = { 'Content-Type': res.headers.get('Content-Type') || 'application/octet-stream' };
             if (res.ok) {
-                MEM.set(clave, { exp: Date.now() + ttl * 1000, status: res.status, cabeceras, cuerpo });
+                const ahora = Date.now();
+                const entrada = { exp: ahora + ttl * 1000, guardadoEn: ahora,
+                                  status: res.status, cabeceras, cuerpo };
+                MEM.set(clave, entrada);
                 if (MEM.size > 800) MEM.delete(MEM.keys().next().value);
-                return new Response(cuerpo, { status: res.status, headers: cabeceras });
+                return respuestaCache(entrada, false);
             }
-            // Stale-if-error: mejor el último dato válido, marcado, que un 502.
-            if (res.status >= 500 && hit) {
-                return new Response(hit.cuerpo, {
-                    status: 200,
-                    headers: { ...hit.cabeceras, 'X-Transport-Stale': '1' }
-                });
+            // Stale-if-error: mejor el último dato válido, marcado y dentro
+            // de edad, que un 502. Demasiado viejo: manda el error.
+            if (res.status >= 500) {
+                const stale = staleValido();
+                if (stale) return stale;
             }
             return new Response(cuerpo, { status: res.status, headers: cabeceras });
         } catch (e) {
-            if (hit) {
-                return new Response(hit.cuerpo, {
-                    status: 200,
-                    headers: { ...hit.cabeceras, 'X-Transport-Stale': '1' }
-                });
-            }
+            const stale = staleValido();
+            if (stale) return stale;
             throw e;
         } finally {
             EN_CURSO.delete(clave);
@@ -226,21 +258,34 @@ async function tmbProxy(subpath, searchParams, env) {
     destino.searchParams.set('app_key', env.TMB_APP_KEY);
     const ttl = subpath.startsWith('v1/transit/') ? TTL.tmbRed
         : subpath.startsWith('v1/planner/') ? TTL.tmbPlan : TTL.tmbVivo;
+    const maxStale = subpath.startsWith('v1/transit/') ? STALE_MAX.red
+        : subpath.startsWith('v1/planner/') ? STALE_MAX.planner
+        : subpath.startsWith('v1/alerts/') ? STALE_MAX.avisos : STALE_MAX.vivo;
     const claveCache = `tmb:${subpath}?${[...searchParams.entries()]
         .filter(([k]) => k !== 'app_id' && k !== 'app_key')
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&')}`;
     return cacheado(claveCache, ttl, () => fetchConTimeout(destino.href, {
         headers: { 'Accept': 'application/json', 'User-Agent': 'transport-bcn-relay/1.0' }
-    }));
+    }), maxStale);
 }
 
 const FLOTA_URL = 'https://tiempo-real.renfe.com/renfe-visor/flota.json';
-let flotaMem = { exp: 0, trenes: [], hora: '' };
+let flotaMem = { exp: 0, trenes: [], hora: '', guardadaEn: 0 };
 // v215: si fechaActualizacion no avanza entre sondeos, la fuente está
 // congelada aunque responda 200: se marca obsoleta pasado 90 s con la
 // misma hora, para que el cliente no pinte fantasmas como GPS fresco.
 let flotaHoraVista = { hora: '', desde: 0 };
+
+// Edad del DATO, no de la última descarga: si el visor responde 200 con
+// la misma fechaActualizacion, el dato nació cuando esa hora se vio por
+// primera vez (como tarde), aunque se haya re-descargado hace 20 s.
+function edadFlotaMs(f) {
+    if (!f.guardadaEn) return Infinity;
+    const desde = flotaHoraVista.hora === f.hora && flotaHoraVista.desde
+        ? Math.min(f.guardadaEn, flotaHoraVista.desde) : f.guardadaEn;
+    return Math.max(0, Date.now() - desde);
+}
 
 async function flotaRenfe() {
     if (flotaMem.exp > Date.now()) return flotaMem;
@@ -252,10 +297,17 @@ async function flotaRenfe() {
     } catch (e) {
         // Última flota válida marcada obsoleta: el cliente la trata como
         // dato viejo (sus iconos envejecen) en vez de fingir frescura.
-        if (flotaMem.trenes.length) {
+        // Pero con tope: antes cada fallo re-extendía la copia 20 s más y
+        // una flota de ayer seguía saliendo con 200. Pasados los 30 min
+        // que el cliente conserva un tren obsoleto, manda el error y el
+        // cliente se queda con su última lectura declarada hasta que
+        // ella misma caduque; no se inventan trenes ni se vacía de golpe
+        // una flota aún plausible.
+        if (flotaMem.trenes.length && edadFlotaMs(flotaMem) <= STALE_MAX.flota * 1000) {
             flotaMem = { ...flotaMem, exp: Date.now() + TTL.flota * 1000, obsoleto: true };
             return flotaMem;
         }
+        flotaMem = { exp: 0, trenes: [], hora: '', guardadaEn: 0 };
         throw e;
     }
     const vistos = new Set();
@@ -286,9 +338,18 @@ async function flotaRenfe() {
             };
         });
     const hora = d.fechaActualizacion || '';
-    if (hora !== flotaHoraVista.hora) flotaHoraVista = { hora, desde: Date.now() };
+    if (hora !== flotaHoraVista.hora || !flotaHoraVista.desde) {
+        flotaHoraVista = { hora, desde: Date.now() };
+    }
     const congelada = !hora || Date.now() - flotaHoraVista.desde > 90000;
-    flotaMem = { exp: Date.now() + TTL.flota * 1000, trenes, hora, obsoleto: congelada };
+    // Congelada (o sin hora) más allá del tope: un 200 del visor no la
+    // rejuvenece.
+    if (Date.now() - flotaHoraVista.desde > STALE_MAX.flota * 1000) {
+        flotaMem = { exp: 0, trenes: [], hora: '', guardadaEn: 0 };
+        throw new Error('flota de Renfe congelada más de ' + STALE_MAX.flota + ' s');
+    }
+    flotaMem = { exp: Date.now() + TTL.flota * 1000, trenes, hora,
+                 guardadaEn: Date.now(), obsoleto: congelada };
     return flotaMem;
 }
 
@@ -918,21 +979,23 @@ export default {
             if (m) {
                 if (!env.AMB_API_KEY) return json({ error: 'falta el secreto AMB_API_KEY' }, 500, cors);
                 const codigo = String(parseInt(m[1], 10));
-                res = await cacheado('rt:' + codigo, TTL.realtimes, () => ambRealtimes(codigo, env));
+                res = await cacheado('rt:' + codigo, TTL.realtimes, () => ambRealtimes(codigo, env), STALE_MAX.vivo);
             } else if (/^\/amb\/stops\/\d{1,7}$/.test(url.pathname)) {
                 if (!env.AMB_API_KEY) return json({ error: 'falta el secreto AMB_API_KEY' }, 500, cors);
                 const codigo = String(parseInt(url.pathname.split('/').pop(), 10));
-                res = await cacheado('parada:' + codigo, TTL.parada, () => ambParada(codigo, env));
+                res = await cacheado('parada:' + codigo, TTL.parada, () => ambParada(codigo, env), STALE_MAX.parada);
             } else if (url.pathname === '/amb/disruptions') {
                 if (!env.AMB_API_KEY) return json({ error: 'falta el secreto AMB_API_KEY' }, 500, cors);
                 const idioma = url.searchParams.get('lang') === 'ca' ? 'ca' : 'es';
-                res = await cacheado('avisos:' + idioma, TTL.avisos, () => ambDisruptions(idioma, env));
+                res = await cacheado('avisos:' + idioma, TTL.avisos, () => ambDisruptions(idioma, env), STALE_MAX.avisos);
             } else if (mTmb && request.method === 'GET') {
                 if (!env.TMB_APP_ID || !env.TMB_APP_KEY) {
                     return json({ error: 'faltan los secretos TMB_APP_ID / TMB_APP_KEY' }, 503, cors);
                 }
                 if (mTmb[1].includes('..')) return json({ error: 'ruta no válida' }, 400, cors);
-                const PREFIJOS_TMB = ['v1/itransit/', 'v1/imetro/', 'v1/ibus/', 'v1/transit/', 'v1/planner/'];
+                // Exactamente lo que llama el cliente (alerts incluido: sin él,
+                // al retirar la clave del cliente se perdían los avisos de TMB).
+                const PREFIJOS_TMB = ['v1/itransit/', 'v1/imetro/', 'v1/ibus/', 'v1/transit/', 'v1/planner/', 'v1/alerts/'];
                 if (!PREFIJOS_TMB.some(p => mTmb[1].startsWith(p))) {
                     return json({ error: 'ruta TMB no permitida' }, 403, cors);
                 }
@@ -959,7 +1022,7 @@ export default {
                 const claveCache = `nap-rt:${conjunto.id}:${bbox ? bbox.join(',') : ''}`
                     + (soloVehiculos ? ':vehiculos' : '');
                 res = await cacheado(claveCache, TTL.napRt,
-                    () => napRt(conjunto, env, bbox, soloVehiculos));
+                    () => napRt(conjunto, env, bbox, soloVehiculos), STALE_MAX.napRt);
             } else if (url.pathname === '/nap/rt') {
                 // Inventario ligero para comprobar qué sirve el relé sin
                 // bajar la tabla entera: id, nombre y cuántos ficheros.
@@ -988,6 +1051,11 @@ export default {
                 const f = await flotaRenfe();
                 const trenes = recortaBbox(f.trenes, url.searchParams.get('bbox'));
                 res = json({ hora: f.hora, obsoleto: !!f.obsoleto, trenes }, 200, cors);
+                // Las mismas cabeceras que el resto de la caché, además del
+                // cuerpo: un solo contrato de frescura para el cliente.
+                res.headers.set('X-Transport-Stale', f.obsoleto ? '1' : '0');
+                res.headers.set('X-Transport-Age',
+                    String(Math.floor(Math.min(edadFlotaMs(f), 86400000) / 1000)));
             } else if (url.searchParams.has('url')) {
                 let destino;
                 try { destino = new URL(url.searchParams.get('url')); } catch { return json({ error: 'url no válida' }, 400, cors); }
@@ -1005,6 +1073,8 @@ export default {
                         headers: { 'Content-Type': request.headers.get('Content-Type') || 'application/json' }
                     });
                 } else {
+                    // alerts.bin cambia despacio; stopTimes/trips.bin son vivo.
+                    const maxPaso = /alert/i.test(destino.pathname) ? STALE_MAX.avisos : STALE_MAX.vivo;
                     res = await cacheado('paso:' + destino.href, TTL.paso, async () => {
                         // Redirecciones revalidadas contra la allowlist, no
                         // seguidas a ciegas fuera de ella.
@@ -1023,7 +1093,7 @@ export default {
                             }
                         }
                         return json({ error: 'demasiadas redirecciones' }, 502, cors);
-                    });
+                    }, maxPaso);
                 }
             } else if (url.pathname === '/') {
                 return json({

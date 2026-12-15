@@ -36,10 +36,12 @@
         tram: '#008e78', bus: '#DA291C', amb: '#F5B300', hbus: '#7b3fa0', cbus: '#5B6B7B', nap: '#5B6B7B'
     };
     const MODO = { train: 'renfe', fgc: 'fgc', metro: 'metro', tram: 'tram',
-                   bus: 'bus', hbus: 'altres', cbus: 'altres', nap: 'altres' };
+                   bus: 'bus', hbus: 'altres', cbus: 'altres', nap: 'nap' };
     // TMB y AMB comparten el tipo 'bus' (la misma señal, la misma ficha), así
     // que el operador no se sabe por el tipo: va marcado en la parada (s.amb).
-    const capaDe = s => (s.amb ? 'amb' : (MODO[s.type] || 'renfe'));
+    // Tipo desconocido: null, no Renfe. Antes cualquier cosa rara caía en
+    // Renfe y salía con «solo Renfe» encendido.
+    const capaDe = s => (s.amb ? 'amb' : (MODO[s.type] || null));
     // …pero para pintar, los tres son un bus: pastilla, señal y poste.
     // v180: una parada NAP de tren/metro/tram (modoIcono, nap.js) NO es
     // bus aunque su type sea 'nap': Altafulla-Tamarit salía como bus.
@@ -83,7 +85,7 @@
         const m = window.map;
         return esMapa(m) ? m : null;
     };
-    const activo = m => !window.Capas || window.Capas.on(m);
+    const activo = m => !!m && (!window.Capas || window.Capas.on(m));
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
         ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const T = (s, v) => (typeof window.t === 'function' ? window.t(s, v) : (v ? s.replace(/\{(\w+)\}/g, (m,k)=>v[k]!=null?v[k]:m) : s));
@@ -137,9 +139,8 @@
 
     function cargaBocas() {
         if (bocasPedidas) return bocasPedidas;
-        const cred = typeof TMB_AUTH !== 'undefined' ? TMB_AUTH : '';
-        if (!cred) return Promise.resolve();
-        bocasPedidas = fetch(`https://api.tmb.cat/v1/transit/estacions/accessos?${cred}`)
+        if (typeof RELAY === 'undefined' || !RELAY) return Promise.resolve();
+        bocasPedidas = fetch(`${RELAY}/tmb/v1/transit/estacions/accessos`)
             .then(r => r.json())
             .then(d => {
                 (d.features || []).forEach(f => {
@@ -541,7 +542,7 @@
         }
         // España entera (NAP) va la última: donde ya hay señal propia, la
         // propia manda y la del NAP ni se pinta (ver ocupadas en pinta()).
-        if (activo('altres') && window.Nap) mete(window.Nap.paradasCargadas());
+        if (activo('nap') && window.Nap) mete(window.Nap.paradasCargadas());
         out._incompleto = incompleto;
         return out;
     }
@@ -551,7 +552,7 @@
         const clave = JSON.stringify(window.Capas ? window.Capas.estado : {}) +
             (typeof catBusData !== 'undefined' && catBusData ? '+cat' : '') +
             (quiereCat ? '+tot' : '') +
-            (window.Nap ? '+nap' + window.Nap.versionCargadas : '');
+            (window.Nap ? '+nap' + window.Nap.versionCargadas + ':' + (window.Nap.filtroModos || '') : '');
         if (memo && memoClave === clave) return memo;
         // Concurrentes con la misma clave comparten carga; una lista que
         // llegó incompleta (fuente caída o tardía) no se memoriza, para que
@@ -594,6 +595,7 @@
         // Qué líneas paran aquí: con la sublista de capas se puede apagar una
         // línea suelta, y una parada a la que ya no llega nada sobra.
         mk._modoCapa = capaDe(s);
+        mk._stop = s;   // para el subfiltro por modo del NAP al reaplicar capas
         mk._mixta = !!s.mixta;
         mk._lineas = (lineasDe(s).ls || []).map(x => String(x).toUpperCase());
         mk._lineasTmb = String(s.linesTmb || '').split(/[,;\s]+/).filter(Boolean).map(x => x.toUpperCase());
@@ -677,10 +679,10 @@
         }
         // Las celdas del NAP que intersectan lo que se mira (nap.js pone
         // el tope y la caché); sin esto, fuera de Catalunya no hay paradas.
-        if (activo('altres') && window.Nap) {
+        if (activo('nap') && window.Nap) {
             // Lo más lento de todo: las celdas del NAP de lo que se mira.
             const pn = window.Nap.aseguraViewport(b, z);
-            if (window.Capas && window.Capas.cargando) window.Capas.cargando('altres', pn);
+            if (window.Capas && window.Capas.cargando) window.Capas.cargando('nap', pn);
             await pn;
         }
         if (miGeneracion !== generacionPinta) return;
@@ -782,6 +784,7 @@
         for (const s of lista) {
             if (z < (s.desde || DESDE[s.type] || 14)) continue;
             if (!activo(capaDe(s))) continue;
+            if (s.type === 'nap' && window.Nap && window.Nap.modoVisible && !window.Nap.modoVisible(s)) continue;
             if (s.lat == null) continue;
             // A pie de calle la estación de metro se abre en sus bocas: cada
             // una donde está, que equivocarse de esquina en Verdaguer son dos
@@ -931,6 +934,9 @@
                     : !filtrando('amb')));
                 ver = verBus || verAmb;
             } else if (ver && !activo(mk._modoCapa)) {
+                ver = false;
+            } else if (ver && mk._modoCapa === 'nap' && window.Nap && window.Nap.modoVisible
+                       && !window.Nap.modoVisible(mk._stop || {})) {
                 ver = false;
             } else if (ver && window.Capas.lineaOn) {
                 const ls = mk._lineas || [];
