@@ -2959,13 +2959,50 @@
                 .sort((a, b) => a.arriveAt - b.arriveAt);
             // El mismo tren sale en los dos horarios con nombres distintos (R15 en
             // Rodalies, REG.EXP. en Media Distancia): uno solo, con el de Rodalies,
-            // que es el que ponen las pantallas de la estación
+            // que es el que ponen las pantallas de la estación.
+            //
+            // v245: y además con nombres de DESTINO distintos, que es lo que
+            // rompía esto. El de las 09:35 de Altafulla sale dos veces:
+            // Rodalies lo da como «R15 a Sant Vicenç de Calders» (su horario
+            // acaba ahí) y Media Distancia como «Regional a Barcelona Estació
+            // de França», que es hasta donde llega de verdad. Mismo tren, misma
+            // vía, mismo minuto. Emparejarlos por destino solo acertaba cuando
+            // las dos fuentes coincidían en el nombre: los demás días salían
+            // DOS tarjetas del mismo tren, y la que sí llegaba a Barcelona se
+            // llamaba «Regional» aunque la pantalla de la estación ponga R15.
+            //
+            // Se emparejan por lo que no puede diferir: misma hora y misma
+            // estación SIGUIENTE (por la misma vía no salen dos trenes en el
+            // mismo minuto). Y solo si lo que le queda a uno es el principio
+            // de lo que le queda al otro: si no, son trenes distintos y se
+            // quedan los dos. Del par: el nombre de Rodalies y el recorrido
+            // del que llega más lejos.
             const esR = l => /^R\d/.test(l);
+            // Por el CÓDIGO de estación, no por su índice: la misma estación
+            // tiene una entrada por fuente ('RNF:71502' y 'RCE:71502'), así
+            // que comparar índices no empareja nunca entre horarios.
+            const cod = i => String((d.stops[i] || [])[0] || i).split(':').pop();
+            const resto = x => {
+                const p = x.itin && d.pats[x.itin.pi];
+                return p ? p[2].slice(x.itin.k).map(cod) : null;
+            };
+            const esPrefijo = (a, b) => !!a && !!b && a.length <= b.length &&
+                a.every((v, i) => v === b[i]);
             const porTren = new Map();
             todos.forEach(x => {
-                const k = x.dest + '@' + Math.round(x.arriveAt / 60000);
+                const rx = resto(x);
+                const k = Math.round(x.arriveAt / 60000) + '@' + (rx ? rx[1] : x.dest);
                 const y = porTren.get(k);
-                if (!y || (esR(x.line) && !esR(y.line))) porTren.set(k, x);
+                if (!y) { porTren.set(k, x); return; }
+                const ry = resto(y);
+                if (!esPrefijo(rx, ry) && !esPrefijo(ry, rx)) {
+                    porTren.set(k + '#' + x.dest, x);   // no es el mismo tren
+                    return;
+                }
+                const lejos = (rx ? rx.length : 0) >= (ry ? ry.length : 0) ? x : y;
+                const cerca = lejos === x ? y : x;
+                porTren.set(k, esR(cerca.line) && !esR(lejos.line)
+                    ? { ...lejos, line: cerca.line } : lejos);
             });
             // v197: cada tren, su tarjeta. Antes se quedaba una por línea
             // y destino y Altafulla escondía el R15 de las 10:05, 11:05 y

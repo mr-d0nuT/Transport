@@ -20,8 +20,12 @@ assert(veh.includes('mismoNombre(dice, sig)'),
     'ficha: si codEstAct es la siguiente estación, no ha salido de ahí');
 
 // Datos reales compilados: hay trenes Altafulla-Tamarit → Passeig de Gràcia
-// la noche del viernes 2026-12-11 (después de las 21:34, cuando Josep lo
+// un viernes por la noche (después de las 21:34, que es cuando Josep lo
 // pidió), y la estación destino queda fuera del viejo filtro de 600 m.
+// v245: el viernes se BUSCA en el calendario compilado. Estaba clavado el
+// 2026-12-11, y renfe-md.json se regenera cada lunes del GTFS de Renfe:
+// en cuanto esa fecha quedó atrás, el calendario dejó de traerla y el test
+// se puso rojo él solo, sin que nadie hubiera roto nada.
 const d = JSON.parse(fs.readFileSync(path.join(ROOT, 'renfe-md.json'), 'utf8'));
 const alta = d.stops.findIndex(s => s[1] === 'Altafulla-Tamarit');
 const pg = d.stops.findIndex(s => s[1] === 'Barcelona-Passeig de Gràcia');
@@ -31,8 +35,13 @@ const dist = Math.hypot((d.stops[pg][2] - diagonal335[0]) * 111320,
     (d.stops[pg][3] - diagonal335[1]) * 111320 * Math.cos(diagonal335[0] * Math.PI / 180));
 assert(dist > 600 && dist <= 2000, `Pg. de Gràcia a ${Math.round(dist)} m de Diagonal 335: fuera del filtro viejo, dentro del nuevo`);
 
-const activos = new Set(d.dates['20261211'] || []);
-assert(activos.size, 'servicios del 2026-12-11 en renfe-md.json');
+const viernes = Object.keys(d.dates).sort().find(f => {
+    const dia = new Date(+f.slice(0, 4), +f.slice(4, 6) - 1, +f.slice(6, 8));
+    return dia.getDay() === 5 && (d.dates[f] || []).length;
+});
+assert(viernes, 'renfe-md.json trae algún viernes con servicio: ' +
+    Object.keys(d.dates).sort().slice(0, 3).join(', '));
+const activos = new Set(d.dates[viernes]);
 let salidas = [];
 d.pats.forEach(p => {
     const kO = p[2].indexOf(alta), kD = p[2].indexOf(pg);
@@ -48,7 +57,7 @@ d.pats.forEach(p => {
 });
 salidas.sort((a, b) => a - b);
 assert(salidas.length >= 1,
-    `hay tren Altafulla → Pg. de Gràcia tras las 21:34 (primero ${salidas[0]})`);
+    `hay tren Altafulla → Pg. de Gràcia el viernes ${viernes} tras las 21:34`);
 
 // Ficha: nunca «salió de» con hora futura.
 global.window = {};

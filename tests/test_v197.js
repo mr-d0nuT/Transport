@@ -37,7 +37,17 @@ d.pats.forEach((p, pi) => {
         d._at.get(p[2][k]).push(pi, k);
     }
 });
-const FIJO = new Date(2026, 11, 12, 8, 47, 0).getTime();   // sábado 08:47
+// Un sábado a las 08:47. v245: el sábado se BUSCA en el calendario
+// compilado. Estaba clavado el 2026-12-12 y renfe-md.json se regenera cada
+// lunes del GTFS de Renfe: en cuanto esa fecha quedó atrás el calendario
+// dejó de traerla, no había servicios y el test se puso rojo él solo.
+const sabado = Object.keys(d.dates).sort().find(f => {
+    const dia = new Date(+f.slice(0, 4), +f.slice(4, 6) - 1, +f.slice(6, 8));
+    return dia.getDay() === 6 && (d.dates[f] || []).length;
+});
+assert(sabado, 'renfe-md.json trae algún sábado con servicio');
+const FIJO = new Date(+sabado.slice(0, 4), +sabado.slice(4, 6) - 1,
+    +sabado.slice(6, 8), 8, 47, 0).getTime();
 class FechaFija extends Date {
     constructor(...args) { super(...(args.length ? args : [FIJO])); }
     static now() { return FIJO; }

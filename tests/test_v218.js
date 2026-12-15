@@ -7,8 +7,8 @@
 const fs = require('fs'), path = require('path'), assert = require('assert'), vm = require('vm');
 const ROOT = path.join(__dirname, '..'), rd = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const html = rd('index.html'), app = rd('app.js'), css = rd('styles.css');
-assert(html.includes('>v245<') && html.includes('app.js?v=245') &&
-    rd('sw.js').includes('transport-bcn-v245') && rd('intro.js').includes('somhi_intro_v245'),
+assert(html.includes('>v246<') && html.includes('app.js?v=246') &&
+    rd('sw.js').includes('transport-bcn-v246') && rd('intro.js').includes('somhi_intro_v246'),
     'v221 coherente');
 assert(!app.includes('OK · Ya voy en este') && !app.includes('Ja vaig en aquest') &&
     !app.includes('itin-ya') && !css.includes('itin-ya'),
