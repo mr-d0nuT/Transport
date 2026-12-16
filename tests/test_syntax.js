@@ -130,7 +130,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v246'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v247'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -154,8 +154,8 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v246<') &&
-    swSrc.includes('transport-bcn-v246') && swSrc.includes("const VER = 'v=246'"),
+assert(html.includes('<html lang="ca">') && html.includes('>v247<') &&
+    swSrc.includes('transport-bcn-v247') && swSrc.includes("const VER = 'v=247'"),
     'document, versió i caché en v223 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
@@ -478,8 +478,8 @@ console.log('✓ v169: vehículos en vivo visibles al abrir');
 // geometría obligatoria. Solo se añadió el contador.
 const est172 = fs.readFileSync(path.join(ROOT, 'estimados.js'), 'utf8');
 const veh172 = fs.readFileSync(path.join(ROOT, 'vehicles.js'), 'utf8');
-assert(est172.includes('https://api.tmb.cat/v1/itransit/bus/parades/') &&
-    est172.includes('https://api.tmb.cat/v1/imetro/estacions/') &&
+assert(est172.includes('/tmb/v1/itransit/bus/parades/') &&
+    est172.includes('/tmb/v1/imetro/estacions/') &&
     est172.includes('ambLiveStop') && !est172.includes('PLAZO_TOTAL') &&
     !est172.includes('pideTmb') && est172.includes('Buscando vehículos en directo'),
     'v172: estimados original restaurado con contador');
@@ -497,7 +497,7 @@ assert(capas174.includes("e.detail === 'bus-error'") && capas174.includes('repin
 assert(veh174.includes('conPlazo') && veh174.includes("zIndexOffset: v.red === 'fgc' ? 950 : 900"),
     'v174: Renfe/FGC con plazo y trenes por encima');
 assert(veh174.includes('lineaFiltroFgc') && veh174.includes('conPlazo(u, 15000)') &&
-    veh174.includes('deFgc().then(pinta)') && veh174.includes("'veh-icon veh-' + v.red") &&
+    veh174.includes("fuente('FGC', () => deFgc())") && veh174.includes("'veh-icon veh-' + v.red") &&
     capas174.includes("['L8'"),
     'v174: FGC pinta al llegar, reintenta, alias R61/R5R filtran como R6/R5 y L8 en panel');
 assert(!css174.includes('animation: slideUp .16s ease both;\n}') || css174.includes('touch-action: pan-y'),
@@ -514,7 +514,7 @@ assert(net175.includes('aplicaZoom();   // la capa, al mapa desde el primer mome
 // v230: la misma opacidad, ahora multiplicada por el factor de zoom (lejos la
 // red es contexto). Se comprueba lo mismo que antes -colores legibles, nace
 // apagada si el modo lo está- más que el atenuado por zoom siga puesto.
-assert(net175.includes('naceVisible ? (flojo ? .88 : 1) * factorTinta(zAhora) : 0') && net175.includes('base: 4.6'),
+assert(net175.includes('naceVisible ? (meta.sinTrazado ? .45 : flojo ? .88 : 1) * factorTinta(zAhora) : 0') && net175.includes('base: 4.6'),
     'v175: colores legibles, bus/AMB casi opacos y trazo grueso; v221: nace apagada si el modo lo está');
 assert(net175.includes('function factorTinta(z)') && net175.includes('* factorTinta(m ? m.getZoom() : 15)'),
     'v230: la red se atenúa al alejarse y vuelve entera al acercarse');
@@ -603,7 +603,7 @@ const css180 = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8');
 const veh180 = fs.readFileSync(path.join(ROOT, 'vehicles.js'), 'utf8');
 const est180 = fs.readFileSync(path.join(ROOT, 'estimados.js'), 'utf8');
 // v223: el panel de regiones cuelga ahora del botón único de bus («altres»).
-assert(capas180.includes("if (abierto === 'altres') return;") &&
+assert(capas180.includes("if (abierto === 'nap') return;") &&
     capas180.includes("'pointerdown','touchstart','mousedown','click','dblclick','wheel'"),
     'v180: redlista no recrea el panel NAP ni el toque llega al mapa (select no se cierra)');
 assert(nap180.includes('somhi_nap_region_elegida') &&
@@ -884,8 +884,9 @@ console.log('✓ v233: Bicing en vivo y paradas de taxi');
 assert(appSrc.includes('function abreDondeBajas({ info, nodes, sube }, callada)') &&
     /nodes, sube: iSube\s*\n\s*\}, true\);/.test(appSrc),
     'v234: desde el recorrido desplegado, la pantalla se prepara callada');
-assert(/if \(cogerSel && cogerSel\.nodes === it\.nodes && i > cogerSel\.sube\) \{\s*\n\s*eligeDestinoCoger\(i\);/.test(appSrc),
-    'v234: tocar una parada del recorrido entra por el camino completo');
+assert(/if \(cogerSel && cogerSel\.nodes === it\.nodes && i > cogerSel\.sube\) \{\s*\n\s*eligeDestinoCoger\(i, yaSubido\);/.test(appSrc)
+    && appSrc.includes('abreConfirmacionEmbarque({'),
+    'v234+graves: tras confirmar, una parada del recorrido entra por el camino completo');
 assert(appSrc.includes("class=\"itin-pie\"") && appSrc.includes('marcaYaDentro()'),
     'v234: «ya voy dentro» no se pierde al quitar la pantalla');
 assert(appSrc.includes("document.querySelectorAll('.coger-dentro').forEach"),
@@ -1074,7 +1075,7 @@ console.log('✓ v239: ningún módulo confunde el div del mapa con el mapa');
     assert(/\.capa-btn > \* \{ position: relative; z-index: 1; \}/.test(cssSrc),
         'v240: el logo por encima del barrido, que para eso está');
     // Y que el radar salga de cargas reales, no de adornos
-    for (const [f, quien] of [['paradas.js', 'altres'], ['bicing.js', 'bicing'], ['taxi.js', 'taxi']]) {
+    for (const [f, quien] of [['paradas.js', 'nap'], ['network.js', 'altres'], ['bicing.js', 'bicing'], ['taxi.js', 'taxi']]) {
         const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
         // Da igual si se llama por Capas o por un alias: lo que importa es
         // que la carga real encienda el radar de esa capa.

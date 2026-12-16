@@ -24,6 +24,13 @@
     const DESLIZA_PARADO = 2500; // v188: si ya consta parado, el icono llega ya
     const ZOOM_MIN = 8;          // v219: a zoom regional los trenes siguen visibles (compactos)
     const CADUCA = 150000;       // sin noticias de un tren en 2,5 min, fuera
+    // Edad máxima del DATO, no de la recepción: un payload viejo repetido
+    // cada 20 s (relé sirviendo la última flota, ODS congelado, visor que
+    // no mueve un tren en marcha) se declara obsoleto y se aguanta hasta
+    // aquí —nunca cero trenes plausibles por una fuente lenta—, pero a la
+    // media hora esa posición ya no es un tren, es un fantasma, y sale
+    // aunque siga viniendo en cada respuesta.
+    const EDAD_MAX_DATO = 1800000;
 
     // Colores de FGC (los oficiales de cada servicio). Los de Renfe ya los tiene
     // la app en RENFE_COLORS.
@@ -68,6 +75,12 @@
     let capa = null, reloj = null, cuadro = null, pidiendo = false;
     let ultimaZona = null;       // zona ya preguntada (v185): zoom-in no re-pide
     let tiraGen = 0;             // v216: plazo total; lo tardío no pinta
+    let vueloGen = 0;            // generación dueña de `pidiendo` (la vista puede relevarla)
+    let tiraPendiente = false;   // pidieron otro ciclo en vuelo: no se pierde, va al acabar
+    // Datos ya caducados por edad (id+firma): si la fuente sigue repitiendo
+    // exactamente el mismo dato, no resucita como tren nuevo en el ciclo
+    // siguiente. En cuanto el dato cambia, la firma es otra y entra.
+    const datosCaducados = new Map();
     const ultimaFlotaOk = { renfe: 0, fgc: 0 }; // v219: última respuesta buena por red
 
     const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -134,6 +147,13 @@
     const iconoCambia = (a, b) => !a || a.linea !== b.linea || a.destino !== b.destino
         || (a.retraso || 0) !== (b.retraso || 0) || !!a.parado !== !!b.parado
         || !!a.degradado !== !!b.degradado || !!a.obsoleto !== !!b.obsoleto;
+    // Identidad del dato de un vehículo: posición y lo que la sitúa en su
+    // viaje. La hora de recepción y la del payload NO entran a propósito:
+    // repetir la misma firma con una hora nueva sigue siendo el mismo dato
+    // viejo, y su edad corre desde que se vio por primera vez.
+    const firmaDato = v => [v.red, v.linea, v.lat, v.lon, v.destino || '',
+        v.siguiente || '', v.eta || '', v.parado || '',
+        v.deCodigo || '', v.sigCodigo || ''].join('|');
     let encendido = false;
 
     // --- icono -------------------------------------------------------------
@@ -735,7 +755,12 @@
         const pide = async (q, plazo) => {
             const r = await conPlazo(`${R}/renfe/flota${q}`, plazo);
             if (!r.ok) throw new Error('relé ' + r.status);
-            return r.json();
+            // Cabeceras de frescura del relé, además de d.obsoleto: el
+            // mismo contrato que el resto de consumidores (db.js).
+            const frescura = window.FrescuraRele ? window.FrescuraRele(r) : null;
+            const d = await r.json();
+            if (frescura && frescura.obsoleto) d.obsoleto = true;
+            return d;
         };
         let d;
         try {
@@ -995,14 +1020,23 @@
         const vivo = vivos.get(v.id);
         const ahora = performance.now();
         const ahoraMs = Date.now();
+        const firma = firmaDato(v);
+        if (datosCaducados.has(v.id + '\n' + firma)) return;   // ese dato ya caducó: no resucita
         if (vivo) {
+            // Mismo dato otra vez: ni la hora del payload lo rejuvenece.
+            // Se conserva el sello más viejo y datoDesde no se toca salvo
+            // parado confirmado por una fuente fresca (más abajo).
+            const repetido = vivo.firmaDato === firma;
+            if (repetido && vivo.datos && vivo.datos.datoHora && (v.obsoleto || !v.parado))
+                v.datoHora = Math.min(vivo.datos.datoHora, v.datoHora || vivo.datos.datoHora);
+            vivo.firmaDato = firma;
             // Flota obsoleta del relé: no mover, no rejuvenecer. El icono
             // se queda donde estaba, la ficha envejece («Dato obsoleto»)
             // y barreLosIdos lo retira si nunca vuelve el dato fresco.
             if (v.obsoleto) {
-                // v219: visto = sigue en el payload (no caduca y
-                // reaparece en bucle); datoDesde/datoHora no se tocan,
-                // la edad declarada sigue siendo la real.
+                // visto = sigue en el payload (presencia); datoDesde y
+                // datoHora mandan en la edad, y barreLosIdos retira el
+                // dato a EDAD_MAX_DATO aunque la presencia se repita.
                 vivo.visto = ahoraMs;
                 if (iconoCambia(vivo.datos, v)) { vivo.marker.setIcon(icono(v)); tapa(vivo.marker); }
                 vivo.datos = { ...vivo.datos, obsoleto: true, degradado: v.degradado || vivo.datos.degradado,
@@ -1112,9 +1146,15 @@
             // salto confirmado, o hay vía pero no camino razonable y la
             // recta cortaría la curva fuera de la línea. Un AVE a 1,6 km
             // por lectura se desliza: es su velocidad real, no un salto.
+            // Sin camino por la vía no se viaja en recta: antes, sin
+            // proyección, se interpolaba lat/lon hasta 6 km campo a través.
+            // Ahora el icono encaja en la lectura (proyectada si hay línea
+            // fiable; el GPS real si no la hay: nunca se esconde un tren
+            // por falta de geometría, lección v172). Solo el ruido corto
+            // (<=120 m) se suaviza, que es error de GPS, no un recorrido.
             const directo = (saltoConfirmado && !saltoEstacion)
                 || (distIcono > 6000 && !saltoEstacion)
-                || (!camino && !!proyA && distIcono > 350);
+                || (!camino && distIcono > 120);
             const eta = etaMs(v);
             const eSig = v.siguiente ? estacionDe(v, v.sigCodigo, v.siguiente) : null;
             vivo.dur = directo ? DESLIZA : saltoEstacion
@@ -1178,13 +1218,16 @@
         }, 'v:' + v.id);
         marker.addTo(capa);
         // Primera aparición desde flota obsoleta: se pinta (ante la duda,
-        // pintar), pero nace ya viejo en la ficha y caduca si no llega
-        // dato fresco.
-        const nacimiento = v.obsoleto ? ahoraMs - 51000 : ahoraMs;
+        // pintar), pero con la edad REAL de su dato (la hora del payload
+        // si la trae), no con un «hace 51 s» inventado que a cada
+        // reaparición le regalaba otra media hora. visto es presencia
+        // (ahora); datoDesde es el dato, y es el que caduca.
+        const nacimiento = v.datoHora && v.datoHora < ahoraMs ? v.datoHora
+            : v.obsoleto ? ahoraMs - 51000 : ahoraMs;
         const vivo0 = { marker, de: pos0, a: pos0, crudo: [v.lat, v.lon], camino: null,
             t0: ahora - DESLIZA, dur: DESLIZA, durAnterior: DESLIZA, m0: 1, m1: 1,
             largo: 0, velFin: null, velLectura: null, sospechosa: null,
-            llegado: true, visto: nacimiento, vistoAntes: null,
+            llegado: true, visto: ahoraMs, vistoAntes: null, firmaDato: firma,
             crudoDesde: nacimiento, datoDesde: nacimiento,
             datos: v, paradoEn: '', paradoDesde: null, ultimoParadoVisto: null, salida: null };
         registraSalida(vivo0, v);
@@ -1236,38 +1279,64 @@
     }
 
     function barreLosIdos() {
-        const limite = Date.now() - CADUCA;
+        const ahoraB = Date.now();
+        // Las lápidas de datos caducados se podan a las 6 h: bastan para
+        // que un payload congelado no resucite en la sesión y no crecen
+        // sin fin en una pestaña abierta todo el día.
+        datosCaducados.forEach((cuando, k) => {
+            if (ahoraB - cuando > 21600000) datosCaducados.delete(k);
+        });
         vivos.forEach((v, id) => {
-            // Con la ficha abierta no se borra de debajo del dedo, pero
-            // tampoco se rejuvenece su visto: antes un tren desaparecido
-            // con la ficha abierta era inmortal y su ficha decía «GPS en
-            // vivo · ahora mismo» para siempre.
-            if (v.visto < limite) {
-                // v219: si la fuente dejó de responder (o el dato ya
-                // venía obsoleto), el último tren conocido se queda
-                // declarado obsoleto hasta 30 min de edad del dato, en
-                // vez de evaporarse a los 2,5 min y dejar cero trenes.
-                // Si la fuente responde y el tren ya no viene, fuera:
-                // desapareció de verdad.
-                const ahoraB = Date.now();
-                const fuenteCaida = ultimaFlotaOk[v.datos.red]
-                    && ahoraB - ultimaFlotaOk[v.datos.red] > CADUCA;
-                const edadDato = v.datos.datoHora
-                    ? ahoraB - v.datos.datoHora
-                    : ahoraB - (v.datoDesde || v.visto);
-                if (fuenteCaida && edadDato < 1800000) {
-                    if (!v.datos.obsoleto) {
-                        v.datos = { ...v.datos, obsoleto: true, degradado: true };
-                        v.marker.setIcon(icono(v.datos)); tapa(v.marker);
-                    }
-                    return;
-                }
+            // Dos relojes distintos: visto = última presencia en una
+            // respuesta; el sello del dato = desde cuándo es verdad lo
+            // que se pinta (hora del payload o primera vez que se vio
+            // esa firma, el más viejo). Antes solo mandaba visto, así
+            // que repetir el payload viejo cada 20 s hacía inmortal a
+            // cualquier tren congelado.
+            const selloDato = Math.min(v.datoDesde || v.visto || ahoraB,
+                v.datos.datoHora || Infinity);
+            const edadDato = ahoraB - selloDato;
+            const retira = () => {
                 // Vehículo escapado con la sheet abierta: se cierra, no se
                 // queda una ficha huérfana de un tren que ya no está.
                 if (window.Fichas && window.Fichas.cierraVehiculo)
                     window.Fichas.cierraVehiculo(v.marker);
                 if (capa) capa.removeLayer(v.marker);
                 vivos.delete(id);
+            };
+            if (edadDato >= EDAD_MAX_DATO) {
+                // Edad máxima: fuera aunque siga viniendo en cada
+                // payload, y esa firma exacta no resucita. Un dato
+                // nuevo del mismo tren (otra firma) entra al momento.
+                datosCaducados.set(id + '\n' + (v.firmaDato || firmaDato(v.datos)), ahoraB);
+                retira();
+                return;
+            }
+            if (v.visto < ahoraB - CADUCA) {
+                // v219: si la fuente dejó de responder, el último tren
+                // conocido se queda declarado obsoleto hasta la edad
+                // máxima, en vez de evaporarse a los 2,5 min y dejar
+                // cero trenes. Si la fuente responde y el tren ya no
+                // viene, fuera: desapareció de verdad.
+                const fuenteCaida = ultimaFlotaOk[v.datos.red]
+                    && ahoraB - ultimaFlotaOk[v.datos.red] > CADUCA;
+                if (fuenteCaida) {
+                    if (!v.datos.obsoleto) {
+                        v.datos = { ...v.datos, obsoleto: true, degradado: true };
+                        v.marker.setIcon(icono(v.datos)); tapa(v.marker);
+                    }
+                    return;
+                }
+                retira();
+                return;
+            }
+            // Presente pero con el dato quieto (túnel, caché, visor
+            // congelado en ese tren): se declara obsoleto en la cápsula
+            // también, no solo en la ficha, y se aguanta hasta la edad
+            // máxima en vez de vaciar el mapa por una fuente lenta.
+            if (edadDato > CADUCA && !v.datos.obsoleto) {
+                v.datos = { ...v.datos, obsoleto: true };
+                v.marker.setIcon(icono(v.datos)); tapa(v.marker);
             }
         });
     }
@@ -1320,9 +1389,15 @@
             if (el) el.classList.remove('veh-off');
         });
     }
-    async function tira() {
+    async function tira(opc) {
         const m = elMapa();
-        if (pidiendo || !m || document.hidden) return;
+        if (!m || document.hidden) return;
+        // En vuelo y sin cambio de vista (intervalo, capas, online): el
+        // ciclo pedido no se pierde en silencio, va en cuanto acabe este.
+        // Con vista nueva (pan/zoom fuera de la zona preguntada o vuelta
+        // de zoom bajo) manda lo que se está mirando: este ciclo releva
+        // al anterior por generación y su respuesta tardía ya no pinta.
+        if (pidiendo && !(opc && opc.vista)) { tiraPendiente = true; return; }
         // v191 «solo paradas»: no se pide ni se borra; los trenes quedan
         // ocultos y al volver se refrescan sin perder identidad.
         if (window.Capas && window.Capas.verTransportes && !window.Capas.verTransportes()) { aplicaCapas(); return; }
@@ -1332,12 +1407,20 @@
         // por CADUCA si la ausencia dura, y si es breve siguen siendo los
         // mismos. (v191 ya hacía esto para «solo paradas».)
         if (m.getZoom() < ZOOM_MIN || !hayCapaTrenActiva()) {
+            // La zona preguntada deja de valer: al volver a zoom útil se
+            // pide la vista de entonces, no se da por cubierta por el
+            // encuadre enorme de lejos. Y lo que viniera en vuelo para
+            // la vista anterior ya no pinta encima.
+            ultimaZona = null;
+            tiraGen++;
             barreLosIdos();
             aplicaCapas();
             return;
         }
         pidiendo = true;
         const gen = ++tiraGen;
+        vueloGen = gen;
+        tiraPendiente = false;
         try {
             const b = m.getBounds().pad(0.35);
             ultimaZona = b;
@@ -1363,14 +1446,44 @@
             // sin tope, `pidiendo` quedaba secuestrado minutos y no entraba
             // ningún refresco nuevo. A los 25 s se libera y lo tardío se
             // descarta por generación.
-            await Promise.race([
+            // Cada fuente aislada: la que lanza o se cuelga no se lleva
+            // a la otra, que ya pintó en cuanto llegó. Plazo ajustable
+            // (window.VEHICULOS_PLAZO_MS) como en estimados, para poder
+            // comprobar el tope sin esperarlo de verdad; en producción
+            // siguen siendo 25 s.
+            const plazo = Number(window.VEHICULOS_PLAZO_MS) > 0
+                ? Number(window.VEHICULOS_PLAZO_MS) : 25000;
+            const fuente = (nombre, pide) => Promise.resolve().then(pide).then(pinta)
+                .catch(e => {
+                    console.warn('[en marcha] ' + nombre, e && e.message);
+                    if (gen === tiraGen) { barreLosIdos(); aplicaCapas(); }
+                });
+            let temporizador = null;
+            const llego = await Promise.race([
                 Promise.all([
-                    pedirFgc ? deFgc().then(pinta).catch(e => { console.warn('[en marcha] FGC', e.message); barreLosIdos(); aplicaCapas(); }) : Promise.resolve(),
-                    pedirRenfe ? deRenfe(bbox).then(pinta).catch(e => { console.warn('[en marcha] Renfe', e.message); barreLosIdos(); aplicaCapas(); }) : Promise.resolve()
-                ]),
-                new Promise(r => setTimeout(() => { if (gen === tiraGen) tiraGen++; r(); }, 25000))
+                    pedirFgc ? fuente('FGC', () => deFgc()) : Promise.resolve(),
+                    pedirRenfe ? fuente('Renfe', () => deRenfe(bbox)) : Promise.resolve()
+                ]).then(() => true),
+                new Promise(r => { temporizador = setTimeout(() => r(false), plazo); })
             ]);
-        } finally { pidiendo = false; }
+            clearTimeout(temporizador);
+            if (!llego && gen === tiraGen) {
+                // Plazo vencido: lo ya pintado se queda, lo tardío de
+                // esta generación fuera, y el ciclo siguiente entra.
+                console.warn('[en marcha] plazo de ' + plazo + ' ms vencido; parciales conservados');
+                tiraGen++;
+            }
+        } catch (e) {
+            console.warn('[en marcha] ciclo', e && e.message);
+        } finally {
+            // Solo el dueño del vuelo libera: un ciclo relevado por la
+            // vista nueva no abre la puerta ni pisa al que manda.
+            if (vueloGen === gen) {
+                vueloGen = 0;
+                pidiendo = false;
+                if (tiraPendiente) { tiraPendiente = false; setTimeout(() => tira(), 0); }
+            }
+        }
     }
 
     // Alejado se ven demasiadas chapas: a partir de aquí solo el número de la
@@ -1393,20 +1506,33 @@
         tira();
         reloj = setInterval(tira, REFRESCO);
         // Al arrastrar el mapa se pide lo nuevo, pero una sola vez al parar.
-        let espera2 = null;
+        let espera2 = null, estabaLejos = m.getZoom() < ZOOM_MIN;
         m.on('moveend zoomend', () => {
-            reparteVehiculos();
             marcaZoom();
+            // Visibilidad al momento, antes de decidir si se pide: al
+            // volver de zoom bajo los trenes ocultos se ven ya, no al
+            // siguiente intervalo (antes el zoom-in «cubierto» por la
+            // zona de lejos salía por aquí sin reaplicar capas).
+            aplicaCapas();
+            reparteVehiculos();
             arrancaDesliza();   // un zoom pudo pausar el deslizamiento a medias
+            if (m.getZoom() < ZOOM_MIN) { estabaLejos = true; ultimaZona = null; tiraGen++; return; }
             if (window.Encuadre && window.Encuadre.siguiendo) return;
+            if (estabaLejos) {
+                estabaLejos = false;
+                clearTimeout(espera2);
+                tira({ vista: true });   // vuelta a zoom útil: ya, sin esperar al intervalo
+                return;
+            }
             // v185: zoom-in no re-pide ni re-filtra por bbox: los trenes
             // que se ven quedan donde están. Solo si el encuadre sale de
-            // la zona ya preguntada se pide lo nuevo.
+            // la zona ya preguntada se pide lo nuevo. ultimaZona la pone
+            // tira() al preguntar de verdad: ponerla aquí daba por
+            // pedida una zona cuyo ciclo moría en `pidiendo`.
             const b = m.getBounds().pad(0.35);
             if (ultimaZona && ultimaZona.contains(b.getNorthEast()) && ultimaZona.contains(b.getSouthWest())) return;
-            ultimaZona = b;
             clearTimeout(espera2);
-            espera2 = setTimeout(tira, 350);
+            espera2 = setTimeout(() => tira({ vista: true }), 350);
         });
         marcaZoom();
         // Con la pestaña de fondo no se pide ni se anima nada: ni batería ni cuota.
@@ -1613,7 +1739,7 @@
         _test: { estaParado, situacion, perfilDesliza, perfilDerivada, durDesliza,
             etaMs, etaUtil, esImplausible, iconoCambia, idEstableSinId,
             coloca, barreLosIdos, deFgc, deRenfe, ficha, icono, registraSalida, vivos,
-            sanidadRenfe, horaFlotaMs, ultimaFlotaOk, ZOOM_MIN },
+            sanidadRenfe, horaFlotaMs, ultimaFlotaOk, ZOOM_MIN, EDAD_MAX_DATO, firmaDato },
         apaga() {
             encendido = false;
             clearInterval(reloj); reloj = null;

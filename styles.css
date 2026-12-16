@@ -1385,8 +1385,11 @@
         #arOverlay { position: fixed; inset: 0; z-index: 4000; display: none; background: #000; overflow: hidden; }
         #arVideo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
         #arScene { position: absolute; inset: 0; pointer-events: none; }
+        /* Salida SIEMPRE alcanzable: por encima del fallback (z 7) y de
+           las etiquetas enfocadas (z 3000). Con z 6 el fallback a pantalla
+           completa tapaba «× Sortir» y la AR atrapaba. */
         .ar-topbar {
-            position: absolute; top: 0; left: 0; right: 0; z-index: 6; padding: calc(10px + env(safe-area-inset-top)) 14px 12px;
+            position: absolute; top: 0; left: 0; right: 0; z-index: 10000; pointer-events: auto; padding: calc(10px + env(safe-area-inset-top)) 14px 12px;
             display: flex; align-items: center; gap: 10px; color: #fff;
             background: linear-gradient(180deg, rgba(0,0,0,.6), transparent);
         }
@@ -4286,3 +4289,10 @@ body.coger-abierta .zoom-fijo { display: none; }
     border-color: color-mix(in srgb, #E8A317 55%, var(--border));
 }
 .dest-sug-fav { color: #E8A317; font-weight: 900; }
+
+/* Subfiltro por modo del panel ES (tren/metro/tram/bus del NAP) */
+.nap-modos { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 2px; }
+.nap-modo { font: inherit; font-weight: 700; font-size: .8rem; min-height: 36px; padding: 6px 12px;
+    border-radius: 999px; border: 1px solid var(--border, #ccc); background: transparent; color: inherit;
+    opacity: .5; cursor: pointer; }
+.nap-modo.on { opacity: 1; border-color: #3b82f6; background: color-mix(in srgb, #3b82f6 16%, transparent); }

@@ -62,7 +62,11 @@ vm.runInContext(codigo, ctx);
     const fetchAntes = global.fetch;
     global.fetch = async url => ({
         ok: true,
-        json: async () => ({ nodes: [
+        // Manifiesto y patrón de la misma compilación: Nap.itinerario
+        // comprueba la versión antes de usar el patrón.
+        json: async () => String(url).includes('celdas.json')
+            ? { v: '2026-12-12', celda_grados: 0.2, celdas: {} }
+            : ({ v: '2026-12-12', nodes: [
             ['1:a', 'Origen', 41, 1, 0], ['1:b', 'Altafulla-Tamarit', 41.13, 1.37, 30],
             ['1:c', 'Tarragona', 41.11, 1.24, 42],
             ['1:d', 'Barcelona Estació de França', 41.38, 2.18, 98]

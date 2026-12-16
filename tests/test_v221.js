@@ -166,7 +166,7 @@ async function arranca() {
 // v223: el botón «ES» (nap) se fundió con el interurbano, así que una
 // parada de tipo 'nap' es del modo 'altres'. Bicing y taxi tienen capa
 // propia y no pintan señales de parada aquí: fuera de esta lista.
-const MODOS = ['renfe', 'fgc', 'metro', 'bus', 'amb', 'altres', 'tram'];
+const MODOS = ['renfe', 'fgc', 'metro', 'bus', 'amb', 'altres', 'nap', 'tram']; // CAT y ES, otra vez dos
 const visibles = a => [...a.capaParadas.layers];
 const modoDe = mk => mk._mixta ? 'mixta' : mk._modoCapa;
 

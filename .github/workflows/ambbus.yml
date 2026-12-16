@@ -36,6 +36,8 @@ jobs:
           if len(stops) < 3000 or len(trozos) < 20 or len(nocturnas) < 18:
               sys.exit('Datos incompletos: no se commitea')
           PY
+      - name: El horario regenerado cubre hoy
+        run: python3 scripts/validate_data.py amb-bus
       - name: Commit si hay cambios
         run: |
           git config user.name "github-actions[bot]"
@@ -61,9 +63,10 @@ jobs:
           # alguien subía otra cosa a mano. Se pide el despliegue, y solo si
           # de verdad ha cambiado algo.
           if [ "${hay:-0}" = 1 ]; then
-            curl -sS -X POST \
+            curl -fsS -X POST \
               -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
               -H "Accept: application/vnd.github+json" \
               "https://api.github.com/repos/${{ github.repository }}/actions/workflows/pages.yml/dispatches" \
-              --data '{"ref":"main"}' && echo "Publicación de la web pedida"
+              --data '{"ref":"main"}' || { echo "::error::El dispatch de Pages ha fallado (HTTP): los datos están en main pero la web NO se ha republicado"; exit 1; }
+            echo "Publicación de la web pedida"
           fi

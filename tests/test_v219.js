@@ -145,17 +145,32 @@ const T = sandbox.Vehiculos._test;
     modoFetch = 'real';
     console.log('ok bbox vacío/fallando: reintento sin recorte');
 
-    // --- flota obsoleta presente: no caduca en bucle ---
+    // --- flota obsoleta presente: se aguanta, pero no es inmortal ---
+    // CAMBIO DE CRITERIO (graves vivo): este test exigía que venir en el
+    // payload obsoleto refrescara `visto` y con eso bastara para no
+    // caducar nunca. Eso era el bug: un payload viejo repetido hacía
+    // inmortal al tren. Ahora visto es solo presencia; manda la edad del
+    // dato. Por debajo de la edad máxima se queda declarado (nunca cero
+    // trenes plausibles), y por encima sale aunque siga viniendo.
     const obs = { ...lista[0], obsoleto: true, degradado: true,
         datoHora: nowMs - 300000 };
     T.coloca(obs);
     const vivo = T.vivos.get(obs.id);
     nowMs += 200000; perfMs += 200000;
     T.coloca(obs);   // sigue en el payload obsoleto
-    assert.strictEqual(vivo.visto, nowMs, 'obsoleto presente: visto se refresca');
+    assert.strictEqual(vivo.visto, nowMs, 'presencia registrada');
+    assert.strictEqual(vivo.datos.datoHora, obs.datoHora,
+        'pero la recepción repetida no rejuvenece el dato');
     T.barreLosIdos();
-    assert(T.vivos.has(obs.id), 'obsoleto presente no se evapora');
-    console.log('ok flota obsoleta presente sin bucle de caducidad');
+    assert(T.vivos.has(obs.id), 'obsoleto plausible (<30 min) no se evapora');
+    const fantasma = { ...lista[1], obsoleto: true, degradado: true,
+        datoHora: nowMs - 1900000 };
+    T.coloca(fantasma);   // presente en el payload, dato de hace >30 min
+    T.barreLosIdos();
+    assert(!T.vivos.has(fantasma.id), 'presente pero caducado por edad: fuera');
+    T.coloca(fantasma);   // el mismo payload otra vez
+    assert(!T.vivos.has(fantasma.id), 'y la misma firma no resucita');
+    console.log('ok flota obsoleta: declarada hasta la edad máxima, luego fuera');
 
     // --- fuente caída: último tren declarado hasta 30 min de dato ---
     vivo.visto = nowMs - 200000;
@@ -172,9 +187,9 @@ const T = sandbox.Vehiculos._test;
     // --- zoom regional y versión ---
     assert(T.ZOOM_MIN <= 8, 'zoom regional 8: trenes visibles');
     const idx = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-    assert(idx.includes('>v246<') && idx.includes('?v=246'), 'index v221');
-    assert(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v246'), 'sw v221');
-    assert(fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v246'), 'intro v221');
+    assert(idx.includes('>v247<') && idx.includes('?v=247'), 'index v221');
+    assert(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v247'), 'sw v221');
+    assert(fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v247'), 'intro v221');
     console.log('ok v221 coherente');
     console.log('test_v221 OK');
 })().catch(e => { console.error(e); process.exit(1); });

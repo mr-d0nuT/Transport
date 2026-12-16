@@ -19,9 +19,8 @@ menos una parada de ese operador.
     taxi    taxi-parades.json
     bicing  su propio GBFS, en vivo al compilar
 
-`altres` sale marcado como de ámbito estatal: dentro de Catalunya usa su
-fichero y fuera tira del NAP (nap.js), que cubre toda España, así que su
-botón no se esconde nunca aunque la rejilla solo tenga las celdas catalanas.
+`nap` (ES) es de ámbito estatal: el NAP cubre toda España y su botón no
+se esconde nunca. `altres` (CAT) se esconde por sus celdas catalanas.
 """
 
 import json
@@ -140,9 +139,9 @@ FUENTES = {
     'bicing': puntos_bicing,
 }
 
-# De ámbito estatal: su botón no se esconde nunca. `altres` tira del NAP
-# fuera de Catalunya, así que hay bus interurbano en toda España.
-ESTATALES = ['altres']
+# De ámbito estatal: su botón no se esconde nunca. ES es el NAP entero;
+# CAT (altres) tiene sus celdas y se esconde fuera de Catalunya.
+ESTATALES = ['nap']
 
 
 def rejilla(puntos):

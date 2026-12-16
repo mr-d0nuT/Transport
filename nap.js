@@ -96,7 +96,11 @@
                 try {
                     const r = await fetch(BASE + 'celdas.json');
                     if (!r.ok) throw new Error('sin manifiesto');
-                    manifiesto = await r.json();
+                    const m = await r.json();
+                    // Sin versión o sin celdas no es un manifiesto: no pisa
+                    // el guardado, que al menos sabe qué hay en caché.
+                    if (!m || !m.v || !m.celdas) throw new Error('manifiesto sin versión');
+                    manifiesto = m;
                     if (window.DB) window.DB.setJSON('nap_celdas', manifiesto);
                 } catch {
                     // Sin red: el manifiesto guardado vale para saber qué
@@ -110,14 +114,31 @@
         return manifiestoReq;
     }
 
+    // La versión manda de verdad, no solo en la clave: el build escribe
+    // la misma `v` en el manifiesto, cada celda, cada horario y cada
+    // patrón (scripts/gtfs_shards.py), y aquí se comprueba. Antes, la
+    // copia sin versión del service worker servía la celda de la
+    // compilación anterior y se guardaba en IndexedDB bajo la clave de
+    // la nueva, para siempre. La URL también lleva ?v=, así que ni la
+    // caché HTTP ni ninguna intermedia pueden dar la anterior; y una
+    // copia ya contaminada en IndexedDB se detecta por su `v`, se tira
+    // y se vuelve a bajar.
+    const deEstaVersion = d => !!d && !!manifiesto && String(d.v) === String(manifiesto.v);
+    const conVersion = url => url + '?v=' + encodeURIComponent(manifiesto.v);
+
     async function desdeCacheOFetch(claveIdb, url) {
         if (window.DB) {
             const guardado = await window.DB.getJSON(claveIdb).catch(() => null);
-            if (guardado) return guardado;
+            if (deEstaVersion(guardado)) return guardado;
+            if (guardado) window.DB.setJSON(claveIdb, null);   // de otra versión
         }
-        const r = await fetch(url);
+        const r = await fetch(conVersion(url));
         if (!r.ok) return null;
         const datos = await r.json();
+        // Despliegue a medias (manifiesto nuevo, celdas aún viejas) o
+        // copia intermedia: no se usa ni se guarda como nueva. El
+        // próximo movimiento del mapa lo reintenta.
+        if (!deEstaVersion(datos)) return null;
         if (window.DB) {
             window.DB.setJSON(claveIdb, datos);
             apuntaEnIndice(claveIdb, JSON.stringify(datos).length);
@@ -165,12 +186,16 @@
         if (!pidiendo.has(clave)) {
             pidiendo.set(clave, desdeCacheOFetch(claveIdbCelda(clave), BASE + clave + '.json')
                 .then(d => {
-                    const paradas = (d && d.s) || [];
+                    // Sin celda válida no se apunta como cargada vacía:
+                    // eso convertía un fallo (o una celda de otra
+                    // versión) en «aquí no hay paradas» toda la sesión.
+                    if (!d) return [];
+                    const paradas = d.s || [];
                     cargadas.set(clave, paradas);
                     versionCargadas++;
                     return paradas;
                 })
-                .catch(() => { cargadas.set(clave, []); return []; })
+                .catch(() => [])
                 .finally(() => pidiendo.delete(clave)));
         }
         return pidiendo.get(clave);
@@ -179,7 +204,7 @@
     function cargaHorario(trozo) {
         if (horarios.has(trozo)) return Promise.resolve(horarios.get(trozo));
         return desdeCacheOFetch(claveIdbHorario(trozo), BASE + 'h/' + trozo + '.json')
-            .then(d => { horarios.set(trozo, d); return d; })
+            .then(d => { if (d) horarios.set(trozo, d); return d; })
             .catch(() => null);
     }
 
@@ -284,6 +309,43 @@
                 : modoIcono === 'tram' ? 13 : 14
         };
     }
+    /* Subfiltro por modo dentro de ES: el NAP no es «bus», trae tren,
+       metro, tram y bus en el mismo fichero (route_type en x[7], ya
+       compilado como `modos`). Fuera de Catalunya todo era un bloque
+       infiltrable; ahora cada modo se apaga por su cuenta desde el panel
+       de ES. Una parada mixta se ve si alguno de sus modos está encendido.
+       Sin modos en el dato se clasifica por modoIcono, no se tira. */
+    const LLAVE_MODOS = 'somhi_nap_modos_v1';
+    const CATEGORIAS = ['tren', 'metro', 'tram', 'bus'];
+    let modosOn = { tren: true, metro: true, tram: true, bus: true };
+    try {
+        const g = JSON.parse(localStorage.getItem(LLAVE_MODOS) || 'null');
+        if (g) CATEGORIAS.forEach(k => { if (typeof g[k] === 'boolean') modosOn[k] = g[k]; });
+    } catch { /* primera vez */ }
+    function categoriasDe(s) {
+        const modos = ((s && s.modos) || []).map(String);
+        const out = new Set();
+        modos.forEach(m => {
+            if (m === '1') out.add('metro');
+            else if (m === '0' || m.startsWith('90')) out.add('tram');
+            else if (ES_RAIL[m]) out.add('tren');
+            else out.add('bus');   // 3/200/700 y resto rodado; ferry incluido aquí
+        });
+        if (!out.size) {
+            const i = s && s.modoIcono;
+            out.add(i === 'train' ? 'tren' : i === 'metro' || i === 'tram' ? i : 'bus');
+        }
+        return [...out];
+    }
+    const modoVisible = s => categoriasDe(s).some(k => modosOn[k]);
+    function setModo(k, v) {
+        if (!CATEGORIAS.includes(k)) return;
+        modosOn[k] = !!v;
+        try { localStorage.setItem(LLAVE_MODOS, JSON.stringify(modosOn)); } catch { /* privado */ }
+        // Mismo aviso que un cambio de capas: paradas repinta y nada resucita.
+        if (window.dispatchEvent) window.dispatchEvent(new CustomEvent('capaschange', { detail: {} }));
+    }
+
     function paradasCargadas() {
         const out = [];
         const vistas = new Set();
@@ -519,9 +581,14 @@
     async function itinerario(itin) {
         if (!itin || !itin.pi) return null;   // datos anteriores a v198
         if (!patrones.has(itin.pi)) {
-            const r = await fetch(BASE + 'p/' + itin.pi + '.json')
-                .catch(() => null);
-            patrones.set(itin.pi, r && r.ok ? await r.json().catch(() => null) : null);
+            await cargaManifiesto();
+            const r = manifiesto
+                ? await fetch(conVersion(BASE + 'p/' + itin.pi + '.json')).catch(() => null)
+                : null;
+            const pat = r && r.ok ? await r.json().catch(() => null) : null;
+            // Un patrón de otra compilación numera otros nodos: fuera.
+            if (deEstaVersion(pat)) patrones.set(itin.pi, pat);
+            else return null;
         }
         const pat = patrones.get(itin.pi);
         const nodos = (pat && pat.nodes) || [];
@@ -624,7 +691,7 @@
         panel.innerHTML = `<div class="nap-panel"><p class="nap-detalle">…</p></div>`;
         await cargaManifiesto();
         if (!document.body.contains(panel)) return;
-        const encendida = !window.Capas || window.Capas.on('altres');
+        const encendida = !window.Capas || window.Capas.on('nap');
         /* v245: sin índice, el panel decía «0 paradas en toda España» y
          * ofrecía precargar una región de «0 paradas · ≈0 KB». Era mentira
          * del mismo tipo que la de los vehículos: no es que no haya paradas,
@@ -634,7 +701,7 @@
         if (!manifiesto) {
             panel.innerHTML =
                 `<div class="nap-panel">` +
-                `<div class="nap-cab"><strong>${esc(T('Bus interurbano'))}</strong>` +
+                `<div class="nap-cab"><strong>${esc(T('Busos de toda España · NAP'))}</strong>` +
                 `<button type="button" class="nap-cerrar" data-nap-cerrar aria-label="${esc(T('Cerrar'))}" title="${esc(T('Cerrar'))}">✕</button></div>` +
                 `<p class="nap-detalle">${esc(T('No se ha podido descargar el manifiesto del NAP.'))}</p>` +
                 `<button type="button" class="nap-precarga" data-nap-reintentar>${esc(T('Reintentar'))}</button>` +
@@ -659,17 +726,26 @@
             )).join('');
         panel.innerHTML =
             `<div class="nap-panel">` +
-            `<div class="nap-cab"><strong>${esc(T('Bus interurbano'))}</strong>` +
+            `<div class="nap-cab"><strong>${esc(T('Busos de toda España · NAP'))}</strong>` +
             `<button type="button" class="nap-cerrar" data-nap-cerrar aria-label="${esc(T('Cerrar'))}" title="${esc(T('Cerrar'))}">✕</button></div>` +
             `<p class="nap-cifra"><b>${esc(total.toLocaleString(locale()))}</b> ${esc(T('paradas en toda España'))}</p>` +
             `<p class="nap-sub">${esc(T('Solo se baja la zona que miras.'))}</p>` +
             `<button type="button" class="nap-toggle${encendida ? ' on' : ''}" data-nap-toggle aria-pressed="${encendida}">` +
             `<i aria-hidden="true"></i>${esc(T(encendida ? 'Activado · apagar' : 'Apagado · activar'))}</button>` +
+            `<div class="nap-modos" role="group" aria-label="${esc(T('Qué ver del NAP'))}">` +
+            [['tren', 'Tren'], ['metro', 'Metro'], ['tram', 'Tram'], ['bus', 'Bus']].map(([k, n]) =>
+                `<button type="button" class="nap-modo${modosOn[k] ? ' on' : ''}" data-nap-modo="${k}" aria-pressed="${!!modosOn[k]}">${esc(T(n))}</button>`).join('') +
+            `</div>` +
             `<label class="nap-etiqueta" for="napRegion">${esc(T('Región sin conexión'))}</label>` +
             `<select id="napRegion" class="nap-select" data-nap-region>${opciones}</select>` +
             `<p class="nap-detalle" data-nap-detalle></p>` +
             `<button type="button" class="nap-precarga" data-nap-precarga hidden></button>` +
             `</div>`;
+        panel.querySelectorAll('[data-nap-modo]').forEach(bm => bm.addEventListener('click', () => {
+            setModo(bm.dataset.napModo, !modosOn[bm.dataset.napModo]);
+            bm.classList.toggle('on', modosOn[bm.dataset.napModo]);
+            bm.setAttribute('aria-pressed', String(!!modosOn[bm.dataset.napModo]));
+        }));
         const select = panel.querySelector('[data-nap-region]');
         const boton = panel.querySelector('[data-nap-precarga]');
         const detalle = panel.querySelector('[data-nap-detalle]');
@@ -695,7 +771,7 @@
             if (cierra) cierra(); else panel.remove();
         });
         panel.querySelector('[data-nap-toggle]').addEventListener('click', () => {
-            if (window.Capas) window.Capas.set('altres', !encendida);
+            if (window.Capas) window.Capas.set('nap', !encendida);
             refresca();
         });
         select.addEventListener('change', () => {
@@ -727,6 +803,9 @@
         get region() { return region; },
         get regionElegida() { return regionElegida; },
         get versionCargadas() { return versionCargadas; },
+        modoVisible, categoriasDe, setModo,
+        get modosOn() { return { ...modosOn }; },
+        get filtroModos() { return CATEGORIAS.map(k => modosOn[k] ? 1 : 0).join(''); },
         get cuantasCargadas() { return cargadas.size; }
     };
 })();

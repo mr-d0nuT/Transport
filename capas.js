@@ -41,14 +41,13 @@
         { id: 'bus',    marca: 'tmb',   icono: '🚌', nombre: 'Bus TMB',      color: '#f03e3e', paradas: ['bus'] },
         { id: 'amb',    marca: 'amb',   icono: '🚌', nombre: 'Bus AMB',      color: '#f76707', paradas: [] },
         { id: 'tram',   marca: 'tram',  icono: '🚋', nombre: 'Tram',         color: '#00a896', paradas: ['tram'] },
-        // v223: UN SOLO botón de bus interurbano. Antes eran dos, «CAT» y
-        // «ES», y la diferencia entre ellos no era de transporte sino de
-        // fuente: el mismo autobús aparecía en uno o en otro según de qué
-        // fichero saliera. Nadie elige un bus por su fichero. Ahora el botón
-        // dice «bus interurbano» y por debajo se usa la fuente que toque:
-        // dentro de Catalunya la propia, que es mejor, y en el resto de España
-        // el NAP, por celdas de lo que estés mirando (nap.js).
-        { id: 'altres', marca: 'cbus',  icono: '🚌', nombre: 'Bus interurbano', color: '#2f9e8f', paradas: ['hbus', 'cbus', 'nap'] },
+        // CAT verde y ES azul, otra vez dos botones (orden de Josep v220,
+        // deshecha por v223 al fundirlos en «bus interurbano»): CAT es la
+        // red propia de Catalunya y ES el NAP de toda España. Fundirlos
+        // dejó CAT sin trazas ni recorrido y el NAP infiltrable fuera de
+        // Catalunya; separados, apagar uno no toca al otro.
+        { id: 'altres', marca: 'cbus',  icono: '🚌', nombre: 'Altres busos de Catalunya', sigla: 'CAT', color: '#12b76a', paradas: ['hbus', 'cbus'] },
+        { id: 'nap',    marca: 'cbus',  icono: '🚌', nombre: 'Busos de toda España · NAP', sigla: 'ES', color: '#3b82f6', paradas: ['nap'] },
         // v233: las dos que no son transporte de línea. No tienen líneas que
         // elegir, así que su botón solo enciende y apaga: la pulsación larga
         // no abre nada (ver `sinLineas`). Arrancan apagadas porque son 548
@@ -57,9 +56,6 @@
         { id: 'bicing', marca: 'bicing', icono: '🚲', nombre: 'Bicing', color: '#E30613', paradas: [], sinLineas: true },
         { id: 'taxi',   marca: 'taxi',   icono: '🚕', nombre: 'Taxi',   color: '#FFB300', paradas: [], sinLineas: true }
     ];
-    // El botón se llamaba 'nap' cuando eran dos. Quien lo tenga guardado así
-    // no puede perder su elección por un cambio de nombre nuestro.
-    const VIEJO_NAP = 'nap';
     // v2: antes 'tren' era un único botón para Renfe y FGC.
     const LLAVE = 'somhi_capas_v2';
     const LLAVE_L = 'somhi_lineas_v2';
@@ -150,10 +146,11 @@
             if (VIVOS[k]) { estado[k] = true; return; } // en vivo: siempre al abrir
             if (typeof g[k] === 'boolean') estado[k] = g[k];
         });
-        // Los dos botones de bus de antes son uno: basta con que tuvieras
-        // encendido cualquiera de los dos para seguir viendo bus interurbano.
-        if (typeof g[VIEJO_NAP] === 'boolean' || typeof g.altres === 'boolean')
-            estado.altres = !!(g[VIEJO_NAP] || g.altres);
+        // Guardado de v223 (un solo botón): si no hay elección de ES y el
+        // botón único estaba apagado, ese apagado era de los dos. Con
+        // elección propia de cada uno, manda cada uno: nada de OR que
+        // resucite el NAP apagado porque CAT sigue encendido.
+        if (typeof g.nap !== 'boolean' && g.altres === false) estado.nap = false;
     } catch { /* primera vez */ }
 
     // --- líneas sueltas ------------------------------------------------------
@@ -229,7 +226,12 @@
                     Object.keys(d.modos[id]).forEach(y => g.set(Number(y), new Set(d.modos[id][y])));
                     modos[id] = g;
                 });
-                cob = { celda: Number(d.celda) || 0.05, estatales: new Set(d.estatales || []), modos };
+                // cobertura.json es de v223: llama estatal a «altres» porque
+                // era el botón fundido. La estatal de verdad es ES (nap);
+                // CAT se esconde por sus celdas catalanas como los demás.
+                const estatales = new Set(d.estatales || []);
+                if (estatales.delete('altres')) estatales.add('nap');
+                cob = { celda: Number(d.celda) || 0.05, estatales, modos };
                 // Su propio try: un tropiezo al repasar (mapa a medio montar,
                 // por ejemplo) no puede tirar a la basura una cobertura que
                 // ya está bien cargada. Al siguiente movimiento se repasa.
@@ -322,7 +324,10 @@
         });
     }
 
-    const on = id => estado[id] !== false;
+    // Modo desconocido = APAGADO. Con `!== false`, un nombre renombrado o
+    // mal escrito (on('nap') tras fundir el botón) contaba como encendido
+    // y el NAP resucitaba con su capa apagada.
+    const on = id => estado[id] === true;
     const lineaOn = (modo, nombre) => {
         const o = ocultas[modo];
         return !o || !o.has(clave(nombre));
@@ -401,7 +406,7 @@
     // pasa el filtro); con los dos apagados, fuera. Un tipo desconocido
     // no se pinta: antes `!== false` lo dejaba pasar siempre.
     const TIPO_MODO = { train: 'renfe', fgc: 'fgc', metro: 'metro', tram: 'tram',
-                        bus: 'bus', hbus: 'altres', cbus: 'altres', nap: 'altres' };
+                        bus: 'bus', hbus: 'altres', cbus: 'altres', nap: 'nap' };
     const listaLineas = raw => (Array.isArray(raw) ? raw : String(raw || '').split(/[^A-Za-z0-9.]+/))
         .map(x => String(x).trim()).filter(Boolean);
     function paradaVisible(marca, clave) {
@@ -419,6 +424,7 @@
         }
         const modo = marca._modoCapa || TIPO_MODO[String(clave || '').split(':')[0]] || null;
         if (!modo || !on(modo)) return false;
+        if (modo === 'nap' && window.Nap && window.Nap.modoVisible && !window.Nap.modoVisible(s)) return false;
         if (filtrando(modo)) {
             const ls = listaLineas(s.lines);
             return ls.length ? ls.some(l => lineaOn(modo, l)) : false;
@@ -563,7 +569,8 @@
     let botonAbierto = null;
     function pideGeometria(modo) {
         if (!window.Red) return null;
-        const fn = modo === 'bus' ? window.Red.cargaBus : modo === 'metro' ? window.Red.cargaMetro : null;
+        const fn = modo === 'bus' ? window.Red.cargaBus : modo === 'metro' ? window.Red.cargaMetro
+            : modo === 'altres' ? window.Red.cargaCat : null;
         if (!fn) return null;
         const r = fn();
         if (r && r.then) {
@@ -583,14 +590,14 @@
         // v180: el panel NAP no es una lista de líneas. Recrearlo cuando
         // llega geometría cerraba al instante el <select> nativo de región:
         // se abría y desaparecía sin dejar elegir. Quieto mientras se usa.
-        if (abierto === 'altres') return;
+        if (abierto === 'nap') return;
         if (e && e.detail === 'bus-error') return;
         // v220: la geometría que llega tarde completa la lista EN EL
         // SITIO (mismo panel, mismo scroll), sin parpadeo ni perder toque.
         actualizaPanel();
     });
     function actualizaPanel() {
-        if (!abierto || abierto === 'altres' || !botonAbierto) return;
+        if (!abierto || abierto === 'nap' || !botonAbierto) return;
         const p = document.querySelector('.capas-lineas');
         if (!p || !document.body.contains(botonAbierto)) return;
         const rejilla = p.querySelector('.cl-rejilla');
@@ -648,7 +655,7 @@
         botonAbierto = boton;
         cierra();
         abierto = modo;
-        if (modo === 'altres' && window.Nap && window.Nap.pintaPanel) {
+        if (modo === 'nap' && window.Nap && window.Nap.pintaPanel) {
             const p = document.createElement('div');
             p.className = 'capas-lineas';
             L.DomEvent.disableClickPropagation(p);

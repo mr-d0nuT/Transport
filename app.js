@@ -167,6 +167,32 @@
             '✓ Ya vas en el {l} hasta {x}': '✓ You are on the {l} to {x}'
         });
 
+        // Graves del viaje (confirmación, origen manual, caducado)
+        Object.assign(I18N.ca, {
+            'No': 'No',
+            'Salir desde aquí': 'Sortir des d\'aquí',
+            'Quitar origen': 'Treu l\'origen',
+            'Desde {x} · {t}': 'Des de {x} · {t}',
+            'Elige ahora el destino: la ruta saldrá de {x}, sin GPS.':
+                'Tria ara el destí: la ruta sortirà de {x}, sense GPS.',
+            'Horario caducado: se puede mirar, pero no arranca ninguna guía de hoy.':
+                'Horari caducat: es pot mirar, però no arrenca cap guia d\'avui.',
+            'No he podido situar tu parada en este recorrido.':
+                'No he pogut situar la teva parada en aquest recorregut.'
+        });
+        Object.assign(I18N.en, {
+            'No': 'No',
+            'Salir desde aquí': 'Start from here',
+            'Quitar origen': 'Remove origin',
+            'Desde {x} · {t}': 'From {x} · {t}',
+            'Elige ahora el destino: la ruta saldrá de {x}, sin GPS.':
+                'Now choose the destination: the route will start from {x}, without GPS.',
+            'Horario caducado: se puede mirar, pero no arranca ninguna guía de hoy.':
+                'Expired timetable: you can look at it, but it will not start a guide for today.',
+            'No he podido situar tu parada en este recorrido.':
+                'I could not place your stop on this route.'
+        });
+
         // v214 («Voy a cogerlo»: dos toques, sin exceso de información)
         Object.assign(I18N.ca, {
             'Voy a cogerlo': 'El vull agafar',
@@ -227,7 +253,8 @@
         Object.assign(I18N.ca, {
             'Menú': 'Menú',
             'Desplegar el menú izquierdo': 'Desplega el menú esquerre',
-            'Plegar el menú izquierdo': 'Plega el menú esquerre'
+            'Plegar el menú izquierdo': 'Plega el menú esquerre',
+            'Qué ver del NAP': 'Què veure del NAP'
         });
         Object.assign(I18N.en, {
             'Menú': 'Menu',
@@ -319,9 +346,10 @@
         }
 
         // --- 2. CONSTANTES Y ESTADO ---
-        const APP_ID = 'f87364db';
-        const APP_KEY = 'fb9898a5d8988e645bba1a6eaa956b65';
-        const TMB_AUTH = `app_id=${APP_ID}&app_key=${APP_KEY}`;
+        // TMB va SIEMPRE por el relé propio (/tmb/v1/…, allowlist en
+        // relay/worker.js): APP_ID/APP_KEY viven como secretos del Worker,
+        // nunca en esta web pública. La clave que estuvo aquí sigue en el
+        // historial de git: hay que rotarla en TMB y actualizar los secretos.
         const REFRESH_SECONDS = 20;
 
         const OVERPASS_ENDPOINTS = [
@@ -388,6 +416,7 @@
         let countdownInterval = null;
         let secondsLeft = REFRESH_SECONDS;
         let currentStop = null;          // { type:'bus'|'metro'|'tram', name, ... }
+        let origenManual = null;         // { lat, lon, name } parada elegida como origen, sin GPS
         let nearbyStops = [];
         let stopMarkers = {};            // stopKey -> L.marker
         let activeRoute = null;          // { key, ... } itinerario desplegado
@@ -1356,7 +1385,12 @@
                     ? (String(stop.lines || '').match(/L\d+[NS]?|FM/g) || []) : [];
                 lv.innerHTML = lineas.map(l =>
                     `<button class="live-chip" style="--c:${metroColor(l)}" onclick="openLiveLine('${l}', '${metroColor(l)}')">
-                        <span class="live-dot"></span>${esc(t('{l} en vivo', { l }))}</button>`).join('');
+                        <span class="live-dot"></span>${esc(t('{l} en vivo', { l }))}</button>`).join('')
+                    // Origen manual, un solo botón y solo si la parada tiene
+                    // sitio: planificar Altafulla -> Diagonal 335 no puede
+                    // exigir estar en Altafulla con el GPS encendido.
+                    + (stop.lat != null && stop.lon != null
+                        ? `<button type="button" class="live-chip" onclick="usaParadaComoOrigen()">🧭 ${esc(t('Salir desde aquí'))}</button>` : '');
             }
             pintaAvisoParada(stop);
             pintaAcceso(stop);
@@ -1389,6 +1423,16 @@
         }
         // Las pastillas de fichas.js se explican al tocarlas y necesitan el aviso.
         window.showToast = showToast;
+        // Horario compilado que ya no cubre hoy: se declara, una vez por red,
+        // en vez de dejar la parada vacía como si no pasara nada. No se
+        // inventa ninguna salida: el tiempo real, si llega, sigue mandando.
+        const caducadosAvisados = new Set();
+        function avisaHorarioCaducado(red, ultimoDia) {
+            if (caducadosAvisados.has(red)) return;
+            caducadosAvisados.add(red);
+            console.warn('[datos] horario caducado:', red, 'último día', ultimoDia || '?');
+            showToast(t('Horario caducado') + ' · ' + red);
+        }
         async function shareStop() {
             if (!currentStop) return;
             const url = stopLink(currentStop);
@@ -1412,7 +1456,7 @@
 
         // Modelo unificado de salida:
         // { line, color, dest, mins, arriveAt (epoch ms), next, occ, itin }
-        function etaHTML(arriveAt, sched, caducado, enMarcha) {
+        function etaHTML(arriveAt, sched, caducado, enMarcha, obsoleto) {
             const secs = Math.round((arriveAt - Date.now()) / 1000);
             // Un horario no es tiempo real: manda la hora prevista. Antes salía
             // "LLEGANDO" en rojo parpadeando para un bus que quizá no venía.
@@ -1423,6 +1467,13 @@
                 // del R15 10:05 a las 10:12): su tarjeta no desaparece.
                 if (enMarcha || secs < -30) return `<div class="bus-time sched">${hora}</div><div class="sched-tag">${esc(t('en marcha · salió hace {m} min', { m: Math.max(1, Math.round(-secs / 60)) }))}</div>`;
                 return `<div class="bus-time sched">${hora}</div><div class="sched-tag">${Math.max(0, Math.ceil(secs / 60))} ${t('min')} · ${t('horario')}</div>`;
+            }
+            // Copia del relé con el origen caído (X-Transport-Stale): la
+            // hora absoluta aún orienta, pero no es un directo y no se
+            // pinta «Llegando» en rojo con un dato de hace minutos.
+            if (obsoleto) {
+                const hora = new Date(arriveAt).toLocaleTimeString(lang === 'en' ? 'en-GB' : lang === 'ca' ? 'ca-ES' : 'es-ES', { hour: '2-digit', minute: '2-digit' });
+                return `<div class="bus-time sched">${hora}</div><div class="sched-tag">${t('Dato obsoleto')}</div>`;
             }
             const tag = '';
             if (secs <= 30) return `<div class="bus-time now" data-arrive="${arriveAt}">${t('Llegando')}</div>${tag}`;
@@ -1622,7 +1673,7 @@
                                 ${d.occ ? `<div class="occ-badge ${d.occ.high ? 'occ-high' : ''}">${d.occ.icon || '👥'} ${esc(d.occ.label)}${barrasCoches(d.occ.coches)}</div>` : ''}
                                 ${d.alert ? `<div class="occ-badge occ-high" title="${esc(d.alert)}">⚠️ ${esc(d.alert.length > 64 ? d.alert.slice(0, 63) + '…' : d.alert)}</div>` : ''}
                             </div>
-                            <div class="bus-eta">${etaHTML(d.arriveAt, d.sched, d.caducado, d.enMarcha)}${tight ? '<span class="catch-warn" title="Justo de tiempo llegando andando">🏃</span>' : ''}</div>
+                            <div class="bus-eta">${etaHTML(d.arriveAt, d.sched, d.caducado, d.enMarcha, d.obsoleto)}${tight ? '<span class="catch-warn" title="Justo de tiempo llegando andando">🏃</span>' : ''}</div>
                             ${d.itin ? '<div class="bus-chevron">▼</div>' : ''}
                         </div>
                         <div class="bus-itinerary" style="display:${isExpanded ? 'block' : 'none'}" onclick="event.stopPropagation()">
@@ -1670,8 +1721,8 @@
             if (avisosReq) return avisosReq;
             const pide = u => fetch(u, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
             avisosReq = Promise.all([
-                pide(`https://api.tmb.cat/v1/alerts/bus/channels/WEB?${TMB_AUTH}`),
-                pide(`https://api.tmb.cat/v1/alerts/metro/channels/WEB?${TMB_AUTH}`)
+                pide(`${RELAY}/tmb/v1/alerts/bus/channels/WEB`),
+                pide(`${RELAY}/tmb/v1/alerts/metro/channels/WEB`)
             ]).then(([bus, metro]) => {
                 const ahora = Date.now();
                 const vigente = (a, b) => (!a || a <= ahora) && (!b || ahora <= b);
@@ -1793,7 +1844,7 @@
         async function infoParadaTmb(code) {
             const k = String(code);
             if (paradaInfoMemo.has(k)) return paradaInfoMemo.get(k);
-            const pr = fetch(`https://api.tmb.cat/v1/transit/parades/${k}?${TMB_AUTH}`)
+            const pr = fetch(`${RELAY}/tmb/v1/transit/parades/${k}`)
                 .then(r => r.ok ? r.json() : null)
                 .then(d => (((d || {}).features || [])[0] || {}).properties || null)
                 .catch(() => null);
@@ -1938,8 +1989,9 @@
         // más, así que "Siguiente" salía siempre vacío
         async function liveBusArrivals(stop) {
             try {
-                const res = await fetch(`https://api.tmb.cat/v1/itransit/bus/parades/${stop.code}?${TMB_AUTH}`, { cache: 'no-store' });
+                const res = await fetch(`${RELAY}/tmb/v1/itransit/bus/parades/${stop.code}`, { cache: 'no-store' });
                 if (res.ok) {
+                    const frescura = window.FrescuraRele(res);
                     const data = await res.json();
                     const parada = ((data.parades || [])[0]) || {};
                     const out = [];
@@ -1952,7 +2004,7 @@
                             mins: Math.max(0, Math.round((buses[0].temps_arribada - Date.now()) / 60000)),
                             arriveAt: buses[0].temps_arribada,
                             next: buses[1] ? t('Siguiente: {t} · en {m} min', { t: fmtTime(buses[1].temps_arribada), m: Math.max(0, Math.round((buses[1].temps_arribada - Date.now()) / 60000)) }) : null,
-                            occ: null, idBus: buses[0].id_bus,
+                            occ: null, idBus: buses[0].id_bus, obsoleto: frescura.obsoleto,
                             alert: (rampa && rampa !== 'SENSE_INCIDENCIA' && sinEscaleras()) ? t('rampa con incidencia') : undefined,
                             itinKey: `bus:${l.codi_linia}${l.id_sentit}`,
                             itin: { mode: 'bus', routeId: `${l.codi_linia}${l.id_sentit}`, stopCode: stop.code, idBus: buses[0].id_bus }
@@ -1961,14 +2013,17 @@
                     if (out.length) return out;
                 }
             } catch { /* si iTransit falla, iBus */ }
-            const res = await fetch(`https://api.tmb.cat/v1/ibus/stops/${stop.code}?${TMB_AUTH}`, { cache: 'no-store' });
+            const res = await fetch(`${RELAY}/tmb/v1/ibus/stops/${stop.code}`, { cache: 'no-store' });
             if (!res.ok) throw new Error(t('Parada de bus no encontrada en TMB.'));
+            const frescura = window.FrescuraRele(res);
             const data = await res.json();
-            const now = Date.now();
+            // «t-in-s» es relativo a cuando nació el dato, no a cuando
+            // nos lo sirven de una caché: se fecha desde frescura.desde.
             return (data.data.ibus || []).map(b => ({
                 line: b.line, color: busColor(b.line), dest: b.destination,
-                mins: b['t-in-min'], arriveAt: now + (b['t-in-s'] || b['t-in-min'] * 60) * 1000,
-                next: null, occ: null,
+                mins: Math.max(0, Math.round((frescura.desde + (b['t-in-s'] || b['t-in-min'] * 60) * 1000 - Date.now()) / 60000)),
+                arriveAt: frescura.desde + (b['t-in-s'] || b['t-in-min'] * 60) * 1000,
+                next: null, occ: null, obsoleto: frescura.obsoleto,
                 itinKey: `bus:${b.routeId}`, itin: { mode: 'bus', routeId: b.routeId, stopCode: stop.code }
             }));
         }
@@ -2146,6 +2201,10 @@
                 { start: today, off: 0, active: new Set(data.dates[key(today)] || []) },
                 { start: yesterday, off: 1440, active: new Set(data.dates[key(yesterday)] || []) }
             ];
+            const fechas = Object.keys(data.dates || {}).sort();
+            if (fechas.length && fechas[fechas.length - 1] < key(today)) {
+                avisaHorarioCaducado(mode, fechas[fechas.length - 1]);
+            }
 
             const found = [];
             groups.forEach(([li, hi, svc, mins]) => {
@@ -2249,13 +2308,28 @@
         }
 
         async function tmbSchedArrivals(stop, horizon = 120) {
+            // Enlace con varios códigos: el horario de CADA andén, cada
+            // salida con el suyo. «m220,320» no existía en la lista y la
+            // cercanía elegía un andén cualquiera de la estación.
+            const ids = stop.type === 'metro' && String(stop.id || '').includes(',')
+                ? String(stop.id).split(',').map(s => s.trim()).filter(Boolean) : null;
+            if (ids && ids.length > 1) {
+                const tandas = await Promise.all(ids.map(id =>
+                    tmbSchedArrivals({ ...stop, id }, horizon).catch(() => [])));
+                const vistas = new Set();
+                return tandas.flat().filter(d => {
+                    const k = d.line + '|' + d.dest + '|' + d.arriveAt + '|' + (d.itin && d.itin.code);
+                    return !vistas.has(k) && vistas.add(k);
+                }).sort((a, b) => a.arriveAt - b.arriveAt);
+            }
             const st = await tmbStopFor(stop);
             if (!st) return [];
             const data = await tmbShard(st[4]);
             const groups = data && data.stops && data.stops[st[0]];
             if (!groups) return [];
             return shardDepartures(data, groups, horizon, 'tmbs')
-                .map(d => ({ ...d, itin: { ...d.itin, code: st[0] } }));
+                .map(d => ({ ...d, itin: { ...d.itin, code: st[0], stopName: stop.name,
+                    vehiculo: String(st[0]).startsWith('m') ? 'metro' : null } }));
         }
 
         // Deja el horario de la zona guardado para cuando no haya cobertura: el
@@ -2319,6 +2393,7 @@
                     const buf = new Uint8Array(await res.arrayBuffer());
                     // un proxy caído devuelve "error code: 522" con un 200 encima
                     if (buf.length <= 512) throw new Error('vacío');
+                    buf.frescura = window.FrescuraRele(res);
                     return buf;
                 } finally { clearTimeout(timer); }
             };
@@ -2380,7 +2455,12 @@
                         }
                     }
                 }
-                ambRtCache = { t: Date.now(), idx };
+                // Fechada cuando nació el feed, no al recibirlo: una copia
+                // stale de hace 2 min no pasa el filtro de «<60 s» de abajo
+                // y la parada degrada a horario, en vez de rejuvenecerse
+                // en cada refresco.
+                ambRtCache = { t: (buf && buf.frescura) ? buf.frescura.desde : Date.now(),
+                               obsoleto: !!(buf && buf.frescura && buf.frescura.obsoleto), idx };
                 return idx;
             }
         }
@@ -2484,7 +2564,7 @@
                     suyas.forEach(c => (paradas.get(c) || paradas.set(c, []).get(c)).push(aviso));
                 }
             }
-            ambAlertsCache = { t: Date.now(), idx, paradas };
+            ambAlertsCache = { t: (buf && buf.frescura) ? buf.frescura.desde : Date.now(), idx, paradas };
             return idx;
         }
 
@@ -2500,12 +2580,16 @@
             try {
                 const r = await fetch(`${RELAY}/amb/stops/${encodeURIComponent(code)}/realtimes`, { signal: ctrl.signal });
                 if (!r.ok) return null;
+                const frescura = window.FrescuraRele(r);
                 const d = await r.json();
                 const v = (d.times || []).map(x => ({
                     line: x.lineCode, dest: x.destination,
-                    at: x.time || (Date.now() + (x.arrivalTime || 0) * 1000)
+                    // arrivalTime relativo se fecha desde que nació el dato
+                    at: x.time || (frescura.desde + (x.arrivalTime || 0) * 1000)
                 }));
-                ambVivoCache.set(code, { t: Date.now(), v });
+                v.obsoleto = frescura.obsoleto;
+                v.frescura = frescura;   // estimados fecha el dato con esto
+                ambVivoCache.set(code, { t: frescura.desde, v });
                 return v;
             } catch { return null; } finally { clearTimeout(timer); }
         }
@@ -2534,7 +2618,8 @@
                     dest: f.dest,
                     mins: Math.max(0, Math.round((f.at - now) / 60000)), arriveAt: f.at, sched: false,
                     next: items[1] ? t('Siguiente: {m} min', { m: Math.max(1, Math.round((items[1].at - now) / 60000)) }) : null,
-                    occ: { icon: '📡', label: t('En directo'), high: false },
+                    obsoleto: !!vivo.obsoleto,
+                    occ: { icon: '📡', label: t(vivo.obsoleto ? 'Dato obsoleto' : 'En directo'), high: false },
                     itinKey: `amb:${f.line}:${f.dest}`,
                     itin: prog ? prog.itin : { mode: 'amb', line: f.line, head: f.dest, code }
                 });
@@ -2587,8 +2672,10 @@
                     d.arriveAt = real;
                     d.mins = Math.max(0, Math.round((real - Date.now()) / 60000));
                     d.sched = false;                                  // ya no es "horario"
+                    d.obsoleto = !!ambRtCache.obsoleto;
                     // sin retraso deducido: casar por cercanía no dice qué expedición es
-                    d.occ = { icon: '📡', label: t('En directo'), high: false };
+                    d.occ = d.obsoleto ? { icon: '📡', label: t('Dato obsoleto'), high: false }
+                                       : { icon: '📡', label: t('En directo'), high: false };
                 });
                 deps.sort((a, b) => a.arriveAt - b.arriveAt);
             }
@@ -2680,11 +2767,16 @@
             let allData = [];
             
             try {
-                const requests = ids.map(id => fetch(`https://api.tmb.cat/v1/imetro/estacions/${id}?${TMB_AUTH}`, { cache: 'no-store' }).then(r => r.ok ? r.json() : null));
+                const requests = ids.map(id => fetch(`${RELAY}/tmb/v1/imetro/estacions/${id}`, { cache: 'no-store' })
+                    .then(async r => r.ok ? { vias: await r.json(), frescura: window.FrescuraRele(r) } : null));
                 const results = await Promise.allSettled(requests);
-                results.forEach(res => {
-                    if (res.status === 'fulfilled' && Array.isArray(res.value)) {
-                        allData = allData.concat(res.value);
+                results.forEach((res, k) => {
+                    if (res.status === 'fulfilled' && res.value && Array.isArray(res.value.vias)) {
+                        // Cada andén conserva SU código: juntarlos y quedarse
+                        // con «220,320» hacía que el recorrido no encontrara
+                        // tu estación y cayese a la primera de la línea. Y cada
+                        // vía conserva la frescura de SU respuesta del relé.
+                        allData = allData.concat(res.value.vias.map(via => ({ ...via, _stationId: ids[k], _frescura: res.value.frescura })));
                     }
                 });
             } catch {}
@@ -2698,8 +2790,9 @@
                 throw new Error(t('Esta estación no ofrece tiempos en tiempo real (líneas automáticas L9/L10).'));
             }
             prefetchTmbSched(stop);
-            const now = Date.now();
             return data.filter(via => via.propers_trens && via.propers_trens.length > 0).map(via => {
+                // temps_restant es relativo a cuando nació el dato
+                const frescura = via._frescura || { obsoleto: false, desde: Date.now() };
                 // ojo: la variable no puede llamarse t, que es la función de traducción
                 const trens = via.propers_trens;
                 // TMB manda lo lleno que viene el tren y cada uno de sus coches
@@ -2709,12 +2802,15 @@
                     : (via.ocupacio_estacio_sortida && via.ocupacio_estacio_sortida.percentatge_ocupacio);
                 return {
                     line: trens[0].nom_linia, color: metroColor(trens[0].nom_linia), dest: trens[0].desti_trajecte,
-                    mins: Math.max(0, Math.round(trens[0].temps_restant / 60)),
-                    arriveAt: now + trens[0].temps_restant * 1000,
-                    next: trens[1] ? t('Siguiente: {m} min', { m: Math.max(1, Math.round(trens[1].temps_restant / 60)) }) : null,
+                    mins: Math.max(0, Math.round((frescura.desde + trens[0].temps_restant * 1000 - Date.now()) / 60000)),
+                    arriveAt: frescura.desde + trens[0].temps_restant * 1000,
+                    obsoleto: frescura.obsoleto,
+                    next: trens[1] ? t('Siguiente: {m} min', { m: Math.max(1, Math.round((frescura.desde + trens[1].temps_restant * 1000 - Date.now()) / 60000)) }) : null,
                     occ: occPct > 0 ? { label: t('Ocupación ~{p}%', { p: occPct }), high: occPct >= 70, coches } : null,
                     itinKey: `metro:${via.codi_linia}:${via.codi_via}`,
-                    itin: { mode: 'metro', lineCode: via.codi_linia, line: trens[0].nom_linia, stationId: stop.id }
+                    itin: { mode: 'metro', lineCode: via.codi_linia, line: trens[0].nom_linia,
+                            stationId: via._stationId || stop.id, stationIds: stop.id,
+                            codiVia: via.codi_via, dest: trens[0].desti_trajecte, stopName: stop.name }
                 };
             });
         }
@@ -2734,6 +2830,7 @@
                     if (!res.ok) throw new Error(res.status);
                     const j = await res.json();
                     if (!Array.isArray(j)) throw new Error('formato');
+                    j.frescura = window.FrescuraRele(res);
                     return j;
                 } finally { clearTimeout(timer); }
             };
@@ -2776,6 +2873,7 @@
             const dias = [];
             if (d.hoy.fecha === clave(hoy0)) dias.push({ e: cerca(d.hoy), inicio: hoy0, off: 0 });
             if (d.ayer && d.ayer.fecha === clave(ayer0)) dias.push({ e: cerca(d.ayer), inicio: ayer0, off: 1440 });
+            if (!dias.length) avisaHorarioCaducado('TRAM', d.hoy.fecha);
             // un tranvía que termina en esta misma parada no se puede coger
             // (los destinos van con el nombre de AMB, «Ciutadella|V.O.»: se compara con
             // ese y con el de la app, «Ciutadella | Vila Olímpica»)
@@ -2807,7 +2905,7 @@
                     next: ts[1] ? t('Siguiente: {t}', { t: new Date(ts[1]).toTimeString().slice(0, 5) }) : null,
                     occ: null,
                     itinKey: `tram:${linea}:${dest}`,
-                    itin: { mode: 'tram', lineId: parseInt(linea.replace(/\D/g, ''), 10), stopName: stop.name }
+                    itin: { mode: 'tram', lineId: parseInt(linea.replace(/\D/g, ''), 10), stopName: stop.name, dest }
                 };
             }).sort((a, b) => a.arriveAt - b.arriveAt);
             // la parada está en el horario de hoy pero sin ningún tranvía: cortada
@@ -2832,7 +2930,7 @@
             if (tramLiveCache && Date.now() - tramLiveCache.t < 15000) return Promise.resolve(tramLiveCache.data);
             // varias paradas a la vez comparten una sola descarga
             return tramLiveInflight || (tramLiveInflight = fetchTramProxy('stopTimes')
-                .then(data => { tramLiveCache = { t: Date.now(), data }; return data; })
+                .then(data => { tramLiveCache = { t: data.frescura ? data.frescura.desde : Date.now(), data }; return data; })
                 .finally(() => { tramLiveInflight = null; }));
         }
 
@@ -2875,11 +2973,15 @@
                 const when = new Date(String(t.arrivalTime).replace(' ', 'T')).getTime();
                 if (isNaN(when) || when < now - 30000) return;
                 const k = `${t.lineName}|${t.destination}`;
-                (groups[k] = groups[k] || []).push({ when, occ: t.occupancy });
+                // El andén (ida/vuelta) y el destino entero viajan con la
+                // salida: partir la clave por «|» mutilaba destinos como
+                // «Ciutadella | Vila Olímpica» y el sentido se perdía.
+                (groups[k] = groups[k] || []).push({ when, occ: t.occupancy, code: t.code,
+                    lineRaw: t.lineName, dest: t.destination });
             });
-            return Object.entries(groups).map(([k, items]) => {
+            return Object.values(groups).map(items => {
                 items.sort((a, b) => a.when - b.when);
-                const [lineRaw, dest] = k.split('|');
+                const { lineRaw, dest } = items[0];
                 // el open data mandaba «5» y ahora manda «T5»: con la T delante fija
                 // salía «TT5» y el recorrido de la línea no se encontraba
                 const lineName = String(lineRaw).replace(/^T/i, '');
@@ -2887,10 +2989,12 @@
                     line: 'T' + lineName, color: TRAM_COLOR, dest,
                     mins: Math.max(0, Math.round((items[0].when - now) / 60000)),
                     arriveAt: items[0].when,
+                    obsoleto: !!(all.frescura && all.frescura.obsoleto),
                     next: items[1] ? t('Siguiente: {m} min', { m: Math.max(1, Math.round((items[1].when - now) / 60000)) }) : null,
                     occ: TRAM_OCC[items[0].occ] || null,
                     itinKey: `tram:${lineName}:${dest}`,
-                    itin: { mode: 'tram', lineId: parseInt(lineName, 10), stopName: stop.name }
+                    itin: { mode: 'tram', lineId: parseInt(lineName, 10), stopName: stop.name,
+                            dest, stopCode: items[0].code }
                 };
             });
         }
@@ -3687,8 +3791,8 @@
 
         async function planAt(origin, dest, whenMs) {
             const d = new Date(whenMs), p2 = n => String(n).padStart(2, '0');
-            const url = `https://api.tmb.cat/v1/planner/plan?${TMB_AUTH}` +
-                `&fromPlace=${origin.lat},${origin.lon}&toPlace=${dest.lat},${dest.lon}` +
+            const url = `${RELAY}/tmb/v1/planner/plan` +
+                `?fromPlace=${origin.lat},${origin.lon}&toPlace=${dest.lat},${dest.lon}` +
                 `&mode=TRANSIT,WALK&numItineraries=3&locale=es&showIntermediateStops=true` +
                 `&date=${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${d.getFullYear()}&time=${p2(d.getHours())}:${p2(d.getMinutes())}`;
             return (await planPedido(url)).filter(x => x.legs.some(l => l.transitLeg));
@@ -3967,8 +4071,8 @@
             if (accesosReq) return accesosReq;
             const pide = u => fetch(u, { cache: 'no-store' }).then(r => r.ok ? r.json() : null);
             accesosReq = Promise.all([
-                pide(`https://api.tmb.cat/v1/transit/linies/metro/estacions?${TMB_AUTH}`),
-                pide(`https://api.tmb.cat/v1/transit/linies/metro/estacions/accessos?${TMB_AUTH}`)
+                pide(`${RELAY}/tmb/v1/transit/linies/metro/estacions`),
+                pide(`${RELAY}/tmb/v1/transit/linies/metro/estacions/accessos`)
             ]).then(([estaciones, accesos]) => {
                 const e = {};
                 ((estaciones || {}).features || []).forEach(f => {
@@ -4082,7 +4186,7 @@
 
         async function getMetroLineCodes() {
             if (metroLineCodes) return metroLineCodes;
-            const res = await fetch(`https://api.tmb.cat/v1/transit/linies/metro?${TMB_AUTH}`);
+            const res = await fetch(`${RELAY}/tmb/v1/transit/linies/metro`);
             if (!res.ok) throw new Error(t('Línea no disponible'));
             const data = await res.json();
             metroLineCodes = {};
@@ -4194,7 +4298,7 @@
             await Promise.all(codigos.map(async c => {
                 const id = c.replace(/^m/, '');
                 try {
-                    const res = await fetch(`https://api.tmb.cat/v1/imetro/estacions/${id}?${TMB_AUTH}`);
+                    const res = await fetch(`${RELAY}/tmb/v1/imetro/estacions/${id}`);
                     if (res.ok) vivo.set(c, await res.json());
                 } catch { /* una estación sin datos no rompe el resto */ }
             }));
@@ -4428,6 +4532,7 @@
                 else if (d.itin.mode === 'hbus') nodes = await hbusItinerary(d.itin);
                 else if (d.itin.mode === 'rsched') nodes = await hbusItinerary(d.itin, ensureRenfeMD);
                 else if (d.itin.mode === 'fgcsched') nodes = await hbusItinerary(d.itin, ensureFgcSched);
+                else if (d.itin.mode === 'cat') nodes = await catItinerary(d.itin);
                 else if (d.itin.mode === 'nap') nodes = await napItinerary(d.itin, d);
                 else if (d.itin.mode === 'tram') nodes = await tramItinerary(d.itin);
                 else throw new Error(t('No encuentro el recorrido de esta línea.'));
@@ -4438,11 +4543,15 @@
 
                 // ¿DESDE QUÉ PARADA DEL RECORRIDO SE PUEDE BAJAR? Las que están
                 // por delante de donde estás. Si el recorrido no sabe marcar tu
-                // parada (sin 📍), se dan por buenas todas menos la primera.
+                // parada, se dice: caer al índice 0 te dejaba esperando en la
+                // cabecera de la línea (Paral·lel yendo a Sagrada Família).
                 const iAqui = nodes.findIndex(n => n.hl);
+                if (iAqui < 0 || iAqui >= nodes.length - 1)
+                    throw new Error(t('No he podido situar tu parada en este recorrido.'));
                 window._itin = { key: d.itinKey, nodes, linea: d.line, dest: d.dest, color: d.color,
-                    modo: d.itin.mode, vehiculo: d.itin.vehiculo, arriveAt: d.arriveAt, enMarcha: !!d.enMarcha,
-                    origenIdx: iAqui >= 0 ? iAqui : 0 };
+                    modo: d.itin.mode, vehiculo: d.itin.vehiculo, arriveAt: d.arriveAt,
+                    enMarcha: !!d.enMarcha, caducado: !!d.caducado,
+                    origenIdx: iAqui };
 
                 // Nada de entrar a bordo sin elegir parada: «ya voy dentro»
                 // es una casilla de la pantalla de bajada, no un atajo que se
@@ -4453,7 +4562,7 @@
                 nodes.forEach((n, i) => {
                     const isFirst = i === 0, isLast = i === nodes.length - 1;
                     const dotColor = isFirst ? '#da291c' : (isLast ? '#0a8f4e' : d.color);
-                    const porDelante = i > (iAqui >= 0 ? iAqui : 0);
+                    const porDelante = i > iAqui;
                     latlngs.push([n.lat, n.lon]);
                     const mk = L.circleMarker([n.lat, n.lon], {
                         keyboard: false,
@@ -4484,12 +4593,20 @@
                 // Y el «ya voy dentro», que vivía en la pantalla quitada. Sin
                 // él, quien ya está subido no tiene manera de decirlo y la app
                 // le pide un OK para subir a un vehículo en el que ya va.
-                if (iAqui >= 0 ? nodes.length > iAqui + 1 : nodes.length > 1) {
+                if (nodes.length > iAqui + 1) {
                     html += `<div class="itin-pie"><button type="button" class="coger-dentro" onclick="marcaYaDentro()">`
                          + `${esc(t('Ya voy dentro'))}</button></div>`;
                 }
 
-                L.polyline(latlngs, { color: d.color, weight: 5, opacity: .75 }).addTo(routeLayer);
+                // Por la línea real si está registrada; si no, discontinuo
+                // con aviso. Unir paradas en sólido era una línea falsa.
+                const trazoItin = window.Viaje && window.Viaje.puntosDelTramo
+                    ? window.Viaje.puntosDelTramo(nodes.filter(n => n.lat != null), d.line, d.itin.mode) : latlngs;
+                const sinTrazoItin = trazoItin._trazado !== 'real';
+                const capaItin = L.polyline(trazoItin, sinTrazoItin
+                    ? { color: d.color, weight: 4, opacity: .45, dashArray: '3,9' }
+                    : { color: d.color, weight: 5, opacity: .75 }).addTo(routeLayer);
+                if (sinTrazoItin) capaItin.bindPopup(`<b>${esc(d.line || '')}</b><br><small>${esc(t('Sin trazado en los datos: recorrido aproximado entre paradas'))}</small>`);
                 map.fitBounds(routeLayer.getBounds(), { padding: [25, 25] });
 
                 itineraryDiv.innerHTML = html;
@@ -4498,10 +4615,16 @@
                 // lista de aquí abajo se queda para ver el recorrido con el
                 // mapa al lado, pero la pregunta «¿dónde bajas?» la hace una
                 // sola pantalla en toda la app, venga de donde venga.
-                const iSube = iAqui >= 0 ? iAqui : 0;
+                const iSube = iAqui;
                 if (nodes.length > iSube + 1) abreDondeBajas({
+                    // La hora REAL de esta salida y su caducidad van con la
+                    // selección: sin ellas el directo se reanclaba a «ahora»
+                    // (R16 de las 12:35 enseñado saliendo a las 12:14).
                     info: { linea: d.line, destino: d.dest, color: d.color,
-                            modo: d.itin.mode, clave: (d.itin && d.itin.vehClave) || null },
+                            modo: d.itin.mode, vehiculo: d.itin.vehiculo,
+                            arriveAt: d.arriveAt, caducado: !!d.caducado,
+                            enMarcha: !!d.enMarcha, desdeParada: true,
+                            clave: (d.itin && d.itin.vehClave) || null },
                     nodes, sube: iSube
                 }, true);
             } catch (err) {
@@ -4521,27 +4644,32 @@
            recalcular ni mandarte a coger otro. Arranca el guiado en espera
            en tu parada y, cuando subas, pulsas OK («Ja he pujat») y pasas
            a bordo de esa línea hasta tu parada. */
-        // v223: tocar la parada YA BASTA. Antes esto abría un diálogo de tres
-        // botones («Sí, este mismo» / «Ya voy en él» / «No») que solo existía
-        // en este camino: si habías llegado por la ficha del vehículo, no
-        // había ninguna confirmación. Un toque de más para confirmar algo que
-        // acabas de tocar a propósito es fricción, y dentro de un tren en
-        // marcha un diálogo se cierra sin querer. Si te equivocas, cerrar el
-        // viaje es un toque.
+        // La regla de Josep, que v223 se llevó por delante: parada ->
+        // transporte -> destino en ese mismo transporte se CONFIRMA
+        // («Sí, aquest mateix» / «Ja hi vaig» / «No») y solo entonces
+        // arranca, directo en ese transporte y con tu OK al embarcar.
+        // Autoarrancar al tocar la parada te metía en un viaje que no
+        // habías confirmado, sin salida clara si te habías equivocado.
         function bajarEnParada(i, desdeMapa) {
             const it = window._itin;
             if (!it || !it.nodes[i]) return;
             if (desdeMapa && typeof map !== 'undefined' && map.closePopup) map.closePopup();
-            // v234: por donde pasaba la pantalla de «¿dónde bajas?», que hace
-            // más cosas que este camino: fija el viaje a ESE vehículo, lo
-            // enfoca y le abre la ficha con la cuenta hasta tu parada. Al
-            // quitar la pantalla, tocar la parada tiene que seguir haciendo
-            // todo eso, no la mitad.
-            if (cogerSel && cogerSel.nodes === it.nodes && i > cogerSel.sube) {
-                eligeDestinoCoger(i);
+            if (it.caducado) {
+                showToast(t('Horario caducado: se puede mirar, pero no arranca ninguna guía de hoy.'));
                 return;
             }
-            confirmaParadaBajada(i);
+            abreConfirmacionEmbarque({
+                linea: it.linea, destino: it.dest, color: it.color,
+                bajada: it.nodes[i].name,
+                alConfirmar: yaSubido => {
+                    // v234: por el camino completo de «¿dónde bajas?»
+                    // (fija ESE vehículo y su cuenta), no la mitad.
+                    if (cogerSel && cogerSel.nodes === it.nodes && i > cogerSel.sube) {
+                        eligeDestinoCoger(i, yaSubido);
+                    } else if (yaSubido) confirmaParadaBajada(i, true);
+                    else confirmaParadaBajada(i);
+                }
+            });
         }
 
         const mismoSitio = (a, b) => {
@@ -4559,15 +4687,20 @@
             const it = window._itin;
             const n = it && it.nodes[i];
             if (!n) return;
-            const modo = it.modo === 'nap'
-                ? ({ tren: 'RAIL', metro: 'SUBWAY', tram: 'TRAM', ferry: 'FERRY' }[it.vehiculo] || 'BUS')
-                : ({ metro: 'SUBWAY', tram: 'TRAM', train: 'RAIL', fgc: 'RAIL',
-                     rsched: 'RAIL', fgcsched: 'RAIL' }[it.modo] || 'BUS');
+            const modo = Viaje.modoDeTransporte(it.modo, it.vehiculo);
             const directo = window.Viaje && Viaje.itinerarioDirecto({
                 linea: it.linea, dest: it.dest, color: it.color, mode: modo,
-                nodes: it.nodes, desde: it.origenIdx || 0, hasta: i, arriveAt: it.arriveAt
+                nodes: it.nodes, desde: it.origenIdx, hasta: i, arriveAt: it.arriveAt,
+                caducado: !!it.caducado, vehiculo: it.vehiculo, modo: it.modo
             });
-            if (!directo) { planTo(n.lat, n.lon, n.name); return; } // no va por delante: planificador general
+            // Sin directo no se recalcula a otro transporte: se dice y te
+            // quedas donde estabas, con la ficha abierta para elegir tú.
+            if (!directo) {
+                showToast(t(it.caducado
+                    ? 'Horario caducado: se puede mirar, pero no arranca ninguna guía de hoy.'
+                    : 'No he podido situar tu parada en este recorrido.'));
+                return;
+            }
             // Feedback visible inmediato y panel fuera antes de que
             // startTrip termine de preparar la guía: el toque se nota ya.
             showToast(t(yaSubido
@@ -4678,12 +4811,55 @@
 
         function cierraCoger() {
             cogerSel = null;
+            confirmacionPendiente = null;
             yaDentro = false;
             if (cogerEl) { cogerEl.hidden = true; cogerEl.innerHTML = ''; }
             if (document.body && document.body.classList)
                 document.body.classList.remove('coger-abierta');
         }
         window.cierraCoger = cierraCoger;
+
+        // Confirmación de embarque de parada -> transporte -> destino, en
+        // la misma sheet y con salida clara: «No» (o la ✕) te devuelve al
+        // recorrido sin arrancar nada. La ficha del vehículo se cierra
+        // antes: nunca queda detrás de la pregunta ni de la guía.
+        let confirmacionPendiente = null;
+        function cierraConfirmacionEmbarque() {
+            confirmacionPendiente = null;
+            if (cogerEl) { cogerEl.hidden = true; cogerEl.innerHTML = ''; }
+            if (document.body && document.body.classList)
+                document.body.classList.remove('coger-abierta');
+        }
+        window.cierraConfirmacionEmbarque = cierraConfirmacionEmbarque;
+        function confirmaEmbarquePendiente(yaSubido) {
+            const pendiente = confirmacionPendiente;
+            cierraConfirmacionEmbarque();
+            if (pendiente) return pendiente(!!yaSubido);
+        }
+        window.confirmaEmbarquePendiente = confirmaEmbarquePendiente;
+        function abreConfirmacionEmbarque({ linea, destino, color, bajada, alConfirmar }) {
+            confirmacionPendiente = alConfirmar;
+            if (window.Fichas && window.Fichas.cierraVehiculo) window.Fichas.cierraVehiculo();
+            if (typeof map !== 'undefined' && map && map.closePopup) map.closePopup();
+            const el = aseguraCogerEl();
+            const pregunta = t('¿Coges el {l} hacia {d} y bajas en {x}?',
+                { l: linea || '', d: destino || bajada, x: bajada });
+            el.setAttribute('aria-label', pregunta);
+            el.innerHTML =
+                `<button type="button" class="coger-cerrar" aria-label="${esc(t('Cerrar'))}" onclick="cierraConfirmacionEmbarque()">✕</button>`
+                + '<div class="coger-cab">'
+                + `<span class="coger-linea" style="--c:${esc(color || '#333')}">${esc(linea || '')}</span>`
+                + `<div class="coger-tit">${esc(pregunta)}</div>`
+                + '</div>'
+                + `<div class="coger-lista"><div class="coger-sube" style="margin:0; text-align:left">${esc(t('Cuando subas al {l}, pulsa OK y empieza tu trayecto hasta {x}. Sin recalcular ni cambiar de transporte.', { l: linea || '', x: bajada }))}</div>`
+                + `<button type="button" class="coger-dest" onclick="confirmaEmbarquePendiente(false)"><span class="coger-dest-n">${esc(t('Sí, este mismo'))}</span></button>`
+                + `<button type="button" class="coger-dest" onclick="confirmaEmbarquePendiente(true)"><span class="coger-dest-n">${esc(t('Ya voy en él'))}</span></button>`
+                + `<button type="button" class="coger-dest" onclick="cierraConfirmacionEmbarque()"><span class="coger-dest-n">${esc(t('No'))}</span></button>`
+                + '</div>';
+            el.hidden = false;
+            if (document.body && document.body.classList)
+                document.body.classList.add('coger-abierta');
+        }
 
         // v223: UNA SOLA PANTALLA DE «¿DÓNDE BAJAS?».
         // Antes había tres maneras de hacer exactamente lo mismo -elegir en
@@ -4794,19 +4970,34 @@
         window.cogerVehiculo = cogerVehiculo;
 
         // Toque 2: destino elegido -> viaje directo en espera, OK al subir.
-        async function eligeDestinoCoger(i) {
+        async function eligeDestinoCoger(i, yaSubido) {
             const sel = cogerSel;
             const n = sel && sel.nodes[i];
             if (!sel || !n || !(i > sel.sube)) return;
+            if (sel.info.caducado) {
+                showToast(t('Horario caducado: se puede mirar, pero no arranca ninguna guía de hoy.'));
+                return;
+            }
+            // La salida real de TU parada: la del nodo si el vehículo la
+            // trae, si no la de la tarjeta elegida. Antes solo se miraba
+            // `en`/`eta`, que un horario con horaMin no tiene, y el viaje
+            // nacía anclado a «ahora» con todas las paradas desplazadas.
+            const nSube = sel.nodes[sel.sube] || {};
+            const horaSubida = [nSube.en, nSube.arrival, sel.info.arriveAt, sel.info.eta]
+                .find(x => Number.isFinite(x)) || null;
             const directo = window.Viaje && Viaje.itinerarioDirecto({
                 linea: sel.info.linea, dest: sel.info.destino, color: sel.info.color,
-                mode: sel.info.modo || 'BUS', nodes: sel.nodes,
+                mode: Viaje.modoDeTransporte(sel.info.modo, sel.info.vehiculo),
+                modo: sel.info.modo, vehiculo: sel.info.vehiculo, nodes: sel.nodes,
                 desde: sel.sube, hasta: i,
-                arriveAt: sel.nodes[sel.sube].en || sel.info.eta || null
+                arriveAt: horaSubida, caducado: !!sel.info.caducado
             });
-            const dentro = yaDentro;
+            const dentro = yaSubido != null ? !!yaSubido : yaDentro;
             cierraCoger();
-            if (!directo) return;
+            if (!directo) {
+                showToast(t('No he podido situar tu parada en este recorrido.'));
+                return;
+            }
             // De qué vehículo es este viaje: sin esto, la pantalla de espera
             // no sabe a cuál de los trenes de la línea mirarle la cuenta.
             // v232: si la salida no traía vehículo (el caso normal del bus:
@@ -4816,7 +5007,7 @@
             const nSube0 = sel.nodes[sel.sube] || {};
             directo._vehClave = (sel.info && sel.info.clave)
                 || claveDelQueEsperas(sel.info && sel.info.linea, nSube0.name,
-                    nSube0.en || (sel.info && sel.info.eta) || null)
+                    horaSubida)
                 || null;
             // Si has dicho que ya vas dentro, no se te pide ningún OK: el
             // viaje arranca a bordo.
@@ -4833,7 +5024,7 @@
             // esperar: el viaje manda y el mapa se queda en tu posición.
             if (!dentro) {
                 const dondeSubes = nSube0.name || (sel.info && sel.info.parada) || '';
-                const cuando = nSube0.en || (sel.info && sel.info.eta) || null;
+                const cuando = horaSubida;
                 if (directo._vehClave) enfocaElQueEsperas(directo._vehClave, dondeSubes, cuando);
                 else enganchaCuandoAparezca(directo, sel.info && sel.info.linea, dondeSubes, cuando);
             } else limpiaEspera();
@@ -4986,8 +5177,9 @@
             const shapeRows = [...byShape.values()].sort((a, b) => b.length - a.length)[0];
             if (!shapeRows || shapeRows.length < 2) throw new Error(t('No tengo el recorrido de este tren ahora mismo.'));
             const me = shapeRows.find(r => r.parent_station === itin.code);
+            if (!me) throw new Error(t('No he podido situar tu parada en este recorrido.'));
             const nodes = shapeRows
-                .filter(r => !me || r.stop_sequence >= me.stop_sequence)
+                .filter(r => r.stop_sequence >= me.stop_sequence)
                 .map(r => ({ name: r.stop_name, lat: r.stop_lat, lon: r.stop_lon, hl: r.parent_station === itin.code }));
             if (nodes.length < 2) throw new Error(t('No tengo el recorrido de este tren ahora mismo.'));
             nodes[nodes.length - 1].hl = true;
@@ -5006,6 +5198,36 @@
             return tmbLinesReq;
         }
 
+        // Recorrido CAT: patrón de cat-bus/lines.json (línea+destino+paradas
+        // en orden). mode='cat' no lo manejaba nadie: tocar un bus catalán
+        // acababa en «No encuentro el recorrido». Si hay varios patrones con
+        // la misma línea y destino, manda el que contiene tu parada y más
+        // recorrido deja por delante, no el primero del fichero.
+        async function catItinerary(itin) {
+            const [lines, stops] = await Promise.all([ensureCatLines(), ensureCatStops()]);
+            const candidatos = ((lines && lines.r) || [])
+                .filter(r => r[0] === itin.line && r[1] === itin.head)
+                .map(r => ({ r, desde: (r[2] || []).indexOf(itin.code) }))
+                .filter(x => x.desde >= 0)
+                .sort((x, y) => (y.r[2].length - y.desde) - (x.r[2].length - x.desde));
+            const elegido = candidatos[0]
+                || ((lines && lines.r) || []).filter(r => r[0] === itin.line && r[1] === itin.head)
+                    .map(r => ({ r, desde: 0 }))[0];
+            if (!elegido) throw new Error(t('No encuentro el recorrido de esta línea.'));
+            const byCode = new Map((stops || []).map(x => [x[0], x]));
+            const deltas = elegido.r[3] || [];
+            let acum = 0;
+            const nodes = elegido.r[2].slice(elegido.desde).map((code, j, arr) => {
+                if (j) acum += deltas[elegido.desde + j - 1] || 0;
+                const x = byCode.get(code);
+                return x ? { name: x[1], lat: x[2], lon: x[3], code,
+                             hl: j === 0 || j === arr.length - 1,
+                             horaMin: itin.dep != null ? itin.dep + acum : null } : null;
+            }).filter(Boolean);
+            if (nodes.length < 2) throw new Error(t('No encuentro el recorrido de esta línea.'));
+            return nodes;
+        }
+
         async function ambItinerary(itin) {
             const esTmb = itin.mode === 'tmbs';
             const [lines, stops] = await Promise.all([
@@ -5016,7 +5238,9 @@
             if (!route) throw new Error(t('No encuentro el recorrido de esta línea.'));
             const byCode = new Map(stops.map(x => [x[0], x]));
             const from = route[2].indexOf(itin.code);
-            const nodes = route[2].slice(Math.max(0, from)).map((code, j, arr) => {
+            // Sin tu andén en ese sentido no se empieza en la cabecera.
+            if (from < 0) throw new Error(t('No he podido situar tu parada en este recorrido.'));
+            const nodes = route[2].slice(from).map((code, j, arr) => {
                 const x = byCode.get(code);
                 return x ? { name: x[1], lat: x[2], lon: x[3], hl: j === 0 || j === arr.length - 1 } : null;
             }).filter(Boolean);
@@ -5051,7 +5275,7 @@
             const up = String(nombre).toUpperCase();
             if (/^\d+$/.test(up)) return up;
             if (!busLineCodes) {
-                const res = await fetch(`https://api.tmb.cat/v1/transit/linies/bus?${TMB_AUTH}`);
+                const res = await fetch(`${RELAY}/tmb/v1/transit/linies/bus`);
                 if (!res.ok) return up;
                 const data = await res.json();
                 busLineCodes = {};
@@ -5062,7 +5286,7 @@
 
         async function busLineStops(lineCode) {
             if (busLineCache.has(lineCode)) return busLineCache.get(lineCode);
-            const res = await fetch(`https://api.tmb.cat/v1/transit/linies/bus/${lineCode}/parades?${TMB_AUTH}`);
+            const res = await fetch(`${RELAY}/tmb/v1/transit/linies/bus/${lineCode}/parades`);
             if (!res.ok) throw new Error(t('Ruta no disponible'));
             const data = await res.json();
             busLineCache.set(lineCode, data);
@@ -5086,31 +5310,45 @@
                 .sort((a, b) => a.properties.ORDRE - b.properties.ORDRE)
                 .map(f => ({
                     name: f.properties.NOM_PARADA, code: f.properties.CODI_PARADA,
-                    lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], hl: false
+                    lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0],
+                    hl: f.properties.CODI_PARADA == stopCode && f.properties.ORDRE === current.properties.ORDRE
                 }));
         }
 
-        async function metroItinerary({ lineCode, stationId }) {
-            const res = await fetch(`https://api.tmb.cat/v1/transit/linies/metro/${lineCode}/estacions?${TMB_AUTH}`);
+        async function metroItinerary({ lineCode, stationId, stationIds, dest, stopName }) {
+            const res = await fetch(`${RELAY}/tmb/v1/transit/linies/metro/${lineCode}/estacions`);
             if (!res.ok) throw new Error(t('Línea no disponible'));
             const data = await res.json();
             if (!data.features || data.features.length === 0) throw new Error(t('Línea no disponible'));
-            return data.features
+            const nodes = data.features
                 .sort((a, b) => a.properties.ORDRE_ESTACIO - b.properties.ORDRE_ESTACIO)
                 .map(f => ({
-                    name: f.properties.NOM_ESTACIO,
+                    name: f.properties.NOM_ESTACIO, code: f.properties.CODI_ESTACIO,
                     lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0],
-                    hl: f.properties.CODI_ESTACIO == stationId,
+                    hl: false,
                     // PICTO_GRUP ("L2L3L4") lista las líneas que paran en la estación
                     lines: (String(f.properties.PICTO_GRUP || '').match(/L\d+[NS]?|FM/g) || [])
                         .map(l => [l, metroColor(l), 'M'])
                 }));
+            // La hoja de la línea la quiere entera; una salida concreta,
+            // en su sentido, desde tu andén y hasta su destino.
+            if (!dest && stationId == null) return nodes;
+            const enSentido = window.Viaje && Viaje.recorridoEnSentido(nodes, {
+                origenCodigos: [stationId, stationIds].filter(x => x != null).join(','),
+                origenNombre: stopName, destinoNombre: dest });
+            if (!enSentido) throw new Error(t('No he podido situar tu parada en este recorrido.'));
+            return enSentido;
         }
 
-        async function tramItinerary({ lineId, stopName }) {
+        async function tramItinerary({ lineId, stopName, dest }) {
             const stops = TRAM_LINES[String(lineId)];
             if (!stops) throw new Error(t('Línea no disponible'));
-            return stops.map(([name, lat, lon]) => ({ name, lat, lon, hl: name === stopName }));
+            const nodes = stops.map(([name, lat, lon]) => ({ name, lat, lon, hl: false }));
+            if (!dest && !stopName) return nodes;
+            const enSentido = window.Viaje && Viaje.recorridoEnSentido(nodes, {
+                origenNombre: stopName, destinoNombre: dest });
+            if (!enSentido) throw new Error(t('No he podido situar tu parada en este recorrido.'));
+            return enSentido;
         }
 
         // --- 11B. ¿CABEZA O COLA? EN QUÉ PARTE DEL TREN CONVIENE IR ---
@@ -5897,6 +6135,13 @@
             // tocarla mueve el mapa allí, sin exigir GPS.
             if (esCiudad(s)) { irAlLugar(i); return; }
             if (s.stop) {                          // una parada: sus llegadas
+                // Con origen manual puesto, la parada elegida es el DESTINO
+                // de la ruta, no otra ficha que se coma el origen.
+                if (origenManual && s.stop.lat != null && s.stop.lon != null) {
+                    document.getElementById('destInput').value = s.name || s.stop.name || '';
+                    planTo(s.stop.lat, s.stop.lon, s.name || s.stop.name);
+                    return;
+                }
                 document.getElementById('destInput').blur();
                 clearDest();
                 if (s.stop.lat != null) map.setView([s.stop.lat, s.stop.lon], 16);
@@ -6120,6 +6365,31 @@
             if (homePickMode) { homePickMode = false; renderHomeRow(); }
         }
 
+        // Origen manual: la parada que estás mirando, estés donde estés.
+        // Solo manda en las rutas (planTo); «usa mi ubicación» para casa
+        // sigue siendo el GPS de verdad.
+        function usaParadaComoOrigen() {
+            const s = currentStop;
+            if (!s || s.lat == null || s.lon == null) return;
+            origenManual = { lat: s.lat, lon: s.lon, name: s.name || t('Parada') };
+            abreBuscador();
+            showToast(t('Elige ahora el destino: la ruta saldrá de {x}, sin GPS.',
+                { x: origenManual.name }));
+        }
+        function quitaOrigenManual() {
+            origenManual = null;
+            if (journeyDest) closeJourney();
+        }
+        function origenDeRuta() {
+            return origenManual ? Promise.resolve(origenManual) : ensureOrigin();
+        }
+        function textoOrigenRuta() {
+            const hora = new Date().toLocaleTimeString(lang === 'en' ? 'en-GB' : lang === 'ca' ? 'ca-ES' : 'es-ES', { hour: '2-digit', minute: '2-digit' });
+            return origenManual
+                ? t('Desde {x} · {t}', { x: origenManual.name, t: hora })
+                : t('Desde tu ubicación · {t}', { t: hora });
+        }
+
         // Origen: tu GPS (lo pide si aún no lo tenemos)
         function ensureOrigin() {
             return new Promise((resolve, reject) => {
@@ -6284,7 +6554,7 @@
             // termine, y menos aún nunca porque el GPS esté tardando.
             marcaDestino(lat, lon, name);
             try {
-                const origin = await ensureOrigin();
+                const origin = await origenDeRuta();
                 journeyDest = { name: name || 'Destino', lat, lon };
                 // pedir ruta a donde ya estás acababa proponiendo metro y bus para
                 // dar la vuelta a la manzana
@@ -6526,8 +6796,8 @@ window.PENA_CLIMA = function(it) {
         // salgan a partir de esa hora (para las alternativas en pleno trayecto).
         async function gatherJourneys(origin, dest, whenMs, alAvanzar) {
             const planReq = async (mode) => {
-                let url = `https://api.tmb.cat/v1/planner/plan?${TMB_AUTH}` +
-                    `&fromPlace=${origin.lat},${origin.lon}&toPlace=${dest.lat},${dest.lon}` +
+                let url = `${RELAY}/tmb/v1/planner/plan` +
+                    `?fromPlace=${origin.lat},${origin.lon}&toPlace=${dest.lat},${dest.lon}` +
                     `&mode=${mode}&numItineraries=4&locale=es&showIntermediateStops=true`;
                 if (whenMs) {
                     const d = new Date(whenMs), p2 = n => String(n).padStart(2, '0');
@@ -6688,8 +6958,8 @@ window.PENA_CLIMA = function(it) {
                             
                             const d = new Date(leg.startTime);
                             const p2 = n => String(n).padStart(2, '0');
-                            let url = `https://api.tmb.cat/v1/planner/plan?${TMB_AUTH}` +
-                                `&fromPlace=${pt1[0]},${pt1[1]}&toPlace=${pt2[0]},${pt2[1]}` +
+                            let url = `${RELAY}/tmb/v1/planner/plan` +
+                                `?fromPlace=${pt1[0]},${pt1[1]}&toPlace=${pt2[0]},${pt2[1]}` +
                                 `&mode=TRANSIT,WALK&numItineraries=1&locale=es` +
                                 `&date=${p2(d.getMonth()+1)}-${p2(d.getDate())}-${d.getFullYear()}&time=${p2(d.getHours())}:${p2(d.getMinutes())}`;
                             
@@ -7031,7 +7301,7 @@ window.PENA_CLIMA = function(it) {
             let cached = null;
             try { cached = await window.DB.getJSON(CACHE_KEY); } catch {}
             if (cached && Date.now() - cached.t < 7 * 864e5) { metroLinesMem = cached.m; return cached.m; }
-            const res = await fetch(`https://api.tmb.cat/v1/transit/linies/metro?${TMB_AUTH}`);
+            const res = await fetch(`${RELAY}/tmb/v1/transit/linies/metro`);
             if (!res.ok) return {};
             const data = await res.json();
             const m = {};
@@ -7044,7 +7314,7 @@ window.PENA_CLIMA = function(it) {
         const metroTopoCache = new Map(); // codi_linia → [{ id, name, lat, lon }] en orden
         async function metroLineStations(lineCode) {
             if (metroTopoCache.has(lineCode)) return metroTopoCache.get(lineCode);
-            const res = await fetch(`https://api.tmb.cat/v1/transit/linies/metro/${lineCode}/estacions?${TMB_AUTH}`);
+            const res = await fetch(`${RELAY}/tmb/v1/transit/linies/metro/${lineCode}/estacions`);
             if (!res.ok) throw new Error(t('Línea de metro no disponible.'));
             const data = await res.json();
             const sts = (data.features || [])
@@ -7082,7 +7352,7 @@ window.PENA_CLIMA = function(it) {
                             // próximo tren hacia ese lado; si no hay tiempo real, espera media
                             let dep = null, est = true;
                             try {
-                                const res = await fetch(`https://api.tmb.cat/v1/imetro/estacions/${oSt.id}?${TMB_AUTH}`);
+                                const res = await fetch(`${RELAY}/tmb/v1/imetro/estacions/${oSt.id}`);
                                 const vias = res.ok ? await res.json() : null;
                                 (Array.isArray(vias) ? vias : []).forEach(v => {
                                     (v.propers_trens || []).slice(0, 3).forEach(t => {
@@ -7140,8 +7410,8 @@ window.PENA_CLIMA = function(it) {
                     const jobs = await Promise.allSettled([
                         // el planner, con tope: si tarda, bastan el bus y el metro directos
                         Promise.race([(async () => {
-                            const url = `https://api.tmb.cat/v1/planner/plan?${TMB_AUTH}` +
-                                `&fromPlace=${origin.lat},${origin.lon}&toPlace=${st.lat},${st.lon}` +
+                            const url = `${RELAY}/tmb/v1/planner/plan` +
+                                `?fromPlace=${origin.lat},${origin.lon}&toPlace=${st.lat},${st.lon}` +
                                 `&mode=TRANSIT,WALK&numItineraries=2&locale=es&showIntermediateStops=true`;
                             return (await planPedido(url)).filter(x => x.legs.some(l => l.transitLeg));
                         })(), new Promise(r => setTimeout(() => r([]), 2500))]),
@@ -7208,8 +7478,8 @@ window.PENA_CLIMA = function(it) {
             if (!egressMemo.has(k)) {
                 egressMemo.set(k, (async () => {
                     const d = new Date(whenMs), p2 = n => String(n).padStart(2, '0');
-                    const url = `https://api.tmb.cat/v1/planner/plan?${TMB_AUTH}` +
-                        `&fromPlace=${st.lat},${st.lon}&toPlace=${dest.lat},${dest.lon}` +
+                    const url = `${RELAY}/tmb/v1/planner/plan` +
+                        `?fromPlace=${st.lat},${st.lon}&toPlace=${dest.lat},${dest.lon}` +
                         `&mode=TRANSIT,WALK&numItineraries=3&locale=es&showIntermediateStops=true` +
                         `&date=${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${d.getFullYear()}&time=${p2(d.getHours())}:${p2(d.getMinutes())}`;
                     const res = await fetch(url, { cache: 'no-store' });
@@ -7240,7 +7510,7 @@ window.PENA_CLIMA = function(it) {
             const ahora = Date.now();
             let pasos = [];
             if (parada.code.startsWith('m')) {
-                const r = await fetch(`https://api.tmb.cat/v1/imetro/estacions/${parada.code.slice(1)}?${TMB_AUTH}`);
+                const r = await fetch(`${RELAY}/tmb/v1/imetro/estacions/${parada.code.slice(1)}`);
                 const vias = r.ok ? await r.json() : [];
                 // en el metro los dos sentidos comparten estación: se elige por destino
                 (Array.isArray(vias) ? vias : []).forEach(v => (v.propers_trens || []).forEach(tr => {
@@ -8109,10 +8379,11 @@ window.PENA_CLIMA = function(it) {
             document.getElementById('journeyTitle').innerText = '🧭 ' + t('A {x}', { x: journeyDest.name });
             const sub = journeyManana
                 ? t('Hoy ya no hay servicio · esto es lo primero de mañana')
-                : t('Desde tu ubicación · {t}', { t: new Date().toLocaleTimeString(lang === 'en' ? 'en-GB' : lang === 'ca' ? 'ca-ES' : 'es-ES', { hour: '2-digit', minute: '2-digit' }) });
+                : textoOrigenRuta();
             const casa = getHome();
             const aCasa = casa && Math.abs(casa.lat - journeyDest.lat) < 1e-6 && Math.abs(casa.lon - journeyDest.lon) < 1e-6;
             document.getElementById('journeySub').innerHTML = esc(sub) +
+                (origenManual ? ` · <button class="link-btn" onclick="quitaOrigenManual()">${esc(t('Quitar origen'))}</button>` : '') +
                 (aCasa ? ` · <button class="link-btn" onclick="pedirCasa()">${esc(t('Cambiar casa'))}</button>` : '');
             // la primera es la mejor, pero no siempre la que llega antes: andar
             // pesa, y la etiqueta tiene que decir la verdad
@@ -8319,7 +8590,9 @@ window.PENA_CLIMA = function(it) {
         async function ensureLegGeometry(it) {
             let changed = false;
             await Promise.all(it.legs.map(async l => {
-                if (!l.transitLeg || (l._pts && l._pts.length > 2 && l._real) || (l.legGeometry && l.legGeometry.points)) return;
+                // Traza real ya conseguida (v234 incluida) no se reemplaza
+                // por otra fuente ni por paradas unidas.
+                if (!l.transitLeg || (l._pts && l._pts.length > 1 && l._real) || (l.legGeometry && l.legGeometry.points)) return;
                 // Primero la geometría real de la línea tal como se pinta en
                 // la red: sub-polilínea entre subida y bajada. Nada de rectas
                 // entre paradas disfrazadas de línea.
@@ -8331,8 +8604,19 @@ window.PENA_CLIMA = function(it) {
                         return;
                     }
                 }
-                const stops = await legStops(l).catch(() => null);
-                if (!stops || stops.length < 2) return;
+                const stopsCrudos = await legStops(l).catch(() => null);
+                const stops = stopsCrudos && stopsCrudos.filter(x => x.lat != null && x.lon != null);
+                if (stops && stopsCrudos._shapeId != null) stops._shapeId = stopsCrudos._shapeId;
+                if (!stops || stops.length < 2) {
+                    // Pata sin paradas con coordenadas: si subida y bajada
+                    // las tienen, discontinuo honesto entre ellas en vez de
+                    // desaparecer; si ni eso hay, no se inventa un sitio.
+                    if (l.from && l.to && l.from.lat != null && l.to.lat != null) {
+                        l._pts = [[l.from.lat, l.from.lon], [l.to.lat, l.to.lon]];
+                        l._sinTrazado = true; changed = true;
+                    } else l._sinCoordenadas = true;
+                    return;
+                }
                 if (!l._stops) l._stops = stops;
                 let pts = stops.map(s => [s.lat, s.lon]);
                 if (stops._shapeId != null) {
@@ -8384,11 +8668,14 @@ window.PENA_CLIMA = function(it) {
                     const color = l.routeColor ? '#' + l.routeColor : '#da291c';
                     // Sin geometría en datos: discontinuo y atenuado, con
                     // aviso al tocarlo. Nunca una recta que parezca la línea.
-                    const estilo = l._sinTrazado
+                    // Sin marca de real ni legGeometry del planner, esos
+                    // puntos son paradas unidas: discontinuo por defecto.
+                    const sinTrazado = l._sinTrazado || (!l._real && !(l.legGeometry && l.legGeometry.points));
+                    const estilo = sinTrazado
                         ? { color, weight: 4, opacity: .45, dashArray: '3,9' }
                         : { color, weight: 5, opacity: .85 };
                     const linea = L.polyline(pts, estilo).addTo(routeLayer);
-                    if (l._sinTrazado) linea.bindPopup(`<b>${esc(l.routeShortName || '')}</b><br><small>${esc(t('Sin trazado en los datos: recorrido aproximado entre paradas'))}</small>`);
+                    if (sinTrazado) linea.bindPopup(`<b>${esc(l.routeShortName || '')}</b><br><small>${esc(t('Sin trazado en los datos: recorrido aproximado entre paradas'))}</small>`);
                     L.circleMarker(pts[0], { keyboard: false, radius: 6, color, fillColor: '#fff', fillOpacity: 1, weight: 3 })
                         .bindPopup(`<b>${esc(l.from.name)}</b>`).addTo(routeLayer);
                 }
@@ -8411,7 +8698,7 @@ window.PENA_CLIMA = function(it) {
             document.getElementById('journeySection').style.display = 'block';
             if (window.Sheet) window.Sheet.reveal();
             document.getElementById('journeyTitle').innerText = '🧭 ' + t('A {x}', { x: journeyDest.name });
-            document.getElementById('journeySub').innerText = t('Desde tu ubicación · {t}', { t: new Date().toLocaleTimeString(lang === 'en' ? 'en-GB' : lang === 'ca' ? 'ca-ES' : 'es-ES', { hour: '2-digit', minute: '2-digit' }) });
+            document.getElementById('journeySub').innerText = textoOrigenRuta();
             document.getElementById('journeyResults').innerHTML = `
                 <div class="walk-warn">
                     <div class="walk-warn-top"><span class="walk-warn-ico">🚶</span>
@@ -8438,6 +8725,7 @@ window.PENA_CLIMA = function(it) {
             journeyDest = null;
             journeyItins = [];
             pendingWalkItins = [];
+            origenManual = null;
             routeLayer.clearLayers();
             if (destMarkerLayer) destMarkerLayer.clearLayers();
             clearDest();
@@ -8491,7 +8779,7 @@ window.PENA_CLIMA = function(it) {
             try {
                 // linies/metro/estacions devuelve cada andén (L4, L5) por separado
                 // con su CODI_ESTACIO específico para que imetro pueda pedir los trenes de ESA línea
-                const res = await fetch(`https://api.tmb.cat/v1/transit/linies/metro/estacions?${TMB_AUTH}`,
+                const res = await fetch(`${RELAY}/tmb/v1/transit/linies/metro/estacions`,
                     (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? { signal: AbortSignal.timeout(6000) } : {});
                 if (!res.ok) throw new Error();
                 const data = await res.json();
@@ -8538,7 +8826,7 @@ window.PENA_CLIMA = function(it) {
             try { cached = await window.DB.getJSON(CACHE_KEY); } catch {}
             if (cached && Date.now() - cached.t < 7 * 864e5) { tmbBusStopsMem = cached.s; return cached.s; }
             try {
-                const res = await fetch(`https://api.tmb.cat/v1/transit/parades?${TMB_AUTH}`);
+                const res = await fetch(`${RELAY}/tmb/v1/transit/parades`);
                 if (!res.ok) throw new Error();
                 const data = await res.json();
                 const s = data.features.map(f => [
@@ -8806,7 +9094,7 @@ window.PENA_CLIMA = function(it) {
                     await window.Nap.aseguraZona(lat, lon);
                     napStops = window.Nap.paradasCargadas()
                         .map(s => ({ ...s, dist: getDistance(lat, lon, s.lat, s.lon) }))
-                        .filter(s => s.dist <= 850)
+                        .filter(s => s.dist <= 850 && (!window.Nap.modoVisible || window.Nap.modoVisible(s)))
                         .filter(s => ![...busStops, ...ambStops, ...metroStops, ...tramStops, ...trainStops, ...fgcStops, ...cbusStops]
                             .some(b => getDistance(s.lat, s.lon, b.lat, b.lon) <= 40));
                 } catch { /* sin NAP seguimos con la red propia */ }
@@ -8992,7 +9280,7 @@ window.PENA_CLIMA = function(it) {
                             <span class="ahora-dest">${esc(d.dest)}</span>
                             <span class="ahora-parada">${justo ? '🏃 ' : ''}${esc(st.name)}${metros ? ' · ' + esc(fmtDist(metros)) : ''}</span>
                         </span>
-                        <span class="ahora-eta">${etaHTML(d.arriveAt, d.sched, d.caducado, d.enMarcha)}</span>
+                        <span class="ahora-eta">${etaHTML(d.arriveAt, d.sched, d.caducado, d.enMarcha, d.obsoleto)}</span>
                     </button>`;
             });
             const cuantas = new Set(corte.map(f => stopKey(f.stop))).size;
@@ -9125,7 +9413,7 @@ window.PENA_CLIMA = function(it) {
         const toXY = (lat, lon) => [lon * M_PER_DEG_LON, lat * M_PER_DEG_LAT];
         const lerpPt = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
-        let tripLayer = null, tripDoneLayer = null, tripRestLayer = null, tripFlowLayer = null;
+        let tripLayer = null, tripDoneLayer = null, tripRestLayer = null, tripFlowLayer = null, tripSinLayer = null;
         let activeTrip = null; // { it, rt, follow, offCount, arrived, watchId }
 
         // Une la geometría de todos los tramos en una sola polilínea con distancias acumuladas
@@ -9148,7 +9436,30 @@ window.PENA_CLIMA = function(it) {
             // trecho entre la parada de subida y la siguiente contaba como caminata
             // y el panel seguía diciendo "camina hasta…" con el bus ya en marcha)
             const segLeg = pts.slice(1).map((_, i) => legIdx[i + 1]);
-            return { pts, legIdx, segLeg, cum, total: cum[cum.length - 1] || 0 };
+            // Qué trechos no tienen trazado real: la guía los pinta
+            // discontinuos, no los funde en la línea sólida viva.
+            const segSin = segLeg.map(li => { const l = it.legs[li];
+                return !!(l && l.transitLeg && (l._sinTrazado || (!l._real && !(l.legGeometry && l.legGeometry.points)))); });
+            return { pts, legIdx, segLeg, segSin, cum, total: cum[cum.length - 1] || 0 };
+        }
+
+        function trozosRestantes(rt, seg, pt, sin) {
+            const grupos = []; let actual = null;
+            for (let i = seg; i < rt.pts.length - 1; i++) {
+                if (!!(rt.segSin && rt.segSin[i]) === sin) {
+                    if (!actual) actual = [i === seg ? pt : rt.pts[i]];
+                    actual.push(rt.pts[i + 1]);
+                } else if (actual) { grupos.push(actual); actual = null; }
+            }
+            if (actual) grupos.push(actual);
+            return grupos;
+        }
+        function pintaLineasGuia(rt, seg, pt) {
+            if (tripDoneLayer) tripDoneLayer.setLatLngs(rt.pts.slice(0, seg + 1).concat([pt]));
+            const reales = trozosRestantes(rt, seg, pt, false);
+            if (tripRestLayer) tripRestLayer.setLatLngs(reales);
+            if (tripFlowLayer) tripFlowLayer.setLatLngs(reales);
+            if (tripSinLayer) tripSinLayer.setLatLngs(trozosRestantes(rt, seg, pt, true));
         }
 
         // Proyecta tu posición sobre la ruta: devuelve desvío (m), segmento y metros recorridos
@@ -9173,6 +9484,7 @@ window.PENA_CLIMA = function(it) {
         // (con su OK al subir y su Finalizar) queda completa a la vista y
         // el mapa libre; nada de menús tapándola como en la foto v180.
         function cierraPanelDerecho() {
+            if (window.Fichas && window.Fichas.cierraVehiculo) window.Fichas.cierraVehiculo();
             cierraFicha();
             closeLineSheet();
             if (typeof cierraBuscador === 'function') cierraBuscador();
@@ -9205,6 +9517,9 @@ window.PENA_CLIMA = function(it) {
             tripDoneLayer = L.polyline([], { color: '#7a828c', weight: 6, opacity: .62, lineJoin: 'round', lineCap: 'round', className: 'ruta-hecha' }).addTo(tripLayer);
             tripRestLayer = L.polyline(rt.pts, { color: '#0a84ff', weight: 6, opacity: .95, lineJoin: 'round', lineCap: 'round', className: 'ruta-viva' }).addTo(tripLayer);
             tripFlowLayer = L.polyline(rt.pts, { color: '#fff', weight: 2.6, opacity: .85, lineCap: 'round', interactive: false, className: 'ruta-flujo' }).addTo(tripLayer);
+            tripSinLayer = L.polyline([], { color: '#0a84ff', weight: 5, opacity: .45, dashArray: '3,9', lineJoin: 'round', lineCap: 'round', className: 'ruta-sin-trazado' }).addTo(tripLayer);
+            tripSinLayer.bindPopup(`<small>${esc(t('Sin trazado en los datos: recorrido aproximado entre paradas'))}</small>`);
+            pintaLineasGuia(rt, 0, rt.pts[0]);
             if (userPos) pintaMiPosicion(userPos.lat, userPos.lon); // tu única marca; nada en el origen inventado
 
             activeTrip = { it, rt, follow: true, offCount: 0, arrived: false, watchId: null,
@@ -9344,10 +9659,7 @@ window.PENA_CLIMA = function(it) {
             if (aBordo && window.Espera) limpiaEspera();
             const marcaPt = aBordo && proj.dist <= 120 ? projPt : [lat, lon];
             pintaMiPosicion(marcaPt[0], marcaPt[1]);
-            tripDoneLayer.setLatLngs(rt.pts.slice(0, proj.seg + 1).concat([projPt]));
-            const queda = [projPt].concat(rt.pts.slice(proj.seg + 1));
-            tripRestLayer.setLatLngs(queda);
-            if (tripFlowLayer) tripFlowLayer.setLatLngs(queda);
+            pintaLineasGuia(rt, proj.seg, projPt);
 
             const remDist = Math.max(0, rt.total - proj.along);
             activeTrip.lastProj = proj;
@@ -9657,7 +9969,7 @@ window.PENA_CLIMA = function(it) {
             const fase = activeTrip.estado.fase;
             if (fase === 'llegado') {
                 tripArrived();
-                stopTrip(true);
+                stopTrip();   // llegado también limpia panel y faro
                 showToast(t('🎉 ¡Has llegado!'));
                 return;
             }
@@ -9724,7 +10036,7 @@ window.PENA_CLIMA = function(it) {
                     return v && Math.abs((v.p.sale || v.p.llega) - leg.startTime) < 10 * 60000 ? { tipo: 'fgc', id: v.x.id } : null;
                 }
                 if (leg.mode === 'SUBWAY' && (leg.from || {}).stopCode) {
-                    const res = await fetch(`https://api.tmb.cat/v1/imetro/estacions/${leg.from.stopCode}?${TMB_AUTH}`, { cache: 'no-store' });
+                    const res = await fetch(`${RELAY}/tmb/v1/imetro/estacions/${leg.from.stopCode}`, { cache: 'no-store' });
                     const vias = res.ok ? await res.json() : [];
                     const norm = x => String(x || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
                     let mejor = null;
@@ -9756,7 +10068,7 @@ window.PENA_CLIMA = function(it) {
                     return p ? (p.llega || p.sale) : null;
                 }
                 if (ficha.tipo === 'metro' && (leg.to || {}).stopCode) {
-                    const res = await fetch(`https://api.tmb.cat/v1/imetro/estacions/${leg.to.stopCode}?${TMB_AUTH}`, { cache: 'no-store' });
+                    const res = await fetch(`${RELAY}/tmb/v1/imetro/estacions/${leg.to.stopCode}`, { cache: 'no-store' });
                     const vias = res.ok ? await res.json() : [];
                     let at = null;
                     (Array.isArray(vias) ? vias : []).forEach(v => (v.propers_trens || []).forEach(tr => {
@@ -9765,7 +10077,7 @@ window.PENA_CLIMA = function(it) {
                     return at;
                 }
                 if (ficha.tipo === 'bus' && (leg.to || {}).stopCode) {
-                    const res = await fetch(`https://api.tmb.cat/v1/itransit/bus/parades/${leg.to.stopCode}?${TMB_AUTH}`, { cache: 'no-store' });
+                    const res = await fetch(`${RELAY}/tmb/v1/itransit/bus/parades/${leg.to.stopCode}`, { cache: 'no-store' });
                     const data = res.ok ? await res.json() : null;
                     const parada = (((data || {}).parades || [])[0]) || {};
                     let at = null;
@@ -9847,10 +10159,7 @@ window.PENA_CLIMA = function(it) {
             if (window.Vehiculos && window.Vehiculos.marcaMio)
                 window.Vehiculos.marcaMio((activeTrip.it && activeTrip.it._vehClave) || null);
             pintaMiPosicion(pt[0], pt[1], null, true);
-            if (tripDoneLayer) tripDoneLayer.setLatLngs(rt.pts.slice(0, seg + 1).concat([pt]));
-            const queda = [pt].concat(rt.pts.slice(seg + 1));
-            if (tripRestLayer) tripRestLayer.setLatLngs(queda);
-            if (tripFlowLayer) tripFlowLayer.setLatLngs(queda);
+            pintaLineasGuia(rt, seg, pt);
             const restante = Math.max(0, rt.total - along);
             const verdad = verdadViaje(proj, Date.now());
             updateTripPanel(verdad.frac, restante, verdad.remSecs, proj, verdad);
@@ -9920,7 +10229,7 @@ window.PENA_CLIMA = function(it) {
             const faltan = (leg.endTime - Date.now()) / 60000;
             if (!(faltan > 1 && faltan < 25)) return;
             try {
-                const res = await fetch(`https://api.tmb.cat/v1/itransit/bus/parades/${code}?${TMB_AUTH}`, { cache: 'no-store' });
+                const res = await fetch(`${RELAY}/tmb/v1/itransit/bus/parades/${code}`, { cache: 'no-store' });
                 if (!res.ok) return;
                 const parada = ((((await res.json()) || {}).parades || [])[0]) || {};
                 const conBus = (parada.linies_trajectes || [])
@@ -10026,6 +10335,7 @@ window.PENA_CLIMA = function(it) {
             if (tripDoneLayer) tripDoneLayer.setLatLngs(activeTrip.rt.pts);
             if (tripRestLayer) tripRestLayer.setLatLngs([]);
             if (tripFlowLayer) tripFlowLayer.setLatLngs([]);
+            if (tripSinLayer) tripSinLayer.setLatLngs([]);
             if (activeTrip.watchId != null) { navigator.geolocation.clearWatch(activeTrip.watchId); activeTrip.watchId = null; }
             if (userPos) pintaMiPosicion(userPos.lat, userPos.lon, 'persona');
         }
@@ -10095,12 +10405,44 @@ window.PENA_CLIMA = function(it) {
             pantallaDespierta(false);
             try { speechSynthesis.cancel(); } catch {}
             if (tripLayer) tripLayer.clearLayers();
+            tripDoneLayer = tripRestLayer = tripFlowLayer = null;
             document.getElementById('tripPanel').style.display = 'none';
             document.getElementById('tripAltPanel').style.display = 'none';
             mostrarVolverAMi(false);
             ocultaMejora();
-            if (!quiet && journeyDest) document.getElementById('journeySection').style.display = 'block';
-            if (window.Sheet) window.Sheet.reveal();
+            hideTripAlert();
+            if (!quiet) {
+                // «Finalitza» es final, no una pausa. Antes reabría la
+                // sección de rutas aunque el viaje directo no hubiera
+                // pintado ninguna (panel fantasma vacío, tres veces en
+                // vivo) y dejaba el faro DESTÍ y el estado del viaje
+                // puestos. La parada interna (quiet, al arrancar otro
+                // viaje) no toca destino ni itinerarios: son los nuevos.
+                planSeq++; drawSeq++;
+                journeyDest = null;
+                journeyItins = [];
+                pendingWalkItins = [];
+                journeyManana = false;
+                origenManual = null;
+                tripAlts = null;
+                activeRoute = null;
+                activeRouteHTML = '';
+                window._itin = null;
+                window._lastDrawnIt = null;
+                cierraCoger();
+                if (window.Fichas && window.Fichas.cierraVehiculo) window.Fichas.cierraVehiculo();
+                if (routeLayer) routeLayer.clearLayers();
+                if (destMarkerLayer) destMarkerLayer.clearLayers();
+                if (map && map.closePopup) map.closePopup();
+                document.getElementById('journeySection').style.display = 'none';
+                ['journeyResults', 'journeyTitle', 'journeySub',
+                 'tripNext', 'tripStops', 'tripAltPanel'].forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el) el.innerHTML = '';
+                });
+                clearDest();
+            }
+            if (window.Sheet) window.Sheet.repasa();
         }
 
         /* ---- Botón "Alternativa": rutas más rápidas desde la próxima parada ---- */
@@ -11600,28 +11942,37 @@ window.PENA_CLIMA = function(it) {
 
         document.addEventListener('keydown', e => { if (e.key === 'Escape' && arState.open) closeAR(); });
         function closeAR() {
+            // Salir no puede depender de que la limpieza salga bien: primero
+            // se esconde el overlay (aunque un foco viejo o clearWatch
+            // revienten) y luego se limpia a trozos, cada uno en su try.
             arState.open = false;
             arState.gen = (arState.gen || 0) + 1;
+            const ov = document.getElementById('arOverlay');
+            if (ov) ov.style.display = 'none';
             document.body.classList.remove('ar-abierta');
-            if (arState.previoFoco && arState.previoFoco.focus) arState.previoFoco.focus();
-            if (arState.raf) { cancelAnimationFrame(arState.raf); arState.raf = null; }
+            const seguro = fn => { try { fn(); } catch { /* la salida manda */ } };
+            seguro(() => { if (arState.raf) cancelAnimationFrame(arState.raf); });
+            arState.raf = null;
             arState.headingRaw = null; arState.pos = null; arState.focusId = null; arState.hasAbsolute = false;
             if (arState.timer) { clearInterval(arState.timer); arState.timer = null; }
             if (arState.orientHandler) {
-                window.removeEventListener('deviceorientationabsolute', arState.orientHandler, true);
-                window.removeEventListener('deviceorientation', arState.orientHandler, true);
+                seguro(() => window.removeEventListener('deviceorientationabsolute', arState.orientHandler, true));
+                seguro(() => window.removeEventListener('deviceorientation', arState.orientHandler, true));
                 arState.orientHandler = null;
             }
-            if (arState.watchId != null) { navigator.geolocation.clearWatch(arState.watchId); arState.watchId = null; }
-            if (arState.stream) { arState.stream.getTracks().forEach(t => t.stop()); arState.stream = null; }
-            document.getElementById('arVideo').srcObject = null;
-            arState.labels.forEach(el => el.remove()); arState.labels.clear();
-            if (arState.destEl) { arState.destEl.remove(); arState.destEl = null; }
-            document.getElementById('arScene').innerHTML = '';
-            document.getElementById('arGuide').style.display = 'none';
-            document.getElementById('arFallback').style.display = 'none';
-            document.getElementById('arOverlay').style.display = 'none';
+            if (arState.watchId != null) {
+                seguro(() => navigator.geolocation && navigator.geolocation.clearWatch(arState.watchId));
+                arState.watchId = null;
+            }
+            if (arState.stream) { seguro(() => arState.stream.getTracks().forEach(t => t.stop())); arState.stream = null; }
+            seguro(() => { document.getElementById('arVideo').srcObject = null; });
+            seguro(() => arState.labels.forEach(el => el.remove())); arState.labels.clear();
+            if (arState.destEl) { seguro(() => arState.destEl.remove()); arState.destEl = null; }
+            seguro(() => { document.getElementById('arScene').innerHTML = ''; });
+            seguro(() => { document.getElementById('arGuide').style.display = 'none'; });
+            seguro(() => { document.getElementById('arFallback').style.display = 'none'; });
             arState.heading = null;
+            seguro(() => { if (arState.previoFoco && arState.previoFoco.focus) arState.previoFoco.focus(); });
         }
 /* --- HUD A LA CARRERA (Acelerómetro) --- */
 let hudEnabled = true;

@@ -4,12 +4,18 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Reutilizable: Pages lo ejecuta como job previo y no publica si falla
+  # (también cuando un workflow de datos dispara Pages por dispatch, que
+  # es justo la vía que no pasaba por CI).
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # github.workflow distingue el CI suelto del que Pages reutiliza:
+  # con el mismo grupo se cancelarían entre ellos en cada push a main.
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -84,16 +90,28 @@ jobs:
           node tests/test_v234_traza.js
           node tests/test_v243.js
           node tests/test_v245.js
+          node tests/test_graves_sw.js
+          node tests/test_graves_vivo.js
+          node tests/test_graves_mapa.js
+          node tests/test_graves_viaje.js
+          node tests/test_graves_integracion.js
       - name: Sintaxis de los scripts de datos
-        run: python3 -m py_compile scripts/*.py tests/check_tmb.py tests/test_nap.py tests/test_nap_rt_table.py tests/test_nap_release.py
+        run: python3 -m py_compile scripts/*.py tests/check_tmb.py tests/test_nap.py tests/test_nap_rt_table.py tests/test_nap_release.py tests/test_graves_datos.py
       - name: Deduplicación y celdas del NAP (sintético, sin red)
         run: |
           python3 tests/test_nap.py
           python3 tests/test_nap_release.py
       - name: Tabla GTFS-RT del NAP (sintético, sin red)
         run: python3 tests/test_nap_rt_table.py
-      - name: Datos publicados con sentido
+      - name: Bugs graves de datos/CI/seguridad (sintético, sin red)
+        run: python3 tests/test_graves_datos.py
+      - name: Datos publicados con sentido y horarios que cubren hoy
+        # --max-age-days 60 es para geometrías; un horario caducado o sin
+        # servicio hoy falla igual (validate_data mira 'dates' y la fecha
+        # del TRAM), y a <=3 días de acabarse avisa con ::warning::.
         run: |
           python3 scripts/validate_data.py --max-age-days 60 \
-            tram-sched.json correspondencias.json andenes-metro.json \
+            tram-sched.json amb-bus cat-bus tmb-sched \
+            catbus.json renfe-md.json fgc-sched.json \
+            correspondencias.json andenes-metro.json \
             amb-lines.json rail-lines.json rail-lines-es.json

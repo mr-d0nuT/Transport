@@ -74,7 +74,7 @@ const contexto = vm.createContext({
     },
     fetch: async url => {
         pedidas.push(url);
-        const datos = ficheros[url];
+        const datos = ficheros[String(url).split('?')[0]];   // la URL lleva ?v= del manifiesto
         return { ok: !!datos, json: async () => datos };
     },
     CustomEvent: ventana.CustomEvent,
@@ -93,7 +93,7 @@ const caja = (sur, norte, oeste, este) => ({
 (async () => {
     // 1. Viewport de Cuenca: solo su celda, no España entera.
     await Nap.aseguraViewport(caja(39.9, 40.2, -2.3, -2.0), 14);
-    assert.deepStrictEqual(pedidas.sort(), ['./nap/200_-11.json', './nap/celdas.json']);
+    assert.deepStrictEqual(pedidas.sort(), ['./nap/200_-11.json?v=2026-12-11', './nap/celdas.json']);
     const paradas = Nap.paradasCargadas();
     assert.strictEqual(paradas.length, 2);
     const zobel = paradas.find(p => p.code === '1515:1');
@@ -135,8 +135,8 @@ const caja = (sur, norte, oeste, este) => ({
     assert.strictEqual(await Nap.precargaRegion('Aragón', (a, b) => progreso.push([a, b])), true);
     assert.strictEqual(Nap.region, 'Aragón');
     assert(progreso.length >= 1);
-    assert(pedidas.includes('./nap/208_-5.json'));
-    assert(pedidas.includes('./nap/h/208_-5.json'));
+    assert(pedidas.includes('./nap/208_-5.json?v=2026-12-11'));
+    assert(pedidas.includes('./nap/h/208_-5.json?v=2026-12-11'));
 
     // 6. Horario caducado hace 100 días (Zaragoza): aviso declarado Y
     // sus líneas/horas reales, no una ficha muda.

@@ -1,67 +1,90 @@
+#!/usr/bin/env node
+'use strict';
+/* MapLibre de verdad, no una copia: se extraen mapStyleURL() y
+   createBaseLayer() de app.js y se ejecutan con Leaflet/MapLibre de
+   mentira. Antes esto reimplementaba una función que la app ni tiene y
+   no asertaba nada: verde vacío. */
 const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
 
-let logs = [];
-const consoleWarn = console.warn;
-console.warn = (...args) => logs.push(args.join(' '));
-
-const gl = {
-    getSource: () => false,
-    addSource: (id, obj) => { console.log('Source added'); },
-    addLayer: (layer, before) => { console.log('Layer added before:', before); },
-    getStyle: () => ({ layers: [{id: 'water'}, {id: 'place_label'}] })
-};
-
-const loadedShapes = {
-    "test_dir": { c: "FF0000", t: 2, p: [[41,2], [41.1, 2.1]], o: 3 }
-};
-
-async function loadBackgroundTransitGL(gl) {
-    try {
-        const features = Object.values(loadedShapes).filter(l => l.p && l.p.length > 0).map(line => {
-            return {
-                type: 'Feature',
-                geometry: {
-                    type: 'LineString',
-                    coordinates: line.p.map(pt => [pt[1], pt[0]])
-                },
-                properties: {
-                    color: '#' + line.c,
-                    offset: line.o || 0,
-                    isBus: line.t === '3' || line.t === 3
-                }
-            };
-        });
-        
-        if (gl.getSource('transit-shapes')) return;
-
-        gl.addSource('transit-shapes', {
-            type: 'geojson',
-            data: { type: 'FeatureCollection', features: features }
-        });
-        
-        gl.addLayer({
-            id: 'transit-lines',
-            type: 'line',
-            source: 'transit-shapes',
-            layout: {
-                'line-join': 'round',
-                'line-cap': 'round'
-            },
-            paint: {
-                'line-color': ['get', 'color'],
-                'line-width': ['case', ['get', 'isBus'], 2.5, 4.0],
-                'line-offset': ['case', ['get', 'isBus'], 1.5, ['get', 'offset']],
-                'line-opacity': [
-                    'case',
-                    ['get', 'isBus'],
-                    ['interpolate', ['linear'], ['zoom'], 12, 0, 13, 0.6], 
-                    1.0
-                ]
-            }
-        }, gl.getStyle().layers.find(l => l.id.includes('label')) ? gl.getStyle().layers.find(l => l.id.includes('label')).id : undefined); 
-    } catch (e) { console.warn('Error loading shapes in WebGL', e.message); }
+const src = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+function extrae(nombre) {
+    const i = src.indexOf('function ' + nombre + '(');
+    assert(i >= 0, 'app.js ya no tiene ' + nombre + '(): actualiza este test');
+    let n = 0, j = src.indexOf('{', i);
+    for (let k = j; k < src.length; k++) {
+        if (src[k] === '{') n++;
+        else if (src[k] === '}' && --n === 0) return src.slice(i, k + 1);
+    }
+    throw new Error('llaves sin cerrar en ' + nombre);
 }
 
-loadBackgroundTransitGL(gl).then(() => {
-    console.log("Logs:", logs);
-});
+function monta({ gl = true, soportado = true, revienta = false, tema = 'clar' } = {}) {
+    const llamadas = [];
+    const ctx = {
+        console,
+        MAP_ATTRIB: 'atrib', SAT_ATTRIB: 'sat',
+        document: { documentElement: { dataset: { tema } } },
+        window: {},
+        L: {
+            tileLayer: (url, o) => { llamadas.push(['raster', url, o]); return { tipo: 'raster', url }; },
+        },
+    };
+    if (gl) {
+        ctx.window.maplibregl = {};
+        ctx.maplibregl = { supported: () => soportado };
+        ctx.L.maplibreGL = o => {
+            llamadas.push(['gl', o]);
+            if (revienta) throw new Error('WebGL caído');
+            return { tipo: 'gl', ...o };
+        };
+    }
+    vm.createContext(ctx);
+    vm.runInContext(
+        "let mapaBase = 'callejero';\n" + extrae('mapStyleURL') + '\n' + extrae('createBaseLayer')
+        + '\nthis.pon = v => { mapaBase = v; }; this.crea = createBaseLayer; this.estilo = mapStyleURL;',
+        ctx);
+    return { ctx, llamadas };
+}
+
+// Callejero: estilo liberty por MapLibre, con atribución.
+let { ctx, llamadas } = monta();
+let capa = ctx.crea();
+assert.strictEqual(capa.tipo, 'gl');
+assert.match(capa.style, /tiles\.openfreemap\.org\/styles\/liberty$/);
+assert.strictEqual(capa.attribution, 'atrib');
+assert.strictEqual(ctx.window.mapaBaseActual, 'callejero');
+
+// Plano de transporte: positron de día, dark de noche.
+({ ctx } = monta()); ctx.pon('transporte');
+assert.match(ctx.estilo(), /\/positron$/);
+({ ctx } = monta({ tema: 'fosc' })); ctx.pon('transporte');
+assert.match(ctx.estilo(), /\/dark$/);
+
+// Satélite: raster, jamás MapLibre.
+({ ctx, llamadas } = monta()); ctx.pon('satelite');
+capa = ctx.crea();
+assert.strictEqual(capa.tipo, 'raster');
+assert.match(capa.url, /arcgisonline/);
+assert(!llamadas.some(l => l[0] === 'gl'), 'satélite no toca MapLibre');
+
+// Sin MapLibre (CDN caído o SRI rechazado), sin WebGL, o si revienta al
+// crear la capa: respaldo raster OSM, nunca un mapa en blanco ni excepción.
+for (const caso of [{ gl: false }, { soportado: false }, { revienta: true }]) {
+    ({ ctx } = monta(caso));
+    capa = ctx.crea();
+    assert.strictEqual(capa.tipo, 'raster', JSON.stringify(caso));
+    assert.match(capa.url, /tile\.openstreetmap\.org/);
+}
+
+// Las librerías que esto necesita van fijadas por versión y con SRI.
+const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+for (const u of html.match(/https:\/\/unpkg\.com\/[^"]+\.(?:js|css)/g) || []) {
+    const linea = html.split('\n').find(l => l.includes(u));
+    assert(/@\d+\.\d+\.\d+\//.test(u), 'CDN sin versión fijada: ' + u);
+    assert(/integrity="sha384-[A-Za-z0-9+/=]+"/.test(linea), 'CDN sin SRI: ' + u);
+    assert(linea.includes('crossorigin="anonymous"'), 'SRI sin crossorigin: ' + u);
+}
+console.log('✓ MapLibre real: estilos, satélite raster, respaldo sin WebGL/CDN y SRI');

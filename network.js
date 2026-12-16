@@ -192,7 +192,7 @@
         return trozos.filter(t => t.length > 1);
     }
 
-    function traza(coords, color, carril, nombre, red) {
+    function traza(coords, color, carril, nombre, red, meta) {
         if (!Array.isArray(coords)) return null;
         const crudo = coords
             .filter(c => Array.isArray(c) && Number.isFinite(c[0]) && Number.isFinite(c[1]))
@@ -201,29 +201,54 @@
         const trozos = parteEnPliegues(crudo);
         if (trozos.length > 1) {
             let ultima = null;
-            trozos.forEach(t => { ultima = dibuja(t, color, carril, nombre, red); });
+            trozos.forEach(t => { ultima = dibuja(t, color, carril, nombre, red, meta); });
             return ultima;
         }
-        return dibuja(trozos[0] || crudo, color, carril, nombre, red);
+        return dibuja(trozos[0] || crudo, color, carril, nombre, red, meta);
     }
 
     // Registro de la geometría pintada por línea: el trayecto multicolor
     // recorta de aquí la sub-polilínea real entre subida y bajada, en vez
     // de unir paradas con rectas.
-    const geometrias = new Map();
-    function registraGeometria(nombre, puntos) {
-        const clave = String(nombre || '').toUpperCase();
-        if (!clave || !puntos || puntos.length < 2) return;
+    const geometrias = new Map();   // "red:ámbito:NOMBRE" -> [piezas]
+    function registraGeometria(nombre, puntos, red, ambito) {
+        const nom = String(nombre || '').toUpperCase();
+        if (!nom || !puntos || puntos.length < 2) return;
+        // Con red y ámbito (operador/núcleo/sentido) cuando el dato los
+        // trae: por nombre a secas, v245 colisionó todas las C1 de España
+        // y un 47 de bus con cualquier otra red que tuviera un 47.
+        const clave = (red || '') + ':' + (ambito || '') + ':' + nom;
         if (!geometrias.has(clave)) geometrias.set(clave, []);
         geometrias.get(clave).push(puntos);
     }
-    function geometria(nombre) {
-        return geometrias.get(String(nombre || '').toUpperCase()) || null;
+    function geometriasDe(nombre, red, ambito) {
+        const nom = String(nombre || '').toUpperCase();
+        const out = [];
+        geometrias.forEach((piezas, k) => {
+            const [r, a, ...resto] = k.split(':');
+            if (resto.join(':') !== nom) return;
+            if (red && r !== red) return;
+            if (ambito && a !== ambito) return;
+            out.push(piezas);
+        });
+        return out;
     }
-    function trazadoEntre(nombre, desde, hasta) {
-        const piezas = geometria(nombre);
-        if (!piezas || typeof Trayecto === 'undefined') return null;
-        return Trayecto.subPolilinea(piezas, desde, hasta);
+    function geometria(nombre, red, ambito) {
+        const g = geometriasDe(nombre, red, ambito);
+        return g.length ? g.flat() : null;
+    }
+    function trazadoEntre(nombre, desde, hasta, red, ambito) {
+        if (typeof Trayecto === 'undefined' || !desde || !hasta
+            || desde.lat == null || hasta.lat == null) return null;
+        // Cada registro por su cuenta, nunca piezas de dos redes mezcladas;
+        // gana el que de verdad pasa por las dos paradas (<=350 m en
+        // subPolilinea: la C1 de otra ciudad no puede ganar).
+        let mejor = null;
+        for (const piezas of geometriasDe(nombre, red, ambito)) {
+            const r = Trayecto.subPolilinea(piezas, desde, hasta);
+            if (r && (!mejor || r.longitud < mejor.longitud)) mejor = r;
+        }
+        return mejor;
     }
 
     // v177: pane PROPIO por encima del canvas de MapLibre. Las líneas iban
@@ -275,47 +300,58 @@
         return capa;
     }
     function cuentaTrazas() { let n = 0; if (capa) capa.eachLayer(() => n++); return n; }
-    function dibuja(puntos, color, carril, nombre, red) {
+    function dibuja(puntos, color, carril, nombre, red, meta) {
         aseguraCapa();
-        registraGeometria(nombre, puntos);
+        meta = meta || {};
+        // Sin trazado real (paradas unidas) NO se registra como geometría:
+        // proyectar vehículos o rutas sobre una recta la convertiría en
+        // «línea de verdad» a espaldas de todos.
+        if (!meta.sinTrazado) registraGeometria(nombre, puntos, red, meta.ambito);
         // El bus, más fino y más suave: son muchísimas líneas y por debajo de
         // ellas tiene que seguir leyéndose el tren.
-        const flojo = red === 'bus' || red === 'amb';
+        const flojo = red === 'bus' || red === 'amb' || red === 'altres';
         const zAhora = elMapa().getZoom();
         const grosor = pesoPorZoom(zAhora) * (flojo ? .82 : 1);
         // v221: la traza nace ya apagada si su modo/línea está apagado o
         // la vista es «solo paradas». Geometría que llega tarde no puede
         // resucitar un modo que Josep acaba de apagar.
-        const modoNace = MODO[red] || 'renfe';
-        const naceVisible = !window.Capas
+        const modoNace = MODO[red] || null;   // red desconocida: no es Renfe
+        const naceVisible = !!modoNace && (!window.Capas
             || ((!window.Capas.verTransportes || window.Capas.verTransportes())
                 && window.Capas.on(modoNace)
-                && (!window.Capas.lineaOn || window.Capas.lineaOn(modoNace, nombre)));
+                && (!window.Capas.lineaOn || window.Capas.lineaOn(modoNace, nombre))));
         // Un filo oscuro debajo para que el color se despegue del fondo.
         const filo = L.polyline(puntos, {
             pane: 'redPane', renderer: aseguraPane() || undefined,
-            color: '#000', weight: grosor + 2, opacity: naceVisible ? (flojo ? .22 : .38) * factorTinta(zAhora) : 0, smoothFactor: 0,
+            color: '#000', weight: grosor + 2, opacity: naceVisible && !meta.sinTrazado ? (flojo ? .22 : .38) * factorTinta(zAhora) : 0, smoothFactor: 0,
             offset: desvio(carril), lineCap: 'round', lineJoin: 'round', interactive: false,
             className: 'red-filo'
         });
         const via = L.polyline(puntos, {
             pane: 'redPane', renderer: aseguraPane() || undefined,
-            color, weight: grosor, opacity: naceVisible ? (flojo ? .88 : 1) * factorTinta(zAhora) : 0, smoothFactor: 0, interactive: false,
+            color, weight: grosor, opacity: naceVisible ? (meta.sinTrazado ? .45 : flojo ? .88 : 1) * factorTinta(zAhora) : 0, smoothFactor: 0, interactive: false,
+            dashArray: meta.sinTrazado ? '3,9' : null,
             offset: desvio(carril), lineCap: 'round', lineJoin: 'round',
             className: 'red-linea'
         });
-        via.bindTooltip(esc(nombre), { sticky: true, direction: 'top', className: 'red-tip' });
-        const modo = MODO[red] || 'renfe';
+        const T = x => (typeof window.t === 'function' ? window.t(x) : x);
+        via.bindTooltip(esc(nombre) + (meta.sinTrazado
+            ? ' · ' + esc(T('Sin trazado en los datos: recorrido aproximado entre paradas')) : ''),
+            { sticky: true, direction: 'top', className: 'red-tip' });
+        const modo = modoNace;
         // La geometría pintada es la que manda para los vehículos: se
         // registra en Linea con su carril y todo icono se proyecta sobre
         // ella. smoothFactor 0: la línea que se ve es esta, sin simplificar
         // a espaldas de la proyección.
         const regGeo = window.SobreLinea || window.Linea;
-        if (regGeo && regGeo.registra) regGeo.registra(modo, nombre, puntos, carril);
+        if (!meta.sinTrazado && regGeo && regGeo.registra) regGeo.registra(modo, nombre, puntos, carril, meta.ambito);
         filo._modo = via._modo = modo;
         filo._carril = via._carril = carril;
         filo._nombre = via._nombre = String(nombre || '').toUpperCase();
-        filo._op = flojo ? .22 : .38; via._op = flojo ? .88 : 1;
+        filo._op = meta.sinTrazado ? 0 : flojo ? .22 : .38; via._op = meta.sinTrazado ? .45 : flojo ? .88 : 1;
+        filo._sinTrazado = via._sinTrazado = !!meta.sinTrazado;
+        filo._ambito = via._ambito = meta.ambito || null;
+        filo._cat = via._cat = !!meta.cat;
         filo.addTo(capa); via.addTo(capa);
         return via;
     }
@@ -325,7 +361,7 @@
         if (!r.ok) throw new Error('rail-lines.json ' + r.status);
         const d = await r.json();
         Object.entries(d).forEach(([nombre, l]) => {
-            (l.g || []).forEach(tramo => { try { traza(tramo, l.color, l.c || 0, nombre, l.red); } catch {} });
+            (l.g || []).forEach(tramo => { try { traza(tramo, l.color, l.c || 0, nombre, l.red, { ambito: 'cat-' + (l.red || '') }); } catch {} });
         });
         return Object.keys(d).length;
     }
@@ -350,7 +386,7 @@
             // interna («10:C1»): el núcleo solo sirve para que Madrid y
             // Asturias no se pisen en el fichero.
             const nombre = l.linea || clave;
-            (l.g || []).forEach(tramo => { try { traza(tramo, l.color, l.c || 0, nombre, l.red); } catch {} });
+            (l.g || []).forEach(tramo => { try { traza(tramo, l.color, l.c || 0, nombre, l.red, { ambito: 'es-' + (l.nucleo || clave.split(':')[0]) }); } catch {} });
         });
         return Object.keys(d).length;
     }
@@ -384,28 +420,22 @@
         if (!r.ok) throw new Error('amb-lines.json ' + r.status);
         const d = await r.json();
         Object.entries(d).forEach(([nombre, l]) => {
-            (l.g || []).forEach(tramo => { try { traza(tramo, l.color, l.c || 0, nombre, 'amb'); } catch {} });
+            (l.g || []).forEach(tramo => { try { traza(tramo, l.color, l.c || 0, nombre, 'amb', { ambito: 'amb' }); } catch {} });
         });
         return Object.keys(d).length;
     }
 
     // El metro sí se pide en vivo: TMB lo publica con su color y es la red que
     // más cambia de las cuatro (prolongaciones, estaciones nuevas).
-    // La geometría de TMB se pide primero por el relé propio (cacheada 1 h
-    // allí, con la clave del worker): directo a api.tmb.cat tardaba más que
-    // el timeout en redes lentas y sin geometría no hay ni panel de líneas
-    // ni vehículos sobre su línea. Si el relé no contesta, directo como antes.
+    // La geometría de TMB se pide por el relé propio (cacheada 1 h allí,
+    // con la clave del worker): la clave ya no vive en el cliente, así que
+    // no hay vía directa de respaldo. Sin relé, error declarado y la app
+    // tira de los trazados compilados.
     async function geoTmb(ruta) {
         const rele = typeof RELAY !== 'undefined' ? RELAY : null;
-        if (rele) {
-            try {
-                const r = await fetchConTimeout(`${rele}/tmb/v1/transit/linies/${ruta}`, 8000);
-                if (r.ok) return await r.json();
-            } catch { /* a directo */ }
-        }
-        if (typeof TMB_AUTH === 'undefined') throw new Error('sin vía TMB');
-        const r = await fetchConTimeout(`https://api.tmb.cat/v1/transit/linies/${ruta}?${TMB_AUTH}`, 8000);
-        if (!r.ok) throw new Error('TMB ' + r.status);
+        if (!rele) throw new Error('sin vía TMB (falta el relé)');
+        const r = await fetchConTimeout(`${rele}/tmb/v1/transit/linies/${ruta}`, 8000);
+        if (!r.ok) throw new Error('TMB por el relé: ' + r.status);
         return r.json();
     }
 
@@ -425,7 +455,7 @@
             const color = '#' + (p.COLOR_LINIA || 'CE1126');
             const tramos = g.type === 'MultiLineString' ? g.coordinates : [g.coordinates];
             // El metro va por su eje: es el que manda en el plano de Barcelona.
-            tramos.forEach(t => { try { if (traza(t, color, 0, p.NOM_LINIA || '', 'metro')) n++; } catch {} });
+            tramos.forEach(t => { try { if (traza(t, color, 0, p.NOM_LINIA || '', 'metro', { ambito: 'tmb' + (p.SENTIT != null ? '-' + p.SENTIT : '') })) n++; } catch {} });
         });
         if (n > 0) metroHecho = true;
         return n;
@@ -441,7 +471,9 @@
         let n = 0;
         Object.entries(TRAM_LINES).forEach(([num, paradas], i) => {
             if (!paradas || paradas.length < 2) return;
-            traza(paradas.map(p => [p[2], p[1]]), COLOR, i % 6, 'T' + num, 'tram');
+            // Paradas unidas, no la vía: discontinuo honesto, y no se
+            // registra como geometría real para proyectar nada encima.
+            traza(paradas.map(p => [p[2], p[1]]), COLOR, i % 6, 'T' + num, 'tram', { ambito: 'tram', sinTrazado: true });
             n++;
         });
         return n;
@@ -464,7 +496,7 @@
                     if (p.NOM_FAMILIA === 'BusTuristic') return;
                     const color = '#' + (p.COLOR_LINIA || 'DA291C');
                     const tramos = g.type === 'MultiLineString' ? g.coordinates : [g.coordinates];
-                    tramos.forEach(t => { try { if (traza(t, color, 0, p.NOM_LINIA || '', 'bus')) n++; } catch {} });
+                    tramos.forEach(t => { try { if (traza(t, color, 0, p.NOM_LINIA || '', 'bus', { ambito: 'tmb' + (p.SENTIT != null ? '-' + p.SENTIT : '') })) n++; } catch {} });
                 });
                 if (n > 0) busHecho = true;
                 // Sin trazas no se cachea el fracaso: la próxima llamada
@@ -488,7 +520,80 @@
         return busPidiendo;
     }
 
-    // Los cuatro botones de tren/bus/metro/tram mandan sobre el trazado.
+
+    /* Trazas CAT. cat-bus/lines.json trae 5.850 patrones (línea, destino,
+     * paradas en orden, minutos) y NINGÚN shape: el GTFS compilado no
+     * publica la geometría de la calle. Así que se pintan como lo que son,
+     * recorrido aproximado entre paradas, discontinuo y atenuado con su
+     * aviso, y no se registran como geometría real. Solo lo que se mira
+     * (patrones con alguna parada en la vista, con tope), solo con CAT
+     * encendido y mirando Catalunya: 5.850 polilíneas de golpe serían una
+     * pared y un móvil cocido. ensureCatLines existía y no la llamaba nadie. */
+    let catDatos = null, catPidiendo = null, catPuestas = [], catFirma = '';
+    const CAT_ZOOM = 13, CAT_TOPE = 300;
+    function quitaCat() {
+        if (capa) { const fuera = []; capa.eachLayer(l => { if (l._cat) fuera.push(l); }); fuera.forEach(l => capa.removeLayer(l)); }
+        catPuestas = []; catFirma = '';
+    }
+    let catPintando = false;
+    async function cargaCat() {
+        if (catPintando) return 0;
+        catPintando = true;
+        try { return await cargaCatUna(); } finally { catPintando = false; }
+    }
+    async function cargaCatUna() {
+        const m = elMapa();
+        if (!m || typeof ensureCatLines !== 'function' || typeof ensureCatStops !== 'function') return 0;
+        if (window.Capas && !window.Capas.on('altres')) { quitaCat(); return 0; }
+        if (m.getZoom() < CAT_ZOOM) { quitaCat(); return 0; }
+        const b = m.getBounds();
+        if (b.getNorth() < CAT.sur || b.getSouth() > CAT.norte
+            || b.getEast() < CAT.oeste || b.getWest() > CAT.este) { quitaCat(); return 0; }
+        if (!catDatos) {
+            if (!catPidiendo) catPidiendo = Promise.all([ensureCatLines(), ensureCatStops()])
+                .then(([lines, stops]) => {
+                    if (!lines || !lines.r || !stops || !stops.length) { catPidiendo = null; return null; }
+                    const porCodigo = new Map(stops.map(x => [x[0], x]));
+                    const patrones = [];
+                    lines.r.forEach(r => {
+                        const pts = (r[2] || []).map(c => porCodigo.get(c)).filter(Boolean)
+                            .map(x => [x[3], x[2]]);   // traza() espera [lon,lat]
+                        if (pts.length < 2) return;
+                        patrones.push({ linea: r[0], destino: r[1], pts,
+                            sur: Math.min(...pts.map(p => p[1])), norte: Math.max(...pts.map(p => p[1])),
+                            oeste: Math.min(...pts.map(p => p[0])), este: Math.max(...pts.map(p => p[0])) });
+                    });
+                    catDatos = { patrones, colores: lines.c || {} };
+                    return catDatos;
+                }).catch(() => { catPidiendo = null; return null; });
+            await catPidiendo;
+            if (!catDatos) return 0;
+            // Mientras bajaba, el mapa o la capa han podido cambiar.
+            return cargaCatUna();
+        }
+        const firma = [b.getSouth(), b.getNorth(), b.getWest(), b.getEast(), m.getZoom()]
+            .map(x => x.toFixed(4)).join(':');
+        if (firma === catFirma && catPuestas.length) return catPuestas.length;
+        quitaCat(); catFirma = firma;
+        const centro = b.getCenter ? b.getCenter() : { lat: (b.getSouth() + b.getNorth()) / 2, lng: (b.getWest() + b.getEast()) / 2 };
+        const enVista = catDatos.patrones
+            .filter(p => p.norte >= b.getSouth() && p.sur <= b.getNorth()
+                      && p.este >= b.getWest() && p.oeste <= b.getEast()
+                      && p.pts.some(([lon, lat]) => lat >= b.getSouth() && lat <= b.getNorth()
+                                                 && lon >= b.getWest() && lon <= b.getEast()))
+            .sort((p, q) => Math.abs((p.sur + p.norte) / 2 - centro.lat) - Math.abs((q.sur + q.norte) / 2 - centro.lat))
+            .slice(0, CAT_TOPE);
+        enVista.forEach(p => {
+            const c = (catDatos.colores[p.linea] || [])[0];
+            const color = /^[0-9A-Fa-f]{6}$/.test(String(c || '')) ? '#' + c : '#12b76a';
+            try { traza(p.pts, color, 0, p.linea, 'altres', { ambito: 'cat:' + p.destino, sinTrazado: true, cat: true }); catPuestas.push(p); } catch { /* patrón raro */ }
+        });
+        aplicaCapas();
+        window.dispatchEvent(new CustomEvent('redlista', { detail: 'cat' }));
+        return enVista.length;
+    }
+
+    // Los botones de operador mandan sobre el trazado.
     function aplicaCapas() {
         if (!capa || !window.Capas) return;
         capa.eachLayer(l => {
@@ -502,6 +607,9 @@
             if (l.setInteractive) { try { l.setInteractive(ver); } catch {} }
         });
         if ((!window.Capas.verTransportes || window.Capas.verTransportes()) && window.Capas.on('bus')) pintaBus();
+        if (!window.Capas.on('altres')) quitaCat();
+        else if (!window.Capas.verTransportes || window.Capas.verTransportes())
+            (window.Capas.cargando ? window.Capas.cargando('altres', cargaCat()) : cargaCat());
     }
 
     // v175: las líneas de colores se ven AL ABRIR, sin tocar filtros.
@@ -616,7 +724,7 @@
 
     // cargaBus se expone para el desplegable de líneas: hasta que TMB no
     // contesta, su catálogo está vacío y el 47 no sale por ningún lado.
-    window.Red = { pinta, aplicaCapas, destaca, reafirma, cargaBus: pintaBus, cargaMetro: pintaMetro, enganchaFondo,
+    window.Red = { pinta, aplicaCapas, destaca, reafirma, cargaBus: pintaBus, cargaMetro: pintaMetro, cargaCat, enganchaFondo,
                    estado: () => {
                        const m = elMapa();
                        let visibles = 0;

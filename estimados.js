@@ -24,6 +24,11 @@
     const SONDAS_BUS = 5;
     const SONDAS_AMB = 5;
     const CADUCA = 65000;     // 1 vuelta de margen si una petición falla, sin acumular fantasmas
+    // El metro da segundos RELATIVOS: repetir el mismo payload lo hace
+    // parecer fresco para siempre (bus/AMB dan hora absoluta y caducan
+    // solos por su ventana). La misma firma de metro más de 6 min es una
+    // fuente congelada, no un tren.
+    const EDAD_MAX_METRO = 360000;
     const SALTO = 260;
 
     const esMapa = m => !!m && typeof m.getZoom === 'function' && typeof m.on === 'function';
@@ -55,7 +60,10 @@
     // petición falla y []/{} si la fuente responde sin vehículos; se
     // cuentan las sondas caídas para que el contador lo declare.
     let sondasCaidas = 0, sondasTotales = 0, refrescaGen = 0, yaPinto = false;
-    function apuntaSondas(res) {
+    let vueloGen = 0, refrescoPendiente = false, ultimaZona = null;
+    const datosCaducadosEst = new Map();   // clave+firma de metro ya caducada por edad
+    function apuntaSondas(res, gen) {
+        if (gen != null && gen !== refrescaGen) return;   // sondas de una vista relevada no cuentan
         sondasTotales += res.length;
         sondasCaidas += res.filter(x => x == null).length;
     }
@@ -133,12 +141,16 @@
                 ensureTmbLines().catch(() => null), ensureTmbStops().catch(() => null)]);
             // La lista que sirve para la tabla sirve para sondear: se guarda
             // como última buena (ver ULTIMAS) por si la próxima vuelve vacía.
-            if (lin && lin.r && par) { TABLA.tmb = indexa(lin, par); if (par.length) ULTIMAS.tmb = par; }
+            try {
+                if (lin && lin.r && par) { TABLA.tmb = indexa(lin, par); if (par.length) ULTIMAS.tmb = par; }
+            } catch (e) { console.warn('[estimados] horario TMB', e && e.message); }
         }
         if (!TABLA.amb.rec && typeof ensureAmbLines === 'function' && typeof ensureAmbStops === 'function') {
             const [lin, par] = await Promise.all([
                 ensureAmbLines().catch(() => null), ensureAmbStops().catch(() => null)]);
-            if (lin && lin.r && par) { TABLA.amb = indexa(lin, par); if (par.length) ULTIMAS.amb = par; }
+            try {
+                if (lin && lin.r && par) { TABLA.amb = indexa(lin, par); if (par.length) ULTIMAS.amb = par; }
+            } catch (e) { console.warn('[estimados] horario AMB', e && e.message); }
         }
         return !!(TABLA.tmb.rec || TABLA.amb.rec);
     }
@@ -396,7 +408,7 @@
         if (TRAZO.has(llave)) return TRAZO.get(llave);
         const crudos = [];
         red.eachLayer(l => {
-            if (l._nombre !== nom || !l.getLatLngs) return;
+            if (l._nombre !== nom || !l.getLatLngs || l._sinTrazado) return;   // paradas unidas no son vía
             if (modo && l._modo && l._modo !== modo) return;
             const pts = l.getLatLngs();
             if (!Array.isArray(pts) || pts.length < 2 || typeof pts[0].lat !== 'number') return;
@@ -599,7 +611,11 @@
             const cerca = f < 0.5 ? a : b;
             return pegaAlTrazado([cerca[1], cerca[2]], linea, modo);
         }
-        return recto;
+        // Sin geometría de su línea: estimado degradado en su última parada
+        // de horario, visible pero sin cruzar manzanas en recta. Ocultarlo
+        // vaciaría la app si una fuente de geometría cae (v172); la recta
+        // mentía el recorrido. Al llegar la geometría, vuelve a su vía.
+        return [a[1], a[2]];
     }
 
     // v216: pega sobre los trozos ya cacheados por trazosDe (antes recorría
@@ -750,6 +766,7 @@
             // v216: edad real del dato y umbral de obsoleto, como trenes GPS.
             estadoDesde: v.datoDesde || null,
             estadoUmbral: 75000,
+            estadoObsoleto: !!v.obsoletoRele,
             paradoEn: v.parado ? (v.enParada || (prox[0] && prox[0].nom) || '') : '',
             paradoDesde: null,
             salioDe: !v.parado ? (v.anterior || '') : '',
@@ -892,9 +909,28 @@
         if (moviendo) cuadro = requestAnimationFrame(desliza);
     }
 
-    function barre(vistos, frescos) {
+    function barre(vistos, frescos, modo) {
         const ahora = Date.now();
+        datosCaducadosEst.forEach((cuando, k) => {
+            if (ahora - cuando > 21600000) datosCaducadosEst.delete(k);
+        });
         vivos.forEach((x, clave) => {
+            // Pintar una fuente no barre las demás: la que aún viene de
+            // camino no ha dicho que sus vehículos desaparecieran.
+            if (modo && x.datos && x.datos.modo !== modo) return;
+            // Firma de metro congelada: fuera por edad del dato aunque
+            // el payload repetido lo traiga en cada ciclo, y esa firma
+            // exacta no resucita en el siguiente.
+            if (x.datos && x.datos.modo === 'metro' && x.datos.datoDesde
+                && ahora - x.datos.datoDesde >= EDAD_MAX_METRO) {
+                if (x.datos.firmaDato)
+                    datosCaducadosEst.set(clave + '\n' + x.datos.firmaDato, ahora);
+                if (window.Fichas && window.Fichas.cierraVehiculo)
+                    window.Fichas.cierraVehiculo(x.marker);
+                if (capa) capa.removeLayer(x.marker);
+                vivos.delete(clave);
+                return;
+            }
             if (vistos.has(clave)) { x.visto = ahora; return; }
             if (!x.visto) x.visto = ahora;
             // v216: la ficha abierta NO rejuvenece el visto: un bus que ya
@@ -973,7 +1009,15 @@
         }
         try {
             const r = await fetch(url, opts);
-            return r && r.ok ? await r.json() : null;
+            if (!r || !r.ok) return null;
+            const d = await r.json();
+            // Frescura del relé (db.js): una copia stale de hasta 180 s
+            // no puede alimentar estimados como si acabara de nacer. Viaja
+            // con el payload; sin cabeceras o sin db.js, dato de ahora.
+            if (d && typeof d === 'object')
+                d._frescura = window.FrescuraRele ? window.FrescuraRele(r)
+                    : { obsoleto: false, edadSeg: 0, desde: Date.now() };
+            return d;
         } catch (e) {
             return null;
         } finally {
@@ -1025,9 +1069,9 @@
     }
 
     // --- metro ---------------------------------------------------------------
-    async function deMetro(b, salida) {
+    async function deMetro(b, salida, gen) {
         if (!window.Capas || !window.Capas.on('metro')) return;
-        if (typeof getMetroStations !== 'function' || typeof TMB_AUTH === 'undefined') return;
+        if (typeof getMetroStations !== 'function' || (typeof RELAY === 'undefined' || !RELAY)) return;
         const todas = await getMetroStations().catch(() => []);
         const dentro = [];
         const puestas = new Set();
@@ -1044,17 +1088,27 @@
 
         const sondas = conSeleccionada('tmb', reparte(dentro, SONDAS_METRO, b), 'metro');
         const res = await Promise.all(sondas.map(s =>
-            fetchJson(`https://api.tmb.cat/v1/imetro/estacions/${s.id}?${TMB_AUTH}`)));
-        apuntaSondas(res);
+            fetchJson(`${RELAY}/tmb/v1/imetro/estacions/${s.id}`)));
+        apuntaSondas(res, gen);
 
         const porTren = new Map();
+        const ahoraM = Date.now();
         res.forEach(d => (d || []).forEach(via => {
+            const frescura = (d && d._frescura) || { obsoleto: false, desde: ahoraM };
             const cod = 'm' + via.codi_estacio;
             (via.propers_trens || []).slice(0, 3).forEach(tr => {
-                const seg = tr.temps_restant;
+                // temps_restant es relativo a cuando nació el dato en el
+                // relé, no a esta recepción: una copia stale de 120 s con
+                // «faltan 240» son 120 s reales. La firma de congelado
+                // sigue usando el crudo (segCrudo), que es lo que se repite.
+                const segCrudo = tr.temps_restant;
+                if (segCrudo == null || segCrudo < -60 || segCrudo > 1800) return;
+                const at = frescura.desde + segCrudo * 1000;
+                const seg = (at - ahoraM) / 1000;
                 // seg ligeramente negativo = acaba de pasar la sonda:
-                // avance() lo sitúa más allá, como en bus/AMB.
-                if (seg == null || seg < -60 || seg > 1800) return;
+                // avance() lo sitúa más allá, como en bus/AMB. Más allá de
+                // 3 min ya no es ese tren en esta sonda, es historia.
+                if (seg < -180) return;
                 const mat = tr.codi_servei && String(tr.codi_servei).trim() !== '0'
                     ? String(tr.codi_servei).trim() : '';
                 const dedup = mat
@@ -1066,8 +1120,8 @@
                     clave: mat ? dedup : '',
                     matricula: !!mat,
                     red: 'tmb', modo: 'metro', linea: tr.nom_linia || '',
-                    destino: tr.desti_trajecte || '', cod, seg,
-                    at: Date.now() + seg * 1000
+                    destino: tr.desti_trajecte || '', cod, seg, segCrudo, at,
+                    datoDesdeRele: frescura.desde, obsoletoRele: !!frescura.obsoleto
                 });
             });
         }));
@@ -1075,9 +1129,9 @@
     }
 
     // --- bus TMB -------------------------------------------------------------
-    async function deBus(b, salida) {
+    async function deBus(b, salida, gen) {
         if (!window.Capas || !window.Capas.on('bus')) return;
-        if (typeof TMB_AUTH === 'undefined') return;
+        if ((typeof RELAY === 'undefined' || !RELAY)) return;
         /* v244: la geometría pintada se PIDE, pero no se espera. Son 620 KB,
          * y esperarlos dejaba la ciudad entera sin un solo bus hasta que
          * bajara el fichero: con red lenta, o con la petición colgada, no
@@ -1103,11 +1157,14 @@
 
         const sondas = conSeleccionada('tmb', reparte(dentro, SONDAS_BUS, b), 'bus');
         const res = await Promise.all(sondas.map(s =>
-            fetchJson(`https://api.tmb.cat/v1/itransit/bus/parades/${s.id}?${TMB_AUTH}`)));
-        apuntaSondas(res);
+            fetchJson(`${RELAY}/tmb/v1/itransit/bus/parades/${s.id}`)));
+        apuntaSondas(res, gen);
 
         const ahora = Date.now();
         res.forEach((d, i) => {
+            // iTransit da hora absoluta (no se corrige), pero la edad y el
+            // stale del relé se declaran en la ficha igual que en metro.
+            const frescura = (d && d._frescura) || { obsoleto: false, desde: ahora };
             const parada = (((d || {}).parades || [])[0]) || {};
             const cod = String(sondas[i].id);
             (parada.linies_trajectes || []).forEach(l => {
@@ -1128,7 +1185,8 @@
                         matricula: !!idBus,
                         red: 'tmb', modo: 'bus', linea: l.nom_linia || '',
                         destino: l.desti_trajecte || '', cod, seg,
-                        at: bus.temps_arribada
+                        at: bus.temps_arribada,
+                        datoDesdeRele: frescura.desde, obsoletoRele: !!frescura.obsoleto
                     });
                 });
             });
@@ -1136,7 +1194,7 @@
     }
 
     // --- AMB: metropolitanos y NitBus ---------------------------------------
-    async function deAmb(b, salida) {
+    async function deAmb(b, salida, gen) {
         if (!window.Capas || !window.Capas.on('amb')) return;
         if (typeof ensureAmbStops !== 'function' || typeof ambLiveStop !== 'function') return;
         const todas = await paradasDe('amb', ensureAmbStops);
@@ -1148,9 +1206,13 @@
 
         const sondas = conSeleccionada('amb', reparte(dentro, SONDAS_AMB, b), 'bus');
         const res = await Promise.all(sondas.map(x => ambLiveStop(x.id).catch(() => null)));
-        apuntaSondas(res);
+        apuntaSondas(res, gen);
         const ahora = Date.now();
         res.forEach((lista, i) => {
+            // ambLiveStop (app.js) ya fecha el relativo desde el nacimiento
+            // del dato y adjunta la frescura: aquí solo se declara.
+            const frescura = (lista && lista.frescura)
+                || { obsoleto: !!(lista && lista.obsoleto), desde: ahora };
             const porLinea = new Map();
             (lista || []).slice().sort((a, b2) => (a.at || 0) - (b2.at || 0)).forEach(x => {
                 const llave = (x.line || '') + '|' + (x.dest || '');
@@ -1164,7 +1226,8 @@
                     matricula: false,
                     red: 'amb', modo: 'amb', linea: x.line || '',
                     destino: x.dest || '', cod: String(sondas[i].id), seg,
-                    at: x.at
+                    at: x.at,
+                    datoDesdeRele: frescura.desde, obsoletoRele: !!frescura.obsoleto
                 });
             });
         });
@@ -1288,134 +1351,193 @@
         return unicos;
     }
 
-    async function refresca() {
+    // Pintado de UNA fuente en cuanto llega: metro, bus y AMB ya no se
+    // esperan ni se tumban entre sí. El barrido va acotado a su modo.
+    function pintaCrudos(crudos, modo) {
+        const unicos = resuelveIdentidades(crudos);
+        const vistos = new Set();
+
+        const pintaUno = ({ v, r, tabla, u: uCrudo, k }) => {
+            let u = uCrudo;
+            const ya = vivos.get(v.clave);
+            const mismaRuta = ya && ya.r === r && ya.u != null;
+            if (mismaRuta) {
+                const uReloj = conElReloj(r, ya.u, Date.now() - (ya.uSello || Date.now()));
+                u = limitaCorreccion(u, uReloj);
+                // v192: si la estimación nueva va por detrás (retraso
+                // creciente), el icono se queda quieto esperando a que
+                // la estimación le alcance: ni marcha atrás ni seguir
+                // avanzando de mentira por delante de la ficha.
+                const uVista = ya.uActual != null ? ya.uActual : uReloj;
+                if (u < uVista) u = uVista;
+            }
+            v.u = u;
+            v.uCrudo = uCrudo;
+
+            const pos = puntoDe(tabla.par, r, u, v.linea, v.modo);
+            if (!pos) return;
+            v.pos = pegaAlTrazado(pos, v.linea, v.modo);
+            v.faltan = v.seg / 60;
+
+            const j = Math.max(0, Math.min(r.stops.length - 2, Math.floor(u)));
+            v.siguiente = (tabla.par.get(r.stops[j + 1]) || ['?'])[0];
+            v.origen = (tabla.par.get(r.stops[0]) || [''])[0];
+            // Instantes de la ficha: anclados a la hora API en la
+            // sonda (v.at) con signo correcto si la siguiente está
+            // más allá de la sonda, pero nunca antes de lo que el
+            // icono pintado puede llegar: si la corrección va
+            // acotada por detrás, la cuenta atrás sigue al icono;
+            // si el icono espera por retraso creciente, manda la
+            // API. Cuenta atrás, pill e icono, misma historia.
+            const ahoraMs = Date.now();
+            const tramoJ = Math.max(0.4, r.times[j] || 1);
+            const llegaApi = instanteEnParada(r, k, v.at, j + 1);
+            const llegaIcono = ahoraMs + minutosEntre(r, u, j + 1) * 60000;
+            v.llegaEn = llegaApi != null ? Math.max(llegaApi, llegaIcono) : llegaIcono;
+            v.faltanSig = Math.max(0, (v.llegaEn - ahoraMs) / 60000);
+            // «Salió de» solo si de verdad ya salió: con el icono
+            // esperando por delante de la estimación, la salida de
+            // la parada anterior puede aún estar en el futuro y la
+            // ficha no debe decir que salió antes de llegar.
+            const salioEn = v.llegaEn - tramoJ * 60000;
+            v.anterior = salioEn <= ahoraMs ? (tabla.par.get(r.stops[j]) || [''])[0] : '';
+            v.salioEn = salioEn <= ahoraMs ? salioEn : null;
+            const proximas = [];
+            let acumMin = v.faltanSig;
+            for (let m = j + 1; m < r.stops.length && proximas.length < 4; m++) {
+                const par = tabla.par.get(r.stops[m]);
+                if (par) proximas.push({ nom: par[0], min: acumMin, en: ahoraMs + acumMin * 60000 });
+                acumMin += Math.max(0.4, r.times[m] || 1);
+            }
+            v.proximas = proximas;
+            // v214: recorrido real que le queda a este vehículo, para
+            // «Voy a cogerlo»: paradas siguientes con su hora estimada.
+            v.cogible = [];
+            let acumCoger = v.faltanSig;
+            for (let m = j + 1; m < r.stops.length; m++) {
+                const par = tabla.par.get(r.stops[m]);
+                if (par) v.cogible.push({ name: par[0], lat: par[1], lon: par[2],
+                    en: ahoraMs + acumCoger * 60000 });
+                acumCoger += Math.max(0.4, r.times[m] || 1);
+            }
+            // v188: aturat solo al llegar. v192: y u queda exactamente
+            // en la parada, para que icono, deslizamiento y ficha
+            // digan lo mismo (antes u<parada con pos pegada a ella).
+            v.parado = v.faltanSig * 60 <= 3 && u >= j + 0.85;
+            if (v.parado) {
+                v.u = j + 1;
+                const par = tabla.par.get(r.stops[Math.min(r.stops.length - 1, j + 1)]);
+                v.enParada = (par || [v.siguiente])[0];
+                if (par) v.pos = pegaAlTrazado([par[1], par[2]], v.linea, v.modo);
+            }
+            // Metro relativo repetido = mismo dato: su edad corre desde
+            // la primera firma, no desde esta recepción.
+            v.firmaDato = v.modo === 'metro'
+                ? [v.red, v.linea, v.cod, v.destino || '',
+                   v.segCrudo != null ? v.segCrudo : v.seg].join('|') : '';
+            if (v.firmaDato && datosCaducadosEst.has(v.clave + '\n' + v.firmaDato)) return;
+            // Edad real: la del relé si la trae, y con la misma firma de
+            // metro la más vieja de las dos (repetir no rejuvenece).
+            const desdeRele = Number.isFinite(v.datoDesdeRele) ? v.datoDesdeRele : ahoraMs;
+            v.datoDesde = (v.firmaDato && ya && ya.datos
+                && ya.datos.firmaDato === v.firmaDato && ya.datos.datoDesde)
+                ? Math.min(ya.datos.datoDesde, desdeRele) : desdeRele;
+            vistos.add(v.clave);
+            coloca(v, r);
+        };
+        // Un vehículo que explota al pintarse no se lleva a los demás.
+        unicos.forEach(x => {
+            try { pintaUno(x); }
+            catch (e) { console.warn('[estimados] coloca', x && x.v && x.v.clave, e && e.message); }
+        });
+        barre(vistos, unicos, modo);
+        destaca();
+        aplicaCapas();
+        if (typeof window.reparteVehiculos === 'function') window.reparteVehiculos();
+    }
+
+    async function refresca(opc) {
         const m = elMapa();
-        if (!m || pidiendo) return;
+        if (!m) return;
         // v191 «solo paradas»: ni sondas ni borrado; ocultos y al volver
         // capaschange refresca con la misma identidad.
         if (window.Capas && window.Capas.verTransportes && !window.Capas.verTransportes()) { aplicaCapas(); return; }
-        if (m.getZoom() < ZOOM_MIN) { limpia(); return; }
-        if (!(await cargaHorario())) return;
+        if (m.getZoom() < ZOOM_MIN) {
+            // La zona de lejos no da por cubierta la vista de cerca, y lo
+            // que viniera en vuelo para otra vista ya no pinta.
+            ultimaZona = null;
+            refrescaGen++;
+            limpia();
+            return;
+        }
+        // En vuelo sin cambio de vista: el ciclo pedido no se pierde, va
+        // al acabar. Con vista nueva manda lo que se mira: relevo por
+        // generación y la respuesta de la zona antigua no pisa la nueva.
+        if (pidiendo && !(opc && opc.vista)) { refrescoPendiente = true; return; }
         pidiendo = true;
         const gen = ++refrescaGen;
+        vueloGen = gen;
+        refrescoPendiente = false;
         sondasCaidas = 0; sondasTotales = 0;
-        let plazoVencido = false;
+        let plazoVencido = false, falloFuente = false;
         if (!yaPinto) pintaContador('carga');
         try {
+            if (!(await cargaHorario())) { falloFuente = true; return; }
+            if (gen !== refrescaGen) return;   // relevado mientras cargaba el horario
             const b = m.getBounds().pad(0.25);
-            const crudos = [];
-            // Plazo total: una sonda colgada no secuestra `pidiendo` para
-            // siempre; a los 25 s se libera y la vuelta tardía se descarta.
-            // v244: el plazo vuelve a ser ajustable (window.ESTIMADOS_PLAZO_MS,
-            // como en v163). En producción sigue siendo el mismo cuarto de
-            // minuto; el que lo necesita es quien quiera comprobar que el
-            // plazo duro existe sin tener que esperarlo de verdad, que es
-            // justo lo que hace tests/test_estimados_cuelgue.js.
+            ultimaZona = b;
+            // Plazo total ajustable (window.ESTIMADOS_PLAZO_MS, como en
+            // v163): en producción 25 s; quien lo necesita corto es quien
+            // comprueba que el plazo duro existe sin esperarlo de verdad
+            // (tests/test_estimados_cuelgue.js).
             const plazo = Number(window.ESTIMADOS_PLAZO_MS) > 0
                 ? Number(window.ESTIMADOS_PLAZO_MS) : PLAZO_DURO;
+            // Cada fuente con su salida y su catch: la que lanza pinta lo
+            // que hubiera acumulado y no descarta a las demás; la que se
+            // cuelga no retiene a las que ya llegaron.
+            const fuente = (modo, fn) => {
+                const crudos = [];
+                return Promise.resolve().then(() => fn(b, crudos, gen))
+                    .then(() => { if (gen === refrescaGen) pintaCrudos(crudos, modo); })
+                    .catch(e => {
+                        falloFuente = true;
+                        console.warn('[estimados] ' + modo, e && e.message);
+                        if (gen === refrescaGen && crudos.length) {
+                            try { pintaCrudos(crudos, modo); }
+                            catch (e2) { console.warn('[estimados] parcial ' + modo, e2 && e2.message); }
+                        }
+                    });
+            };
+            let temporizador = null;
             const llego = await Promise.race([
-                Promise.all([deMetro(b, crudos), deBus(b, crudos), deAmb(b, crudos)])
-                    .then(() => true),
-                new Promise(r => setTimeout(() => r(false), plazo))
+                Promise.all([fuente('metro', deMetro), fuente('bus', deBus),
+                    fuente('amb', deAmb)]).then(() => true),
+                new Promise(r => { temporizador = setTimeout(() => r(false), plazo); })
             ]);
-            if (!llego || gen !== refrescaGen) {
-                if (gen === refrescaGen) refrescaGen++;
+            clearTimeout(temporizador);
+            if (!llego && gen === refrescaGen) {
+                // Plazo vencido honesto: parciales pintados se quedan, lo
+                // tardío de esta generación fuera, el siguiente ciclo entra.
+                console.warn('[estimados] plazo de ' + plazo + ' ms vencido; parciales conservados');
                 plazoVencido = true;
-                return;
+                refrescaGen++;
             }
-
-            const unicos = resuelveIdentidades(crudos);
-            const vistos = new Set();
-
-            unicos.forEach(({ v, r, tabla, u: uCrudo, k }) => {
-                let u = uCrudo;
-                const ya = vivos.get(v.clave);
-                const mismaRuta = ya && ya.r === r && ya.u != null;
-                if (mismaRuta) {
-                    const uReloj = conElReloj(r, ya.u, Date.now() - (ya.uSello || Date.now()));
-                    u = limitaCorreccion(u, uReloj);
-                    // v192: si la estimación nueva va por detrás (retraso
-                    // creciente), el icono se queda quieto esperando a que
-                    // la estimación le alcance: ni marcha atrás ni seguir
-                    // avanzando de mentira por delante de la ficha.
-                    const uVista = ya.uActual != null ? ya.uActual : uReloj;
-                    if (u < uVista) u = uVista;
-                }
-                v.u = u;
-                v.uCrudo = uCrudo;
-
-                const pos = puntoDe(tabla.par, r, u, v.linea, v.modo);
-                if (!pos) return;
-                v.pos = pegaAlTrazado(pos, v.linea, v.modo);
-                v.faltan = v.seg / 60;
-
-                const j = Math.max(0, Math.min(r.stops.length - 2, Math.floor(u)));
-                v.siguiente = (tabla.par.get(r.stops[j + 1]) || ['?'])[0];
-                v.origen = (tabla.par.get(r.stops[0]) || [''])[0];
-                // Instantes de la ficha: anclados a la hora API en la
-                // sonda (v.at) con signo correcto si la siguiente está
-                // más allá de la sonda, pero nunca antes de lo que el
-                // icono pintado puede llegar: si la corrección va
-                // acotada por detrás, la cuenta atrás sigue al icono;
-                // si el icono espera por retraso creciente, manda la
-                // API. Cuenta atrás, pill e icono, misma historia.
-                const ahoraMs = Date.now();
-                const tramoJ = Math.max(0.4, r.times[j] || 1);
-                const llegaApi = instanteEnParada(r, k, v.at, j + 1);
-                const llegaIcono = ahoraMs + minutosEntre(r, u, j + 1) * 60000;
-                v.llegaEn = llegaApi != null ? Math.max(llegaApi, llegaIcono) : llegaIcono;
-                v.faltanSig = Math.max(0, (v.llegaEn - ahoraMs) / 60000);
-                // «Salió de» solo si de verdad ya salió: con el icono
-                // esperando por delante de la estimación, la salida de
-                // la parada anterior puede aún estar en el futuro y la
-                // ficha no debe decir que salió antes de llegar.
-                const salioEn = v.llegaEn - tramoJ * 60000;
-                v.anterior = salioEn <= ahoraMs ? (tabla.par.get(r.stops[j]) || [''])[0] : '';
-                v.salioEn = salioEn <= ahoraMs ? salioEn : null;
-                const proximas = [];
-                let acumMin = v.faltanSig;
-                for (let m = j + 1; m < r.stops.length && proximas.length < 4; m++) {
-                    const par = tabla.par.get(r.stops[m]);
-                    if (par) proximas.push({ nom: par[0], min: acumMin, en: ahoraMs + acumMin * 60000 });
-                    acumMin += Math.max(0.4, r.times[m] || 1);
-                }
-                v.proximas = proximas;
-                // v214: recorrido real que le queda a este vehículo, para
-                // «Voy a cogerlo»: paradas siguientes con su hora estimada.
-                v.cogible = [];
-                let acumCoger = v.faltanSig;
-                for (let m = j + 1; m < r.stops.length; m++) {
-                    const par = tabla.par.get(r.stops[m]);
-                    if (par) v.cogible.push({ name: par[0], lat: par[1], lon: par[2],
-                        en: ahoraMs + acumCoger * 60000 });
-                    acumCoger += Math.max(0.4, r.times[m] || 1);
-                }
-                // v188: aturat solo al llegar. v192: y u queda exactamente
-                // en la parada, para que icono, deslizamiento y ficha
-                // digan lo mismo (antes u<parada con pos pegada a ella).
-                v.parado = v.faltanSig * 60 <= 3 && u >= j + 0.85;
-                if (v.parado) {
-                    v.u = j + 1;
-                    const par = tabla.par.get(r.stops[Math.min(r.stops.length - 1, j + 1)]);
-                    v.enParada = (par || [v.siguiente])[0];
-                    if (par) v.pos = pegaAlTrazado([par[1], par[2]], v.linea, v.modo);
-                }
-                v.datoDesde = ahoraMs;
-                vistos.add(v.clave);
-                coloca(v, r);
-            });
-            barre(vistos, unicos);
-            destaca();
-            aplicaCapas();
-            if (typeof window.reparteVehiculos === 'function') window.reparteVehiculos();
+        } catch (e) {
+            falloFuente = true;
+            console.warn('[estimados] ciclo', e && e.message);
         } finally {
-            pidiendo = false;
-            // v216: contador solo en carga/cero/fallo, con texto traducido
-            // y honesto; al pintar vehículos se retira de la pantalla.
-            const trenes = (window.Vehiculos && window.Vehiculos.cuantos) || 0;
-            if (vivos.size + trenes > 0) { yaPinto = true; pintaContador('pintado'); }
-            else if (plazoVencido || sondasCaidas > 0) pintaContador('fallo');
-            else pintaContador('cero');
+            if (vueloGen === gen) {
+                vueloGen = 0;
+                pidiendo = false;
+                // v216: contador solo en carga/cero/fallo, con texto
+                // traducido y honesto; al pintar vehículos se retira.
+                const trenes = (window.Vehiculos && window.Vehiculos.cuantos) || 0;
+                if (m.getZoom() < ZOOM_MIN) { /* de lejos el contador no canta */ }
+                else if (vivos.size + trenes > 0) { yaPinto = true; pintaContador('pintado'); }
+                else if (plazoVencido || falloFuente || sondasCaidas > 0) pintaContador('fallo');
+                else pintaContador('cero');
+                if (refrescoPendiente) { refrescoPendiente = false; setTimeout(() => refresca(), 0); }
+            }
         }
     }
 
@@ -1468,18 +1590,34 @@
         encendido = true;
         refresca();
         reloj = setInterval(refresca, REFRESCO);
-        let espera = null, ultimaZona = null;
+        let espera = null, estabaLejos = m.getZoom() < ZOOM_MIN;
         m.on('moveend zoomend', () => {
             if (typeof window.reparteVehiculos === 'function') window.reparteVehiculos();
+            if (m.getZoom() < ZOOM_MIN) {
+                estabaLejos = true;
+                refresca();   // limpia e invalida la zona/vuelo anterior
+                return;
+            }
             if (window.Encuadre && window.Encuadre.siguiendo) return;
+            if (estabaLejos) {
+                // Vuelta a zoom útil: antes el encuadre de cerca caía
+                // «dentro» de la zona enorme de lejos y no se pintaba
+                // nada hasta el intervalo. Ahora se pide ya.
+                estabaLejos = false;
+                clearTimeout(espera);
+                refresca({ vista: true });
+                return;
+            }
             // v185: zoom-in sobre lo mismo NO re-pregunta con otras
             // sondas: los vehículos que se ven son los mismos, en el
             // mismo sitio. Solo se refresca si el encuadre sale de la
             // zona ya preguntada (zoom-out o desplazamiento grande).
+            // ultimaZona la pone refresca() al preguntar de verdad:
+            // ponerla aquí daba por pedida una zona cuyo ciclo moría
+            // en `pidiendo` y el pan se perdía hasta el intervalo.
             const b = m.getBounds().pad(0.25);
             if (ultimaZona && ultimaZona.contains(b.getNorthEast()) && ultimaZona.contains(b.getSouthWest())) return;
-            ultimaZona = b;
-            clearTimeout(espera); espera = setTimeout(refresca, 700);
+            clearTimeout(espera); espera = setTimeout(() => refresca({ vista: true }), 700);
         });
         window.addEventListener('capaschange', () => { aplicaCapas(); arrancaDesliza(); refresca(); });
         document.addEventListener('visibilitychange', () => {

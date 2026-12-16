@@ -15,6 +15,14 @@
         ? window.t(s, v) : s.replace(/\{(\w+)\}/g, (_, k) => (v || {})[k] ?? ''));
     const esc = s => String(s ?? '').replace(/[&<>"']/g,
         c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    // Los colores y clases de una ficha salen de tablas internas, pero la
+    // ficha no tiene por qué fiarse: un valor que no sea un hex o una clase
+    // sencilla no entra en el style/class (nada de CSS ni atributos nuevos
+    // colados desde un dato externo).
+    const colorSeguro = (c, defecto) =>
+        /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(String(c || '')) ? String(c) : defecto;
+    const claseSegura = c => String(c || '').split(/\s+/)
+        .filter(x => /^[A-Za-z][\w-]*$/.test(x)).join(' ');
 
     // «hace 8 s» / «hace 2 min»: la edad del dato, sin maquillar.
     function edadTexto(desde, ahora) {
@@ -56,10 +64,12 @@
     // Pastilla de estado: qué es este dato y de cuándo. tipo: 'gps' |
     // 'estimado' | 'horario' | 'vivo'. Si el dato pasó su umbral, manda
     // «obsoleto» sobre cualquier otra etiqueta: es lo que hay que saber.
-    function estadoPill(tipo, desde, umbralMs) {
+    function estadoPill(tipo, desde, umbralMs, obsoletoDeclarado) {
         const edad = desde ? Date.now() - desde : 0;
-        const obsoleto = !!(desde && umbralMs && edad > umbralMs);
-        const clase = obsoleto ? 'obsoleto' : tipo;
+        // El relé puede declarar stale una copia aún joven (origen caído
+        // a los 20 s): esa declaración manda, no solo el umbral de edad.
+        const obsoleto = !!obsoletoDeclarado || !!(desde && umbralMs && edad > umbralMs);
+        const clase = obsoleto ? 'obsoleto' : (claseSegura(tipo) || 'vivo');
         const texto = obsoleto ? T('Dato obsoleto')
             : tipo === 'gps' ? T('GPS en vivo')
             : tipo === 'estimado' ? T('Posición calculada')
@@ -86,7 +96,7 @@
     // Cuenta atrás viva: el texto se rehace cada segundo en el sitio.
     function cuentaHTML(hasta, clase) {
         if (!Number.isFinite(hasta)) return '';
-        return `<span class="${clase || 'ficha-cuenta'}" data-ficha-cuenta="${hasta}"`
+        return `<span class="${claseSegura(clase) || 'ficha-cuenta'}" data-ficha-cuenta="${hasta}"`
             + ` aria-label="${esc(T('llega a las {t}', { t: horaTexto(hasta) }))}">`
             + `${esc(cuentaTexto(hasta))}</span>`;
     }
@@ -94,7 +104,7 @@
     // Cuenta atrás larga viva: minutos y segundos, rehaciéndose cada segundo.
     function cuentaLargaHTML(hasta, clase) {
         if (!Number.isFinite(hasta)) return '';
-        return `<span class="${clase || 'vp-cuenta'}" data-ficha-cuenta-larga="${hasta}"`
+        return `<span class="${claseSegura(clase) || 'vp-cuenta'}" data-ficha-cuenta-larga="${hasta}"`
             + ` aria-label="${esc(T('llega a las {t}', { t: horaTexto(hasta) }))}">`
             + `${esc(cuentaLargaTexto(hasta))}</span>`;
     }
@@ -114,7 +124,7 @@
                 + `<div class="vp-destino vp-n">${esc(limpia(d.destino))}</div>` : '')
             + (d.origen ? `<div class="vp-origen">${esc(T('Origen'))}: ${esc(limpia(d.origen))}</div>` : '')
             + '</div>'
-            + (d.estadoTipo ? estadoPill(d.estadoTipo, d.estadoDesde, d.estadoUmbral) : '')
+            + (d.estadoTipo ? estadoPill(d.estadoTipo, d.estadoDesde, d.estadoUmbral, d.estadoObsoleto) : '')
             + '</div>';
         // v232: LO QUE DE VERDAD QUIERES SABER MIENTRAS ESPERAS.
         // Elegida la parada, el transporte y el destino, la pregunta deja de
@@ -136,9 +146,14 @@
         // la acción va arriba, grande, antes que el detalle del tramo.
         // v216: el botón lleva la clave del vehículo de ESTA ficha; si un
         // refresco registró otro, app.js lo rechaza en vez de coger otro bus.
+        // La clave viene de ids externos (Renfe/FGC/TMB/AMB) y NO se interpola
+        // en JavaScript: encodeURIComponent no escapa el apóstrofo, así que un
+        // id con ' se salía de la cadena del onclick inline. Va como dato en
+        // un atributo escapado y el handler, fijo, lo lee de dataset: el
+        // navegador devuelve la clave exacta sin que nunca sea código.
         if (d.coger) h += '<button type="button" class="vp-coger" '
-            + 'onclick="event.stopPropagation();cogerVehiculo(decodeURIComponent(\''
-            + encodeURIComponent(String(d.cogerClave || '')) + '\'))">'
+            + `data-coger-clave="${esc(d.cogerClave || '')}" `
+            + 'onclick="event.stopPropagation();cogerVehiculo(this.dataset.cogerClave)">'
             + esc(T('Voy a cogerlo')) + '</button>';
 
         const filas = [];
@@ -203,11 +218,15 @@
         }
         const chips = (d.chips || []).filter(Boolean);
         if (chips.length) {
-            h += '<div class="vp-chips">' + chips.map(c =>
-                `<span class="vp-chip${c.clase ? ' ' + c.clase : ''}">${c.html || esc(c.texto || '')}</span>`
-            ).join('') + '</div>';
+            // Sin HTML crudo en chips: el texto puede llevar el id externo
+            // del vehículo y se escapa siempre.
+            h += '<div class="vp-chips">' + chips.map(c => {
+                const clase = claseSegura(c.clase);
+                return `<span class="vp-chip${clase ? ' ' + clase : ''}">${esc(c.texto || '')}</span>`;
+            }).join('') + '</div>';
         }
-        return `<div class="veh-pop" style="--c:${d.color || '#333'};--ct:${d.tinta || '#fff'};--cg:${d.sobre || d.color || '#333'}">${h}</div>`;
+        const color = colorSeguro(d.color, '#333');
+        return `<div class="veh-pop" style="--c:${color};--ct:${colorSeguro(d.tinta, '#fff')};--cg:${colorSeguro(d.sobre, color)}">${h}</div>`;
     }
 
     // Tira de recorrido: de dónde viene → siguiente parada → destino.
@@ -215,9 +234,9 @@
         const ps = (puntos || []).filter(p => p && p.nombre);
         if (ps.length < 2) return '';
         return '<ol class="ficha-recorrido">' + ps.map(p =>
-            `<li class="${p.clase || ''}"><i aria-hidden="true"></i>`
+            `<li class="${claseSegura(p.clase)}"><i aria-hidden="true"></i>`
             + `<span>${esc(p.nombre)}</span>`
-            + (p.detalle ? `<b>${p.detalle}</b>` : '')
+            + (p.detalle ? `<b>${esc(p.detalle)}</b>` : '')
             + '</li>').join('') + '</ol>';
     }
 

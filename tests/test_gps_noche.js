@@ -268,7 +268,11 @@ const tren = (id, lon, extra) => Object.assign({
     const vistoF = vivoF.visto, datoF = vivoF.datoDesde;
     avanza(60000);
     T.coloca(tren('renfe:f', 1.375 + este(2000), { obsoleto: true }));
-    assert.strictEqual(vivoF.visto, vistoF + 60000, 'v221: obsoleto presente refresca visto, no caduca en bucle');
+    // Graves vivo: visto es solo presencia. Antes este assert se leía
+    // como «presente = no caduca» y eso hacía inmortal el payload viejo
+    // repetido; ahora caduca por edad del dato (test_v219 y
+    // test_graves_vivo), aunque siga viniendo en cada respuesta.
+    assert.strictEqual(vivoF.visto, vistoF + 60000, 'obsoleto presente: presencia registrada, dato no rejuvenecido');
     assert.strictEqual(vivoF.datoDesde, datoF, 'obsoleto no rejuvenece el dato');
     assert(Math.abs(vivoF.marker.getLatLng().lng - (1.375 + este(1000))) < este(50),
         'obsoleto no mueve el icono');

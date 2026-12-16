@@ -7,9 +7,15 @@
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0c0f13">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="format-detection" content="telephone=no">
-    <!-- CSP: scripts solo propios y de unpkg; nada de objetos ni base
-         secuestrada. unsafe-inline sigue por los onclick y el tema inline. -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com 'unsafe-inline'; style-src 'self' https://unpkg.com 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https:; worker-src 'self' blob:; font-src 'self' data: https:; object-src 'none'; base-uri 'self'">
+    <!-- CSP: scripts/estilos solo propios y las rutas EXACTAS versionadas de
+         unpkg (además con SRI sha384 abajo); nada de objetos, marcos,
+         formularios ni base secuestrada. unsafe-inline sigue siendo
+         imprescindible hoy: ~93 onclick/onerror en HTML/JS, el script del
+         tema antes del primer pintado y estilos inline por todas partes;
+         quitarlo exige migrar a addEventListener (capa aparte, no un parche).
+         connect/img/font https: quedan anchos porque las teselas, glifos y
+         APIs son de muchos orígenes y el relé es configurable. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com/leaflet@1.9.4/ https://unpkg.com/maplibre-gl@4.7.1/ https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/ 'unsafe-inline'; style-src 'self' https://unpkg.com/leaflet@1.9.4/ https://unpkg.com/maplibre-gl@4.7.1/ 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https:; worker-src 'self' blob:; font-src 'self' data: https:; media-src 'self' blob:; manifest-src 'self'; frame-src 'none'; form-action 'none'; object-src 'none'; base-uri 'self'">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Som-hi!">
@@ -51,16 +57,16 @@
         window.map = null;
     </script>
 
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-    <script src="assets/leaflet.polylineoffset.js?v=246"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
+    <script src="assets/leaflet.polylineoffset.js?v=247"></script>
 
     <!-- Teselas vectoriales de OpenFreeMap (gratis y sin API key) sobre Leaflet -->
-    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
-    <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-    <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js"></script>
+    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" integrity="sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V" crossorigin="anonymous" />
+    <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" integrity="sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj" crossorigin="anonymous"></script>
+    <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js" integrity="sha384-4CB9Vtol9LN6lGgBCvmPLbUEZwilrqIvPieSRurgAXAB7FVJaLS9n8WyAIA5wjQ+" crossorigin="anonymous"></script>
 
-    <link rel="stylesheet" href="styles.css?v=246">
+    <link rel="stylesheet" href="styles.css?v=247">
 </head>
 <body>
 
@@ -166,7 +172,7 @@
                  donde el lema se esconde y ella se queda. -->
             <div class="topbar-sub-row">
                 <span class="subtitle" data-i18n="en transporte público">amb transport públic</span>
-                <span class="app-ver" id="appVer">v246</span>
+                <span class="app-ver" id="appVer">v247</span>
             </div>
         </div>
         <!-- v229: «a dónde vas» es LA pregunta de una app de transporte, y
@@ -408,14 +414,14 @@
         <div class="ar-hint" id="arHint" data-i18n="Mueve el móvil para calibrar la brújula 🔄">Mueve el móvil para calibrar la brújula 🔄</div>
     </div>
 
-    <script src="./logos.js?v=246"></script>
-    <script src="db.js?v=246"></script>
-    <script src="fichas.js?v=246"></script>
-    <script src="viaje.js?v=246"></script>
-    <script src="trayecto.js?v=246"></script>
-    <script src="intro.js?v=246"></script>
-    <script src="./pwa.js?v=246"></script>
-    <script src="app.js?v=246"></script>
+    <script src="./logos.js?v=247"></script>
+    <script src="db.js?v=247"></script>
+    <script src="fichas.js?v=247"></script>
+    <script src="viaje.js?v=247"></script>
+    <script src="trayecto.js?v=247"></script>
+    <script src="intro.js?v=247"></script>
+    <script src="./pwa.js?v=247"></script>
+    <script src="app.js?v=247"></script>
 <!-- ===== dOnuT badge · mr_d0nuT ===== -->
 <script>
 /* Distintivo de autoría de mr_d0nuT: botón flotante con el dónut que abre
@@ -520,18 +526,18 @@
 })();
 </script>
 <!-- ===== /dOnuT badge ===== -->
-<script src="./bottom_sheet.js?v=246"></script>
-<script src="./capas.js?v=246"></script>
-<script src="./linea.js?v=246"></script>
-    <script src="./network.js?v=246"></script>
-<script src="./nap.js?v=246"></script>
-<script src="./paradas.js?v=246"></script>
-<script src="./nap-rt.js?v=246"></script>
-<script src="./vehicles.js?v=246"></script>
-<script src="./estimados.js?v=246"></script>
-<script src="./bicing.js?v=246"></script>
-<script src="./taxi.js?v=246"></script>
-    <script src="./encuadre.js?v=246"></script>
-    <script src="./timeline.js?v=246"></script>
+<script src="./bottom_sheet.js?v=247"></script>
+<script src="./capas.js?v=247"></script>
+<script src="./linea.js?v=247"></script>
+    <script src="./network.js?v=247"></script>
+<script src="./nap.js?v=247"></script>
+<script src="./paradas.js?v=247"></script>
+<script src="./nap-rt.js?v=247"></script>
+<script src="./vehicles.js?v=247"></script>
+<script src="./estimados.js?v=247"></script>
+<script src="./bicing.js?v=247"></script>
+<script src="./taxi.js?v=247"></script>
+    <script src="./encuadre.js?v=247"></script>
+    <script src="./timeline.js?v=247"></script>
 </body>
 </html>
