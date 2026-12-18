@@ -82,13 +82,29 @@ global.getMetroStations = async () => [];
 global.ambLiveStop = async () => [];
 
 let urls = [];
-global.fetch = async url => {
-    urls.push(String(url));
+// Relé falso. Desde v250 el cliente pide lo vivo de TODAS las paradas del
+// refresco en una sola petición (/tmb/vivo?bus=…), así que este relé la
+// sirve igual que el de verdad: una entrada por parada, con su edad y su
+// obsoleto propios. Conserva también la ruta parada a parada, que es la
+// vuelta atrás si el relé aún no tiene la agrupada.
+const cuerpoParada = () => {
     const llegada = Date.now() + 4 * 60000; // a 4 min de la sonda: entre paradas 1 y 2... (2 min/tramo)
-    return { ok: true, json: async () => ({ parades: [{ linies_trajectes: [{
+    return { parades: [{ linies_trajectes: [{
         nom_linia: '67', desti_trajecte: 'Cornellà', id_sentit: 1,
         propers_busos: [{ temps_arribada: llegada, id_bus: 2661 }]
-    }] }] }) };
+    }] }] };
+};
+global.fetch = async url => {
+    const u = String(url);
+    urls.push(u);
+    const tanda = u.match(/\/tmb\/vivo\?bus=([^&]*)/);
+    if (tanda) {
+        const bus = {};
+        decodeURIComponent(tanda[1]).split(',').filter(Boolean)
+            .forEach(id => { bus[id] = { d: cuerpoParada(), obsoleto: false, edadSeg: 0 }; });
+        return { ok: true, json: async () => ({ v: 1, metro: {}, bus }) };
+    }
+    return { ok: true, json: async () => cuerpoParada() };
 };
 
 eval(fs.readFileSync(path.join(ROOT, 'linea.js'), 'utf8'));
@@ -102,12 +118,18 @@ eval(fs.readFileSync(path.join(ROOT, 'estimados.js'), 'utf8'));
 
 setTimeout(() => {
     assert(markers.length >= 1, 'sin marcadores: la cadena capa+llegadas+geometría no pinta');
-    // El relé ya NO hace de pasarela de TMB: las credenciales de TMB van en
-    // el cliente a propósito (son de uso público) y el relé se reserva para
-    // AMB, que sí lleva clave secreta. Lo que no puede cambiar es que las
-    // llegadas se pidan de verdad, a iTransit y con credenciales.
-    assert(urls.length && urls.every(u => /^https:\/\/rele\.test\/tmb\/v1\/itransit\/bus\/parades\/\d+$/.test(u)),
-        'las llegadas deben pedirse a iTransit: ' + urls[0]);
+    // Desde v247 la clave de TMB no va en el cliente: todo lo vivo de TMB
+    // pasa por el relé. Y desde v250 va agrupado: lo que no puede cambiar es
+    // que las llegadas se pidan de verdad a iTransit, y que las cinco
+    // paradas cuesten UNA petición y no cinco (ese era el techo de la app).
+    const aTmb = urls.filter(u => u.includes('/tmb/'));
+    assert(aTmb.length && aTmb.every(u =>
+        /^https:\/\/rele\.test\/tmb\/vivo\?bus=/.test(u) ||
+        /^https:\/\/rele\.test\/tmb\/v1\/itransit\/bus\/parades\/\d+$/.test(u)),
+        'las llegadas deben pedirse a iTransit, agrupadas o una a una: ' + aTmb[0]);
+    const tandas = aTmb.filter(u => u.includes('/tmb/vivo?'));
+    assert(tandas.length === aTmb.length && tandas.length < 5,
+        'las paradas del refresco deben costar una petición, no una cada una: ' + aTmb.length);
     const [la, lo] = markers[0].pos;
     assert(la >= 41.38 && la <= 41.44 && lo >= 2.15 && lo <= 2.21,
         'marcador sobre el recorrido compilado: ' + la + ',' + lo);

@@ -4296,13 +4296,29 @@
             const codigos = [...new Set(dirs.flatMap(d => d[2]))];
             const vivo = new Map();
             let contestadas = 0;
-            await Promise.all(codigos.map(async c => {
-                const id = c.replace(/^m/, '');
-                try {
-                    const res = await fetch(`${RELAY}/tmb/v1/imetro/estacions/${id}`);
-                    if (res.ok) { vivo.set(c, await res.json()); contestadas++; }
-                } catch { /* una estación sin datos no rompe el resto */ }
-            }));
+            /* v250: las ~27 estaciones de la línea, en UNA petición.
+             * Abrir este panel costaba 27 viajes al relé de golpe, y se
+             * repetía cada 30 s mientras estuviera abierto. Si el relé aún
+             * no tiene la ruta agrupada, se vuelve a una por estación. */
+            const unaAUna = async () => {
+                await Promise.all(codigos.map(async c => {
+                    try {
+                        const res = await fetch(`${RELAY}/tmb/v1/imetro/estacions/${c.replace(/^m/, '')}`);
+                        if (res.ok) { vivo.set(c, await res.json()); contestadas++; }
+                    } catch { /* una estación sin datos no rompe el resto */ }
+                }));
+            };
+            try {
+                const res = await fetch(`${RELAY}/tmb/vivo?metro=${encodeURIComponent(
+                    codigos.map(c => c.replace(/^m/, '')).join(','))}`, { cache: 'no-store' });
+                const tanda = res.ok ? await res.json() : null;
+                if (tanda && tanda.metro) {
+                    codigos.forEach(c => {
+                        const e = tanda.metro[c.replace(/^m/, '')];
+                        if (e && e.d) { vivo.set(c, e.d); contestadas++; }
+                    });
+                } else { await unaAUna(); }
+            } catch { await unaAUna(); }
 
             const sentidos = dirs.slice(0, 2).map(([, destino, codes, tiempos]) => {
                 const paradas = codes.map(c => {

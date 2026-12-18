@@ -64,6 +64,11 @@ const STALE_MAX = {
     avisos: 6 * 3600, red: 7 * 86400, parada: 30 * 86400
 }; // segundos desde que se guardó la copia
 
+// Tope de paradas por petición agrupada (/tmb/vivo). Barcelona entera en
+// pantalla son ~30; 60 deja margen de sobra y pone techo al trabajo que
+// una sola petición puede encargarle al relé.
+const TOPE_VIVO = 60;
+
 const ESPERA_UPSTREAM = 8000;
 // Ningún upstream puede colgar el relé: aborta a los 8 s y cacheado()
 // sirve el último dato válido marcado como obsoleto si lo hay.
@@ -997,6 +1002,53 @@ export default {
                 if (!env.AMB_API_KEY) return json({ error: 'falta el secreto AMB_API_KEY' }, 500, cors);
                 const idioma = url.searchParams.get('lang') === 'ca' ? 'ca' : 'es';
                 res = await cacheado('avisos:' + idioma, TTL.avisos, () => ambDisruptions(idioma, env), STALE_MAX.avisos);
+            } else if (url.pathname === '/tmb/vivo' && request.method === 'GET') {
+                // v250. Lo vivo de VARIAS paradas en UNA petición.
+                //
+                // Antes el cliente pedía una por parada y por refresco: medido
+                // en Barcelona, 30 peticiones cada 20 s de un solo usuario. Con
+                // eso el relé —no TMB— era el techo de la app: unas 50 horas de
+                // uso al día entre todo el mundo en el plan gratuito. Agrupando,
+                // el mismo dato cuesta 2 peticiones en vez de 30.
+                //
+                // Por dentro NO cambia nada: cada parada sigue pasando por
+                // tmbProxy -> cacheado(), con su TTL, su coalescing y su
+                // stale-if-error. Lo que se ahorra son viajes, no frescura.
+                //
+                // Cada parada lleva su propia edad y su propio obsoleto en el
+                // cuerpo, porque en una tanda unas vienen de caché y otras
+                // recién pedidas, y las cabeceras solo saben hablar de una.
+                // Una parada que falla vale null, nunca un hueco silencioso:
+                // el cliente los cuenta para no decir «no hay nada» cuando lo
+                // que pasa es que no ha podido preguntar.
+                if (!env.TMB_APP_ID || !env.TMB_APP_KEY) {
+                    return json({ error: 'faltan los secretos TMB_APP_ID / TMB_APP_KEY' }, 503, cors);
+                }
+                const lee = nombre => [...new Set((url.searchParams.get(nombre) || '')
+                    .split(',').map(x => x.trim()).filter(x => /^\d{1,7}$/.test(x)))].slice(0, TOPE_VIVO);
+                const metro = lee('metro'), bus = lee('bus');
+                if (!metro.length && !bus.length) {
+                    return json({ error: 'sin paradas que consultar' }, 400, cors);
+                }
+                const unaParada = async ruta => {
+                    try {
+                        const r = await tmbProxy(ruta, new URLSearchParams(), env);
+                        if (!r || !r.ok) return null;
+                        return {
+                            d: await r.json(),
+                            obsoleto: r.headers.get('X-Transport-Stale') === '1',
+                            edadSeg: Number(r.headers.get('X-Transport-Age')) || 0
+                        };
+                    } catch { return null; }   // una parada muda no tumba la tanda
+                };
+                const [rMetro, rBus] = await Promise.all([
+                    Promise.all(metro.map(id => unaParada(`v1/imetro/estacions/${id}`))),
+                    Promise.all(bus.map(id => unaParada(`v1/itransit/bus/parades/${id}`)))
+                ]);
+                const tanda = { v: 1, metro: {}, bus: {} };
+                metro.forEach((id, i) => { tanda.metro[id] = rMetro[i]; });
+                bus.forEach((id, i) => { tanda.bus[id] = rBus[i]; });
+                res = json(tanda, 200, cors);
             } else if (url.pathname === '/tmb/gtfs' && request.method === 'GET') {
                 // v248. Respaldo SOLO para compilar horarios (scripts/build_tmb.py),
                 // nunca para la web: el GTFS estático de TMB son decenas de MB y

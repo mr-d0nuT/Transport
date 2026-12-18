@@ -999,6 +999,40 @@
 
     // Fetch con plazo: una petición colgada no debe bloquear `pidiendo`
     // para siempre y congelar todos los estimados en el mapa.
+    /* v250: lo vivo de todas las paradas del refresco en UNA petición.
+     *
+     * Antes salía una petición por parada y por refresco. Medido en
+     * Barcelona: 30 cada 20 s de un solo usuario, y el relé —no TMB— era el
+     * techo de la app. Agrupando, el mismo dato cuesta 2 viajes en vez de
+     * 30, y la capa en vivo pinta antes en el móvil, que es lo que se nota.
+     *
+     * El relé devuelve cada parada con su edad y su obsoleto propios, y
+     * null la que no ha contestado: la cuenta de sondas caídas sigue siendo
+     * exacta, que es de lo que vive el aviso honrado de «no he podido
+     * preguntar». Si el relé todavía no tiene la ruta se vuelve a lo de
+     * siempre, y tras tres intentos en balde se deja de probar.
+     */
+    const UNA = { metro: '/tmb/v1/imetro/estacions/', bus: '/tmb/v1/itransit/bus/parades/' };
+    let fallosTanda = 0;
+    async function sondeaVivo(tipo, sondas) {
+        const unaAUna = () => Promise.all(sondas.map(x =>
+            fetchJson(`${RELAY}${UNA[tipo]}${x.id}`)));
+        if (fallosTanda >= 3 || sondas.length < 2) return unaAUna();
+        const ids = sondas.map(x => String(x.id));
+        const tanda = await fetchJson(`${RELAY}/tmb/vivo?${tipo}=${encodeURIComponent(ids.join(','))}`);
+        if (!tanda || !tanda[tipo]) { fallosTanda++; return unaAUna(); }
+        fallosTanda = 0;
+        const ahora = Date.now();
+        return ids.map(id => {
+            const e = tanda[tipo][id];
+            const dato = e && e.d;
+            if (!dato || typeof dato !== 'object') return null;
+            const edadSeg = Number(e.edadSeg) || 0;
+            dato._frescura = { obsoleto: !!e.obsoleto, edadSeg, desde: ahora - edadSeg * 1000 };
+            return dato;
+        });
+    }
+
     async function fetchJson(url) {
         let ctrl = null, timer = null;
         const opts = { cache: 'no-store' };
@@ -1087,8 +1121,7 @@
         if (!dentro.length) return;
 
         const sondas = conSeleccionada('tmb', reparte(dentro, SONDAS_METRO, b), 'metro');
-        const res = await Promise.all(sondas.map(s =>
-            fetchJson(`${RELAY}/tmb/v1/imetro/estacions/${s.id}`)));
+        const res = await sondeaVivo('metro', sondas);
         apuntaSondas(res, gen);
 
         const porTren = new Map();
@@ -1156,8 +1189,7 @@
         if (!dentro.length) return;
 
         const sondas = conSeleccionada('tmb', reparte(dentro, SONDAS_BUS, b), 'bus');
-        const res = await Promise.all(sondas.map(s =>
-            fetchJson(`${RELAY}/tmb/v1/itransit/bus/parades/${s.id}`)));
+        const res = await sondeaVivo('bus', sondas);
         apuntaSondas(res, gen);
 
         const ahora = Date.now();

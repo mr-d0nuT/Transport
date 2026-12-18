@@ -153,9 +153,17 @@ assert(src.includes('destinoDesliza(r, v, uAntes)') && src.includes('destinoDesl
     'todo deslizamiento pasa por destinoDesliza');
 assert(!src.includes('x.de[0] + (x.a[0] - x.de[0])'),
     'sin interpolación en línea recta fuera de la vía');
-assert(src.includes('fetchJson(`${RELAY}/tmb/v1/itransit') &&
-    src.includes('fetchJson(`${RELAY}/tmb/v1/imetro'),
-    'sondas TMB con plazo, por el relé (sin clave en el cliente)');
+// v250: las sondas de TMB se piden agrupadas (una petición por refresco en
+// vez de una por parada), así que la URL de cada parada ya no está escrita
+// en el sitio de la llamada sino en la tabla UNA. Lo que no puede cambiar es
+// lo que esta comprobación vigilaba: que metro y bus se pidan por el relé,
+// porque desde v247 la clave de TMB no está en el cliente.
+assert(src.includes('`${RELAY}/tmb/vivo?'),
+    'las sondas de TMB van agrupadas por el relé');
+assert(src.includes("metro: '/tmb/v1/imetro/estacions/'") &&
+    src.includes("bus: '/tmb/v1/itransit/bus/parades/'") &&
+    src.includes('fetchJson(`${RELAY}${UNA[tipo]}'),
+    'y conservan la vuelta atrás parada a parada, también por el relé');
 assert(src.includes('enTerminal ? 12000'), 'fantasma en terminal caduca antes');
 assert(src.includes('Math.max(llegaApi, llegaIcono)'),
     'cuenta atrás nunca por delante del icono pintado');
