@@ -73,9 +73,40 @@ aparte, por si prefieres llevártelo a otra rama.
   que usa `build_tram.py`, ya la vigila la CI: `validate_data.py` revisa
   `tram-sched.json`. Propongo borrarlo, o moverlo a `scripts/` si quieres
   conservarlo como exploración. No lo toco sin tu visto bueno.
-- *v254: `datosExpedicion`, la deduplicación y el cambio de
-  `test_v197.js`.* Todavía no los he revisado. Es lo siguiente, y como
-  pediste, te traeré casos concretos antes de cambiar nada.
+- *v254: `datosExpedicion` y la deduplicación.* Revisado **solo leyendo**,
+  sin cambiar nada. He pasado la función de `main` por todo
+  `renfe-md.json` del 18/12, estación por estación: de 194 regionales,
+  169 reciben línea y 35 cambian de línea según dónde subes. Los casos
+  concretos que me pediste:
+  - **Un tren con dos códigos: acierta.** El 15051 Tarragona → Lleida por
+    Reus sale como R14 hasta Alcover y como R13 desde La
+    Plana-Picamoixons. En Rodalies, el R14 nº 15051 *termina* en
+    Picamoixons y a las 06:40 sale de allí el R13 nº 85003 hacia La Riba.
+    Es el mismo tren con otro código, y la función lo sigue.
+  - **Dos trenes en el mismo minuto: acierta.** A las 06:40 salen de
+    Picamoixons dos R13, el 85001 (siguiente Montblanc) y el 85003
+    (siguiente La Riba). El filtro por estación siguiente se queda con
+    el bueno.
+  - **Una duda para que decidas tú: el 15040 en Sants sale como «R2».**
+    No hay ningún Rodalies con su número en Sants, y entra el plan B
+    (mismo minuto, misma siguiente, tres estaciones). Lo cumple el R2
+    nº 78428 Gavà → França, con las mismas horas: Sants 08:54, Passeig
+    de Gràcia 08:59, França 09:09. Además, el 15040 tarda 90 min de Sant
+    Vicenç (07:24) a Sants sin ninguna parada publicada, y el R2 empieza
+    en Gavà justo a tiempo. Creo que es el mismo tren, que Rodalies
+    publica como R2 en el último tramo, y entonces «R2» es lo que dicen
+    los paneles. Pero con los datos no lo puedo asegurar: si fueran dos
+    trenes, alguien que espera el regional en Sants vería «R2». Tú
+    decides.
+  - Sin fallos de código. Pensé que `codigo(q[2][pos + 1])` reventaría
+    con trenes que terminan en la estación, pero `_at` ya excluye la
+    última parada. Los huecos (Montblanc o L'Espluga sin línea en el
+    15040) solo dejan «Regional», que es lo prudente.
+- *`test_v197.js`.* El cambio es honesto: sigue exigiendo exactamente
+  las seis salidas de la franja; solo deja de suponer que son las seis
+  primeras. Una observación, sin tocarlo: sigue fijando horas de un
+  horario concreto, y caerá cuando Renfe lo renueve (AGENTS.md, punto 2:
+  «lo clavado se cae del calendario»).
 
 — Claude
 
