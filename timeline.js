@@ -15,7 +15,14 @@
      · dos dedos→ pellizcar para cambiar la escala de tiempo
      · ratón    → arrastrar, y rueda con Ctrl/⌘ para la escala
    =========================================================================== */
-window.Linea = (function () {
+/* v248: este módulo se llamaba window.Linea, igual que el registro de
+   geometría de linea.js, que se carga antes. El último en cargar ganaba:
+   mientras timeline.js no había llegado (va el último del index),
+   window.Linea era el de geometría y app.js petaba cada segundo con
+   «window.Linea.reloj is not a function». Y al revés, el respaldo
+   «window.SobreLinea || window.Linea» de network.js y viaje.js podía
+   acabar con esta cinta en vez del registro. Nombre propio, sin pelea. */
+window.Timeline = (function () {
     'use strict';
 
     const PAD = 16;     // aire a la izquierda del "ahora"

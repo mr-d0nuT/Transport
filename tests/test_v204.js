@@ -52,9 +52,9 @@ assert(css.includes('@media (orientation: landscape)') &&
 // El botón Interior de v203 sigue ahí.
 assert(html.includes('class="trip-interior" onclick="abreInterior()"'),
     'botón Interior v203 intacto');
-assert(html.includes('>v247<') && html.includes('app.js?v=247') &&
-       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v247') &&
-       fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v247'),
+assert(html.includes('>v248<') && html.includes('app.js?v=248') &&
+       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v248') &&
+       fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v248'),
     'v214 coherente');
 
 console.log('✓ v206: panel interior sin franja inferior, banda compacta, correspondencias contenidas');

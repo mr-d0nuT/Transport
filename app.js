@@ -1526,7 +1526,7 @@
                 }
                 el.dataset.arrive = arriveAt;
             });
-            if (window.Linea) window.Linea.reloj();
+            if (window.Timeline && typeof window.Timeline.reloj === 'function') window.Timeline.reloj();
         }, 1000);
 
         // ¿Da tiempo a llegar andando? (≈1,25 m/s) — solo si la distancia es desde tu posición real
@@ -1686,7 +1686,7 @@
             const avisoCon = departures.aviso
                 ? `<div class="nap-aviso">🌙 ${esc(departures.aviso)}</div>` : '';
             container.innerHTML = avisoCon + linea + html;
-            if (window.Linea) window.Linea.monta(container);
+            if (window.Timeline && typeof window.Timeline.monta === 'function') window.Timeline.monta(container);
             // Al abrir (no en refresco silencioso): foco visual en el
             // próximo. El panel vuelve arriba para que se vea bajo la
             // cabecera de la parada, sin robar el foco del teclado.
