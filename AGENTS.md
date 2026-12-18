@@ -123,7 +123,7 @@ avisa en EQUIPO.md.
 
 | Zona | Quién | Ficheros típicos |
 |---|---|---|
-| Interfaz: buscador, pantallas, estilos, intro | ChatGPT | `index.html`, `styles.css`, zonas de UI de `app.js`, `intro.js` |
+| Coordinación, interfaz completa, pruebas de uso y revisión final de integración | ChatGPT | `index.html`, `styles.css`, zonas de UI de `app.js`, `intro.js` |
 | Datos y trayecto: relé, horarios, guía, avisos, vehículos | Claude | `relay/`, `scripts/`, `viaje.js`, `estimados.js`, `linea.js`, `timeline.js`, zonas de guía de `app.js` |
 | Tests, CI, datos | Los dos | `tests/`, `.github/workflows/` |
 
