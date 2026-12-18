@@ -11079,11 +11079,33 @@ window.PENA_CLIMA = function(it) {
         // «···» de hueco pesa un cuarto de columna) y el progreso real
         // —GPS proyectado o estimación sin GPS, ambos en proj.along—
         // se interpola entre los centros de las paradas que lo rodean.
-        function posicionVehiculoInterior(ventana, along, hueco) {
+        function posicionVehiculoInterior(ventana, along, hueco, viniendo) {
+            // v252: cuánto antes de tu estación se pinta un vehículo que
+            // TODAVÍA viene. Seis minutos es la ventana en la que la
+            // aproximación se nota en la cinta; más lejos, al principio del
+            // tramo gris y punto.
+            const ACERCAMIENTO_MS = 6 * 60000;
             const n = ventana.length;
-            if (!n || along == null) return null;
             const total = n + (hueco ? .25 : 0);
             const centro = i => ((i + (hueco && i === n - 1 ? .25 : 0) + .5) / total) * 100;
+            if (!n) return null;
+            // v252: tu ruta EMPIEZA en tu estación, así que un vehículo que
+            // aún no ha llegado cae por detrás del primer punto y
+            // projectOnRoute lo recorta a along = 0. Pintarlo entonces en
+            // centro(0) era ponerlo en tu andén: la captura del R16, con el
+            // tren dibujado en Altafulla-Tamarit mientras la banda de la
+            // misma pantalla decía «entra en 3 min 55 s». Mientras viene va
+            // en el tramo de aproximación, acercándose con la cuenta.
+            if (viniendo && viniendo.viene) {
+                const fin = centro(0);
+                const ini = fin * .15;
+                const falta = viniendo.falta;
+                const frac = Number.isFinite(falta) && falta > 0
+                    ? 1 - Math.max(0, Math.min(1, falta / ACERCAMIENTO_MS))
+                    : (falta != null && falta <= 0 ? 1 : .5);
+                return Math.min(fin - 1.5, ini + (fin - ini) * frac);
+            }
+            if (along == null) return null;
             if (n === 1 || along <= ventana[0].along) return centro(0);
             if (along >= ventana[n - 1].along) return centro(n - 1);
             for (let i = 1; i < n; i++) {
@@ -11546,7 +11568,20 @@ window.PENA_CLIMA = function(it) {
                 vivoEspera = vehiculoDelViaje(it);
                 if (vivoEspera) {
                     const pv = projectOnRoute(rt, vivoEspera.lat, vivoEspera.lon);
-                    if (pv && pv.along != null) pctVehiculo = posicionVehiculoInterior(ventana, pv.along, hueco);
+                    const topeV = (window.Linea && window.Linea.MAX_DESVIO_GPS) || 250;
+                    // v252: ¿ya está en tu trecho o todavía viene? Si su
+                    // proyección está recortada al arranque de tu ruta y de
+                    // verdad queda lejos, no ha llegado: ni se pinta en tu
+                    // andén ni se finge que sí.
+                    const viene = !!(pv && pv.seg === 0 && pv.t <= 0 && pv.dist > topeV);
+                    if (viene) {
+                        pctVehiculo = posicionVehiculoInterior(ventana, null, hueco,
+                            { viene: true, falta: etaEspera != null ? etaEspera - Date.now() : null });
+                    } else if (pv && pv.along != null && pv.dist <= topeV) {
+                        pctVehiculo = posicionVehiculoInterior(ventana, pv.along, hueco);
+                    } else {
+                        pctVehiculo = null;   // lejos de tu trecho: no sé dónde ponerlo
+                    }
                 }
             }
             const claveVeh = typeof claveVehiculo === 'function' ? claveVehiculo(leg.mode) : 'tren';
