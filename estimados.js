@@ -346,10 +346,43 @@
         return Math.max(uAntes != null ? uAntes : v.u, uA);
     }
 
+    // Avanzar con el reloj de la sonda, sin repartir una espera o una
+    // llegada a terminal por toda la ventana. Si ya estábamos por delante,
+    // esperar EXACTAMENTE hasta que nos alcance. Si hay que recuperar,
+    // sumar solo el desfase con derivada cero en ambos extremos.
+    function posicionAnimada(x, ms) {
+        const r = x.reloj || x.r, v = x.datos;
+        if (ms <= 0) return x.uDe;
+        if (ms >= DESLIZA) return x.uA;
+        const base = Math.min(v.u, v.uCrudo ?? v.u);
+        let u;
+        if (base <= x.uDe) {
+            u = conElReloj(r, base, ms);
+        } else {
+            const desfase = minutosEntre(r, x.uDe, base) * 60000;
+            const k = ms / DESLIZA;
+            u = conElReloj(r, x.uDe, ms + desfase * k * k * (3 - 2 * k));
+        }
+        return Math.max(x.uDe, Math.min(u, x.uA));
+    }
+
     // --- reconstrucción continua del trazado de cada línea ------------------
     const TRAZO = new Map();
     const CAMINO_PAR = new Map();
-    let trazoSello = -1;
+    let trazoSello = -1, capaTrazado = null;
+
+    // En Leaflet getLayers() construye una lista de TODA la red. Comprobar
+    // su tamaño una vez por lote y no una vez por vehículo y fotograma.
+    function revisaTrazado() {
+        const red = window.Red && window.Red.capa;
+        const n = red && red.getLayers ? red.getLayers().length : -1;
+        if (red !== capaTrazado || n !== trazoSello) {
+            TRAZO.clear();
+            CAMINO_PAR.clear();
+            trazoSello = n;
+            capaTrazado = red;
+        }
+    }
 
     const mts = (a, b) => {
         const cos = Math.cos(a.lat * Math.PI / 180);
@@ -401,8 +434,6 @@
     function trazosDe(linea, modo) {
         const red = window.Red && window.Red.capa;
         if (!red || !red.getLayers) return null;
-        const n = red.getLayers().length;
-        if (n !== trazoSello) { TRAZO.clear(); CAMINO_PAR.clear(); trazoSello = n; }
         const nom = String(linea || '').toUpperCase();
         const llave = (modo || '') + ':' + nom;
         if (TRAZO.has(llave)) return TRAZO.get(llave);
@@ -413,7 +444,7 @@
             const pts = l.getLatLngs();
             if (!Array.isArray(pts) || pts.length < 2 || typeof pts[0].lat !== 'number') return;
             if (crudos.some(t => t.length === pts.length
-                && t[0].lat === pts[0].lat && t[0].lng === pts[0].lng)) return;
+                && t.every((p, i) => p.lat === pts[i].lat && p.lng === pts[i].lng))) return;
             crudos.push(pts);
         });
         const trozos = crudos.length ? coseTrozos(crudos) : null;
@@ -441,8 +472,12 @@
         const A = tr.acum;
         if (!(s > 0)) return [tr.pts[0].lat, tr.pts[0].lng];
         if (s >= tr.largo) { const q = tr.pts[tr.pts.length - 1]; return [q.lat, q.lng]; }
-        let i = 1;
-        while (i < A.length - 1 && A[i] < s) i++;
+        let i = 1, fin = A.length - 1;
+        while (i < fin) {
+            const medio = (i + fin) >> 1;
+            if (A[medio] < s) i = medio + 1;
+            else fin = medio;
+        }
         const a = tr.pts[i - 1], b = tr.pts[i];
         const t = (s - A[i - 1]) / Math.max(1e-6, A[i] - A[i - 1]);
         return [a.lat + (b.lat - a.lat) * t, a.lng + (b.lng - a.lng) * t];
@@ -467,7 +502,9 @@
     // Guinardó o líneas partidas en N tramos de MultiLineString).
     function tramoVia(linea, modo, a, b) {
         const llave = `${modo || ''}:${String(linea || '').toUpperCase()}:${a[1].toFixed(5)},${a[2].toFixed(5)}>${b[1].toFixed(5)},${b[2].toFixed(5)}`;
-        if (CAMINO_PAR.has(llave)) return CAMINO_PAR.get(llave);
+        if (CAMINO_PAR.has(llave) && capaTrazado === (window.Red && window.Red.capa))
+            return CAMINO_PAR.get(llave);
+        revisaTrazado();
         const trozos = trazosDe(linea, modo);
         if (!trozos) return null;
 
@@ -593,29 +630,14 @@
         const a = PARADA.get(r.stops[j]), b = PARADA.get(r.stops[j + 1]);
         if (!a) return null;
         if (!b) return [a[1], a[2]];
+        if (u >= r.stops.length - 1) return pegaAlTrazado([b[1], b[2]], linea, modo);
         // fracción de arco con parada/aceleración/frenada, no fracción cruda
         const g = fraccionArco(f, r.times[j], modo);
         const via = porLaVia(linea, modo, a, b, g);
         if (via) return via;
-        const recto = [a[1] + (b[1] - a[1]) * g, a[2] + (b[2] - a[2]) * g];
-        const trozos = trazosDe(linea, modo);
-        if (trozos) {
-            let mejor = null;
-            for (const tr of trozos) {
-                const pr = proyecta(tr, recto[0], recto[1]);
-                if (!mejor || pr.d < mejor.d) mejor = { tr, s: pr.s, d: pr.d };
-            }
-            if (mejor && mejor.d <= 450) return enMetro(mejor.tr, mejor.s);
-            // Si el punto recto cae en mitad de un parque lejos de la línea,
-            // preferimos la parada anterior/siguiente antes que cruzar el campo.
-            const cerca = f < 0.5 ? a : b;
-            return pegaAlTrazado([cerca[1], cerca[2]], linea, modo);
-        }
-        // Sin geometría de su línea: estimado degradado en su última parada
-        // de horario, visible pero sin cruzar manzanas en recta. Ocultarlo
-        // vaciaría la app si una fuente de geometría cae (v172); la recta
-        // mentía el recorrido. Al llegar la geometría, vuelve a su vía.
-        return [a[1], a[2]];
+        // Sin conexión fiable no proyectar la cuerda sobre ramales
+        // distintos. Mantener la última parada hasta alcanzar la siguiente.
+        return pegaAlTrazado([a[1], a[2]], linea, modo);
     }
 
     // v216: pega sobre los trozos ya cacheados por trazosDe (antes recorría
@@ -795,7 +817,7 @@
     }
 
     // --- pintar y deslizar por la vía a velocidad uniforme ------------------
-    function coloca(v, r) {
+    function coloca(v, r, ruta) {
         const m = elMapa();
         if (!m || !v.pos) return;
         if (!capa) capa = L.layerGroup().addTo(m);
@@ -812,7 +834,7 @@
             // quieto una vuelta entera y luego arrancaba de golpe.
             vivos.set(v.clave, {
                 marker: mk, de: v.pos, a: v.pos, uDe: v.u,
-                uA: destinoDesliza(r, v, v.u), uActual: v.u, r, red: v.red,
+                uA: destinoDesliza(r, v, v.u), uActual: v.u, r: ruta, reloj: r, red: v.red,
                 t0: Date.now(), llegado: false, datos: v, u: v.u, uSello: Date.now(),
                 visto: Date.now(),
                 firma: firmaIcono(v)
@@ -824,13 +846,14 @@
         const uAntes = ya.uActual != null ? ya.uActual : (ya.u != null ? ya.u : v.u);
         const quieto = Math.abs(antes.lat - v.pos[0]) < 1e-6 && Math.abs(antes.lng - v.pos[1]) < 1e-6;
         const eraParado = !!(ya.datos && ya.datos.parado);
-        const cambiaRuta = ya.r !== r;
+        const cambiaRuta = ya.r !== ruta;
         const saltoBrusco = cambiaRuta
             || distCoords([antes.lat, antes.lng], v.pos) > 1600
             || Math.abs(v.u - uAntes) > 2.8;
 
         ya.datos = v;
-        ya.r = r;
+        ya.r = ruta;
+        ya.reloj = r;
         ya.red = v.red;
         ya.u = v.u;
         ya.uSello = Date.now();
@@ -847,17 +870,20 @@
         // anterior podía seguir avanzando (retraso creciente) y hay que
         // sustituirla por la espera. Solo se deja quieto si el destino
         // del deslizamiento también es donde ya está.
-        if (quieto && Math.abs(uA - uAntes) < 1e-4) {
+        if (!cambiaRuta && quieto && Math.abs(uA - uAntes) < 1e-4) {
             ya.de = v.pos; ya.a = v.pos; ya.uDe = uAntes; ya.uA = uAntes;
             ya.uActual = uAntes; ya.llegado = true;
             return;
         }
 
-        if (saltoBrusco) {   // v185: parado también llega deslizando, sin salto
+        if (saltoBrusco) {
+            // Si el id se reutiliza, no recorrer la ruta anterior ni
+            // quedarse congelado hasta el siguiente sondeo.
             ya.marker.setLatLng(v.pos);
             ya.de = v.pos; ya.a = v.pos;
-            ya.uDe = v.u; ya.uA = v.u; ya.uActual = v.u;
-            ya.t0 = 0; ya.llegado = true;
+            ya.uDe = v.u; ya.uA = destinoDesliza(r, v, v.u); ya.uActual = v.u;
+            ya.t0 = Date.now(); ya.llegado = false;
+            arrancaDesliza();
             return;
         }
         ya.de = [antes.lat, antes.lng];
@@ -885,20 +911,23 @@
         let moviendo = false;
         vivos.forEach(x => {
             if (x.llegado) return;
-            if (window.Capas && !window.Capas.on(x.datos.modo)) return;
+            if (window.Capas && (!window.Capas.on(x.datos.modo)
+                || (window.Capas.lineaOn && !window.Capas.lineaOn(x.datos.modo, x.datos.linea)))) return;
             const k = Math.min(1, (ahora - x.t0) / DESLIZA);
             let pos = null;
             const tabla = TABLA[x.red];
             if (tabla && tabla.par && x.r && x.uDe != null && x.uA != null && x.uA >= x.uDe) {
-                const uAct = uEnInstante(x.r, x.uDe, x.uA, k);
+                const uAct = Math.max(x.uActual, posicionAnimada(x, ahora - x.t0));
                 x.uActual = uAct;
-                const p = puntoDe(tabla.par, x.r, uAct, x.datos.linea, x.datos.modo);
-                if (p) pos = pegaAlTrazado(p, x.datos.linea, x.datos.modo);
+                pos = puntoDe(tabla.par, x.reloj, uAct, x.datos.linea, x.datos.modo);
             }
             // Sin punto sobre la vía no se interpola en línea recta campo
             // a través: el icono se queda donde está hasta el próximo
             // refresco (siempre sobre su línea pintada).
-            if (pos) x.marker.setLatLng(pos);
+            if (pos) {
+                const anterior = x.marker.getLatLng();
+                if (anterior.lat !== pos[0] || anterior.lng !== pos[1]) x.marker.setLatLng(pos);
+            }
             if (k >= 1) { x.llegado = true; x.uActual = x.uA; }
             else moviendo = true;
         });
@@ -1147,9 +1176,12 @@
                 const dedup = mat
                     ? 'M' + (tr.nom_linia || '') + ':' + (tr.codi_trajecte || '') + ':' + mat
                     : 'M' + (tr.nom_linia || '') + ':' + cod + ':' + (tr.codi_trajecte || '') + ':' + Math.round(seg / 30);
-                const ya = porTren.get(dedup);
+                // Una misma matrícula en DOS estaciones aporta dos horas.
+                // Solo colapsar duplicados de la misma estación aquí.
+                const muestra = mat ? dedup + ':' + cod : dedup;
+                const ya = porTren.get(muestra);
                 if (ya && ya.seg <= seg) return;
-                porTren.set(dedup, {
+                porTren.set(muestra, {
                     clave: mat ? dedup : '',
                     matricula: !!mat,
                     red: 'tmb', modo: 'metro', linea: tr.nom_linia || '',
@@ -1217,7 +1249,7 @@
                         matricula: !!idBus,
                         red: 'tmb', modo: 'bus', linea: l.nom_linia || '',
                         destino: l.desti_trajecte || '', cod, seg,
-                        at: bus.temps_arribada,
+                        at: Number(bus.temps_arribada),
                         datoDesdeRele: frescura.desde, obsoletoRele: !!frescura.obsoleto
                     });
                 });
@@ -1258,7 +1290,7 @@
                     matricula: false,
                     red: 'amb', modo: 'amb', linea: x.line || '',
                     destino: x.dest || '', cod: String(sondas[i].id), seg,
-                    at: x.at,
+                    at: Number(x.at),
                     datoDesdeRele: frescura.desde, obsoletoRele: !!frescura.obsoleto
                 });
             });
@@ -1299,30 +1331,68 @@
         return u;
     }
 
+    // Para el mismo servicio, acotar la posición entre dos predicciones
+    // contiguas. Nunca combinar matrículas ausentes, recorridos distintos,
+    // relojes obsoletos ni vueltas ambiguas de una línea circular.
+    function acotaEntreSondas(grupo) {
+        const c = grupo[0];
+        const { r, k, v } = c;
+        if (v.obsoletoRele || v.seg < 0 || !k) return c;
+        const previo = grupo.find(x => x.r === r && x.k === k - 1
+            && !x.v.obsoletoRele && x.v.seg <= 0);
+        if (!previo || [k - 1, k].some(i => r.stops.lastIndexOf(r.stops[i]) !== i)) return c;
+        const min = (v.at - previo.v.at) / 60000;
+        const previsto = r.acum[k] - r.acum[k - 1];
+        // Una pareja incompatible puede ser otro viaje con el mismo id.
+        // Mantener el horario si la velocidad se saldría del doble o la mitad.
+        if (min < Math.max(0.4, previsto / 2) || min > previsto * 2) return c;
+        const times = r.times.slice();
+        times[k - 1] = min;
+        c.reloj = { stops: r.stops, times };
+        c.u = avance(c.reloj, k, v.seg / 60);
+        return c;
+    }
+
     function resuelveIdentidades(crudos) {
-        const candidatos = [];
+        const candidatos = [], porId = new Map();
+        const ahora = Date.now();
         for (const v of crudos) {
             const tabla = TABLA[v.red];
-            if (!tabla || !tabla.rec) continue;
+            if (!tabla || !tabla.rec || !Number.isFinite(v.at)) continue;
             const r = recorrido(v.red, v.linea, v.destino, v.cod);
             if (!r) continue;
             const k = r.stops.indexOf(v.cod);
+            // Todas las sondas usan el mismo instante, incluso si una tardó más.
+            v.seg = (v.at - ahora) / 1000;
             const u = avance(r, k, v.seg / 60);
-            if (u < 0) continue;   // v192: aún no ha salido del origen
-            const salida0 = (v.at / 60000) - ((r.acum && r.acum[k]) || 0);
+            const salida0 = (v.at / 60000) - r.acum[k];
             v.salida0 = salida0;
-            candidatos.push({ v, r, tabla, u, salida0, k });
+            const c = { v, r, tabla, u, salida0, k };
+            if (v.matricula && v.clave) {
+                if (!porId.has(v.clave)) porId.set(v.clave, []);
+                porId.get(v.clave).push(c);
+            } else if (u >= 0) candidatos.push(c);
         }
-
-        candidatos.sort((a, b) => a.v.seg - b.v.seg);
+        // Primero datos frescos, luego la llegada futura más próxima.
+        // Si solo quedan sondas pasadas interesa la más reciente, no la más antigua.
+        const prioridad = (a, b) => Number(!!a.v.obsoletoRele) - Number(!!b.v.obsoletoRele)
+            || Number(a.v.seg < 0) - Number(b.v.seg < 0)
+            || Math.abs(a.v.seg) - Math.abs(b.v.seg);
+        for (const grupo of porId.values()) {
+            grupo.sort(prioridad);
+            const c = acotaEntreSondas(grupo);
+            // Una predicción futura anterior a la salida no debe borrar
+            // una observación válida si el tramo no pudo acotarse.
+            const valido = c.u >= 0 ? c : grupo.find(x => x.u >= 0);
+            if (valido) candidatos.push(valido);
+        }
+        candidatos.sort(prioridad);
 
         // 1. Deduplicar dentro de la misma vuelta: sin matrícula (como en AMB
         // L80), cinco paradas seguidas ven el MISMO autobús con ligeras
         // diferencias entre el horario GTFS y el tráfico real del día.
         const unicos = [];
         for (const c of candidatos) {
-            if (c.v.matricula && c.v.clave
-                && unicos.some(x => x.v.clave === c.v.clave)) continue;
             c.posPrelim = puntoDe(c.tabla.par, c.r, c.u, c.v.linea, c.v.modo);
             const dup = unicos.find(x => esDuplicado(x, c));
             if (!dup) { unicos.push(c); continue; }
@@ -1339,7 +1409,6 @@
         // asignación global (menor diferencia primero): un vivo no se lo
         // queda el primer candidato que pase si otro está más cerca.
         const usados = new Set();
-        const ahora = Date.now();
         const pares = [];
         unicos.forEach((c, ci) => {
             if (c.v.matricula && c.v.clave) { usados.add(c.v.clave); return; }
@@ -1386,15 +1455,16 @@
     // Pintado de UNA fuente en cuanto llega: metro, bus y AMB ya no se
     // esperan ni se tumban entre sí. El barrido va acotado a su modo.
     function pintaCrudos(crudos, modo) {
+        revisaTrazado();
         const unicos = resuelveIdentidades(crudos);
         const vistos = new Set();
 
-        const pintaUno = ({ v, r, tabla, u: uCrudo, k }) => {
+        const pintaUno = ({ v, r: ruta, reloj: r = ruta, tabla, u: uCrudo, k }) => {
             let u = uCrudo;
             const ya = vivos.get(v.clave);
-            const mismaRuta = ya && ya.r === r && ya.u != null;
+            const mismaRuta = ya && ya.r === ruta && ya.u != null;
             if (mismaRuta) {
-                const uReloj = conElReloj(r, ya.u, Date.now() - (ya.uSello || Date.now()));
+                const uReloj = conElReloj(ya.reloj || r, ya.u, Date.now() - (ya.uSello || Date.now()));
                 u = limitaCorreccion(u, uReloj);
                 // v192: si la estimación nueva va por detrás (retraso
                 // creciente), el icono se queda quieto esperando a que
@@ -1408,7 +1478,7 @@
 
             const pos = puntoDe(tabla.par, r, u, v.linea, v.modo);
             if (!pos) return;
-            v.pos = pegaAlTrazado(pos, v.linea, v.modo);
+            v.pos = pos;
             v.faltan = v.seg / 60;
 
             const j = Math.max(0, Math.min(r.stops.length - 2, Math.floor(u)));
@@ -1475,7 +1545,7 @@
                 && ya.datos.firmaDato === v.firmaDato && ya.datos.datoDesde)
                 ? Math.min(ya.datos.datoDesde, desdeRele) : desdeRele;
             vistos.add(v.clave);
-            coloca(v, r);
+            coloca(v, r, ruta);
         };
         // Un vehículo que explota al pintarse no se lleva a los demás.
         unicos.forEach(x => {
@@ -1759,7 +1829,7 @@
         abreFicha, posicionDe, claveParaParada, etaEnParada,
         get cuantos() { return vivos.size; },
         // para tests de invariantes (distancia a la línea, velocidad)
-        _test: { ficha, barre, pegaAlTrazado, pintaContador, _vivos: vivos, avance, conElReloj, fraccionArco, paradaFrac, minutosEntre, uEnInstante, instanteEnParada, destinoDesliza, firmaIcono, recorrido, puntoDe, indexa, reparte, sondasSeleccionada, conSeleccionada, esDuplicado, claveEstable, limitaCorreccion, _tabla: TABLA, esParadoEstimado: faltanSeg => faltanSeg <= 3 }
+        _test: { ficha, pintaCrudos, posicionAnimada, barre, pegaAlTrazado, pintaContador, _vivos: vivos, avance, conElReloj, fraccionArco, paradaFrac, minutosEntre, uEnInstante, instanteEnParada, destinoDesliza, firmaIcono, recorrido, puntoDe, indexa, reparte, sondasSeleccionada, conSeleccionada, esDuplicado, claveEstable, limitaCorreccion, _tabla: TABLA, esParadoEstimado: faltanSeg => faltanSeg <= 3 }
     };
 
     /* El clearInterval, DESPUÉS de encender. Antes se limpiaba primero, así

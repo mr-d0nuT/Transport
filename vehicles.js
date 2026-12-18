@@ -1015,21 +1015,50 @@
         return null;
     }
 
+    // La coordenada sobre la vía tiene sentido incluso en curvas. Conservar
+    // el sentido solo dentro del mismo trozo, línea y destino. Un retroceso
+    // corto y aislado suele ser ruido, pero dos lecturas independientes
+    // permiten un cambio de sentido real. En andén manda la parada.
+    function filtraRetroceso(vivo, v, proy, salto) {
+        const ultima = vivo.proyeccion;
+        const comparable = !salto && !v.parado && !vivo.datos.parado
+            && ultima && proy && proy.trozo && ultima.trozo === proy.trozo
+            && vivo.datos.linea === v.linea && vivo.datos.destino === v.destino;
+        const ds = comparable ? proy.s - ultima.s : 0;
+        if (comparable && ds * vivo.sentido < 0 && Math.abs(ds) <= 80 && !vivo.retroceso) {
+            vivo.retroceso = true;
+            return true;
+        }
+        vivo.retroceso = false;
+        if (!comparable) vivo.sentido = 0;
+        else if (Math.abs(ds) >= 15) vivo.sentido = Math.sign(ds);
+        vivo.proyeccion = proy;
+        return false;
+    }
+
     // --- pintado y deslizamiento -------------------------------------------
     function coloca(v) {
         const vivo = vivos.get(v.id);
         const ahora = performance.now();
         const ahoraMs = Date.now();
         const firma = firmaDato(v);
+        // Hora del lote original, separada de la edad del dato repetido.
+        // Un reintento de la misma captura no confirma un pico GPS.
+        const horaFuente = !v.obsoleto && Number.isFinite(v.datoHora) && v.datoHora > 0
+            && v.datoHora <= ahoraMs ? v.datoHora : null;
         if (datosCaducados.has(v.id + '\n' + firma)) return;   // ese dato ya caducó: no resucita
         if (vivo) {
+            if (horaFuente && vivo.ultimaFuente && horaFuente <= vivo.ultimaFuente) {
+                if (horaFuente === vivo.ultimaFuente) vivo.visto = ahoraMs;
+                return;
+            }
+            if (horaFuente) vivo.ultimaFuente = horaFuente;
             // Mismo dato otra vez: ni la hora del payload lo rejuvenece.
             // Se conserva el sello más viejo y datoDesde no se toca salvo
             // parado confirmado por una fuente fresca (más abajo).
             const repetido = vivo.firmaDato === firma;
             if (repetido && vivo.datos && vivo.datos.datoHora && (v.obsoleto || !v.parado))
                 v.datoHora = Math.min(vivo.datos.datoHora, v.datoHora || vivo.datos.datoHora);
-            vivo.firmaDato = firma;
             // Flota obsoleta del relé: no mover, no rejuvenecer. El icono
             // se queda donde estaba, la ficha envejece («Dato obsoleto»)
             // y barreLosIdos lo retira si nunca vuelve el dato fresco.
@@ -1047,7 +1076,8 @@
             }
             vivo.vistoAntes = vivo.visto;
             const mismoCrudo = vivo.crudo && vivo.crudo[0] === v.lat && vivo.crudo[1] === v.lon;
-            const dtDatosMs = ahoraMs - (vivo.crudoDesde || vivo.visto);
+            const dtDatosMs = horaFuente && vivo.horaCrudo && horaFuente > vivo.horaCrudo
+                ? horaFuente - vivo.horaCrudo : ahoraMs - (vivo.crudoDesde || vivo.visto);
             const distCrudo = vivo.crudo
                 ? distM(vivo.crudo[0], vivo.crudo[1], v.lat, v.lon) : 0;
             // Pico GPS: salto físicamente imposible desde la última
@@ -1091,7 +1121,18 @@
             // repetida confirma la parada); en marcha, repetir coordenada
             // es caché o túnel y la ficha debe envejecer.
             if (mismoCrudo) {
-                if (v.parado) vivo.datoDesde = ahoraMs;
+                vivo.firmaDato = firma;
+                vivo.retroceso = false;
+                if (v.parado) {
+                    vivo.datoDesde = ahoraMs;
+                    vivo.sentido = 0;
+                    // Confirmación de parada sin cambiar coordenada. Acabar
+                    // el arco pendiente con frenada, sin reiniciar el viaje.
+                    if (!vivo.datos.parado && !vivo.llegado) {
+                        vivo.m1 = 0;
+                        vivo.velFin = 0;
+                    }
+                }
                 if (iconoCambia(vivo.datos, v)) { vivo.marker.setIcon(icono(v)); tapa(vivo.marker); }
                 registraSalida(vivo, v);
                 vivo.datos = v;
@@ -1111,6 +1152,9 @@
             // pasada) hacia la nueva: si no, un refresco perdido da un salto.
             const p = vivo.marker.getLatLng();
             const proyA = proyectaGPS(v, v.lat, v.lon);
+            if (filtraRetroceso(vivo, v, proyA, saltoConfirmado || saltoEstacion)) return;
+            vivo.horaCrudo = horaFuente;
+            vivo.firmaDato = firma;
             const a = proyA ? [proyA.lat, proyA.lon] : [v.lat, v.lon];
             const distIcono = distM(p.lat, p.lng, a[0], a[1]);
             // Ruido GPS en parada o a paso de hombre: deslizar 10 m hacia
@@ -1229,6 +1273,8 @@
             largo: 0, velFin: null, velLectura: null, sospechosa: null,
             llegado: true, visto: ahoraMs, vistoAntes: null, firmaDato: firma,
             crudoDesde: nacimiento, datoDesde: nacimiento,
+            ultimaFuente: horaFuente, horaCrudo: horaFuente,
+            proyeccion: proy0, sentido: 0, retroceso: false,
             datos: v, paradoEn: '', paradoDesde: null, ultimoParadoVisto: null, salida: null };
         registraSalida(vivo0, v);
         vivos.set(v.id, vivo0);
