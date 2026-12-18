@@ -26,6 +26,10 @@ jobs:
         env:
           TMB_APP_ID: ${{ secrets.TMB_APP_ID }}
           TMB_APP_KEY: ${{ secrets.TMB_APP_KEY }}
+          # Respaldo si los dos de arriba no existen: el GTFS se baja por el
+          # relé propio, que sí tiene la clave de TMB, y se identifica con
+          # esta, que ya está en los dos lados. Ver scripts/build_tmb.py.
+          NAP_API_KEY: ${{ secrets.NAP_API_KEY }}
         run: python3 scripts/build_tmb.py
       - name: Comprobar que el resultado tiene sentido
         run: |

@@ -21,15 +21,36 @@ BASE = "https://api.tmb.cat/v1/static/datasets/gtfs.zip"
 OUT_DIR = "tmb-sched"
 
 
-def credentials():
-    """Solo variables de entorno (secretos TMB_APP_ID / TMB_APP_KEY en CI).
-    Antes caía a la clave escrita en el cliente: esa clave ya no existe en
-    el código y debe rotarse, así que sin secretos esto falla diciéndolo."""
-    env_id = os.environ.get("TMB_APP_ID", "").strip()
-    env_key = os.environ.get("TMB_APP_KEY", "").strip()
-    if not (env_id and env_key):
-        sys.exit("Faltan los secretos TMB_APP_ID / TMB_APP_KEY (ya no hay clave en el cliente)")
-    return env_id, env_key
+RELAY = os.environ.get(
+    "RELAY_URL", "https://transport-bcn-relay.mr-d0nut.workers.dev").rstrip("/")
+
+
+def origen():
+    """De dónde se baja el GTFS de TMB: (url, cabeceras).
+
+    Lo normal y lo mejor: los secretos TMB_APP_ID / TMB_APP_KEY, directo a
+    api.tmb.cat sin pasar por nadie.
+
+    Respaldo: v247 retiró la clave de TMB del cliente (bien hecho: estaba en
+    una web pública) pero esos secretos nunca llegaron a crearse en el
+    repositorio, así que este script murió y el horario de Barcelona se quedó
+    a un día de caducar. Si faltan, se baja por el relé propio, que sí tiene
+    la clave como secreto del Worker. La compilación se identifica con
+    NAP_API_KEY, que ya existe en los dos lados, así que no hace falta
+    inventar ningún secreto nuevo ni abrir el fichero a todo el mundo.
+    """
+    app_id = os.environ.get("TMB_APP_ID", "").strip()
+    app_key = os.environ.get("TMB_APP_KEY", "").strip()
+    if app_id and app_key:
+        return f"{BASE}?app_id={app_id}&app_key={app_key}", None
+    nap = os.environ.get("NAP_API_KEY", "").strip()
+    if not nap:
+        sys.exit("No hay forma de bajar el GTFS de TMB: ni TMB_APP_ID/TMB_APP_KEY "
+                 "ni NAP_API_KEY para pasar por el relé.\n"
+                 "Arreglo bueno: gh secret set TMB_APP_ID && gh secret set TMB_APP_KEY")
+    print("[build_tmb] sin secretos de TMB: el GTFS se baja por el relé propio",
+          file=sys.stderr)
+    return f"{RELAY}/tmb/gtfs", {"X-Build-Key": nap}
 
 def clave_parada(fila):
     """Metro y bus numeran por separado y sus códigos chocan: el metro se marca."""
@@ -38,8 +59,8 @@ def clave_parada(fila):
 
 
 def main():
-    app_id, app_key = credentials()
-    gtfs_shards.build(f"{BASE}?app_id={app_id}&app_key={app_key}", OUT_DIR,
+    url, cabeceras = origen()
+    gtfs_shards.build(url, OUT_DIR, headers=cabeceras,
                       color_default=("DA291C", "FFFFFF"), stop_key_fn=clave_parada)
 
 

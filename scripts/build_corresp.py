@@ -35,37 +35,49 @@ FAMILY_KIND = {
 }
 
 
-def credentials():
-    """Solo variables de entorno (secretos TMB_APP_ID / TMB_APP_KEY en CI).
-    Antes caía a la clave escrita en el cliente: esa clave ya no existe en
-    el código y debe rotarse, así que sin secretos esto falla diciéndolo."""
-    env_id = os.environ.get("TMB_APP_ID", "").strip()
-    env_key = os.environ.get("TMB_APP_KEY", "").strip()
-    if not (env_id and env_key):
-        sys.exit("Faltan los secretos TMB_APP_ID / TMB_APP_KEY (ya no hay clave en el cliente)")
-    return env_id, env_key
+RELAY = os.environ.get(
+    "RELAY_URL", "https://transport-bcn-relay.mr-d0nut.workers.dev").rstrip("/")
 
-def get(path, auth):
-    url = f"{BASE}/{path}?{auth}"
+
+def fuente():
+    """De dónde se piden las líneas y paradas de TMB.
+
+    Lo normal y lo mejor: los secretos TMB_APP_ID / TMB_APP_KEY, directo a
+    api.tmb.cat. Si faltan —v247 retiró la clave del cliente y esos secretos
+    nunca se crearon en el repositorio, así que este script llevaba desde el
+    16/12 sin correr—, se pide por el relé propio: /tmb/v1/transit/ ya es una
+    ruta que sirve a la web, con la clave guardada como secreto del Worker,
+    así que no abre nada nuevo.
+    """
+    app_id = os.environ.get("TMB_APP_ID", "").strip()
+    app_key = os.environ.get("TMB_APP_KEY", "").strip()
+    if app_id and app_key:
+        return BASE, urllib.parse.urlencode({"app_id": app_id, "app_key": app_key})
+    print("[build_corresp] sin secretos de TMB: se pide por el relé propio",
+          file=sys.stderr)
+    return f"{RELAY}/tmb/v1/transit", ""
+
+
+def get(base, path, auth):
+    url = f"{base}/{path}?{auth}" if auth else f"{base}/{path}"
     req = urllib.request.Request(url, headers={"User-Agent": "transport-bcn-build/1.0"})
     with urllib.request.urlopen(req, timeout=300) as r:
         return json.load(r)
 
 
 def main():
-    app_id, app_key = credentials()
-    auth = urllib.parse.urlencode({"app_id": app_id, "app_key": app_key})
+    base, auth = fuente()
 
     print("Descargando paradas…", file=sys.stderr)
     coords = {}
-    for f in get("parades", auth)["features"]:
+    for f in get(base, "parades", auth)["features"]:
         p = f["properties"]
         lon, lat = f["geometry"]["coordinates"][:2]
         coords[int(p["CODI_PARADA"])] = [round(lat, 5), round(lon, 5)]
     print(f"  {len(coords)} paradas", file=sys.stderr)
 
     print("Descargando correspondencias…", file=sys.stderr)
-    raw = get("parades/corresp", auth)["features"]
+    raw = get(base, "parades/corresp", auth)["features"]
     print(f"  {len(raw)} enlaces", file=sys.stderr)
 
     by_stop = {}

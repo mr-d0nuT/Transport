@@ -55,3 +55,63 @@ assert.ok(posLinea > 0 && posTimeline > posLinea,
     'linea.js carga antes que timeline.js; si eso cambia, revisa esta prueba');
 
 console.log('v248 ok: la cinta es window.Timeline y el registro window.Linea; sin colisión');
+
+/* ------------------------------------------------------------------ *
+ * v248 (2) — el relé y la honradez de lo que se dice en pantalla.
+ * ------------------------------------------------------------------ */
+const { pathToFileURL } = require('url');
+
+(async () => {
+    // --- El panel de línea en vivo no puede inventar «0 trenes» ---
+    assert.ok(/sentidos\.sondas = \{ contestadas, total: codigos\.length \}/.test(app),
+        'metroLineState debe contar cuántas estaciones han contestado');
+    assert.ok(/const sinFuente = sondas\.total > 0 && sondas\.contestadas === 0/.test(app),
+        'el panel debe distinguir «no hay trenes» de «no he podido preguntar»');
+    ['Sense resposta de TMB: ara no sé quins trens circulen',
+     "No answer from TMB: I don't know which trains are running"].forEach(txt =>
+        assert.ok(app.includes(txt), 'falta la traducción: ' + txt));
+
+    // --- Ruta /tmb/gtfs del relé: solo para la compilación ---
+    const worker = (await import(pathToFileURL(path.join(raiz, 'relay', 'worker.js')).href)).default;
+    const env = { TMB_APP_ID: 'id', TMB_APP_KEY: 'key', NAP_API_KEY: 'clave-de-compilacion' };
+    const pide = (cab, e) => worker.fetch(
+        new Request('https://relay.example/tmb/gtfs', { headers: cab || {} }), e || env, {});
+
+    assert.strictEqual((await pide()).status, 403, 'sin clave de compilación: 403');
+    assert.strictEqual((await pide({ 'X-Build-Key': 'otra' })).status, 403, 'clave mala: 403');
+    assert.strictEqual((await pide({ 'X-Build-Key': 'clave-de-compilacio' })).status, 403,
+        'clave más corta pero prefijo correcto: 403');
+    assert.strictEqual(
+        (await pide({ 'X-Build-Key': 'clave-de-compilacion' }, { TMB_APP_ID: 'id', TMB_APP_KEY: 'key' })).status,
+        503, 'sin NAP_API_KEY en el relé: 503, no 403 confuso');
+    assert.strictEqual(
+        (await pide({ 'X-Build-Key': 'clave-de-compilacion' }, { NAP_API_KEY: 'clave-de-compilacion' })).status,
+        503, 'sin los secretos de TMB: 503');
+
+    // Con la clave buena pasa, y la clave de TMB va en la petición de salida,
+    // nunca en la respuesta.
+    const real = globalThis.fetch;
+    let pedido = null;
+    globalThis.fetch = async (u) => { pedido = String(u); return new Response('PK\u0003\u0004zip', { status: 200 }); };
+    try {
+        const ok = await pide({ 'X-Build-Key': 'clave-de-compilacion' });
+        assert.strictEqual(ok.status, 200, 'con la clave de compilación, el zip pasa');
+        assert.ok(/api\.tmb\.cat\/v1\/static\/datasets\/gtfs\.zip/.test(pedido), 'pide el GTFS de TMB');
+        assert.ok(pedido.includes('app_id=id') && pedido.includes('app_key=key'),
+            'el relé pone la clave de TMB, que el que compila no tiene');
+        assert.ok(!(await ok.text()).includes('key'), 'la clave no vuelve en el cuerpo');
+    } finally { globalThis.fetch = real; }
+
+    // --- Los scripts de compilación saben caer al relé ---
+    const btmb = leer('scripts/build_tmb.py');
+    assert.ok(/TMB_APP_ID/.test(btmb) && /X-Build-Key/.test(btmb),
+        'build_tmb.py: secretos primero, relé de respaldo');
+    assert.ok(!/sys\.exit\("Faltan los secretos/.test(btmb),
+        'build_tmb.py ya no muere si faltan los secretos de TMB');
+    const bcor = leer('scripts/build_corresp.py');
+    assert.ok(/tmb\/v1\/transit/.test(bcor), 'build_corresp.py: respaldo por el relé');
+    assert.ok(/NAP_API_KEY/.test(leer('.github/workflows/tmbsched.yml')),
+        'tmbsched.yml debe pasar NAP_API_KEY para el respaldo');
+
+    console.log('v248 ok: el relé solo abre el GTFS a quien compila, y el panel no inventa ceros');
+})().catch(e => { console.error(e); process.exit(1); });

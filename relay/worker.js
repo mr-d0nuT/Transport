@@ -112,6 +112,15 @@ function cabecerasCors(origen) {
     };
 }
 
+// Comparación en tiempo constante: una clave compartida no se compara con ===,
+// que sale antes en el primer byte distinto y filtra la clave a quien mida.
+function mismaClave(a, b) {
+    if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+    let dif = 0;
+    for (let i = 0; i < a.length; i++) dif |= a.charCodeAt(i) ^ b.charCodeAt(i);
+    return dif === 0;
+}
+
 function json(obj, status, cors) {
     return new Response(JSON.stringify(obj), {
         status, headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8' }
@@ -988,6 +997,33 @@ export default {
                 if (!env.AMB_API_KEY) return json({ error: 'falta el secreto AMB_API_KEY' }, 500, cors);
                 const idioma = url.searchParams.get('lang') === 'ca' ? 'ca' : 'es';
                 res = await cacheado('avisos:' + idioma, TTL.avisos, () => ambDisruptions(idioma, env), STALE_MAX.avisos);
+            } else if (url.pathname === '/tmb/gtfs' && request.method === 'GET') {
+                // v248. Respaldo SOLO para compilar horarios (scripts/build_tmb.py),
+                // nunca para la web: el GTFS estático de TMB son decenas de MB y
+                // exige clave. Desde v247 la clave de TMB no está en el cliente, y
+                // los secretos TMB_APP_ID/TMB_APP_KEY no existen en el repositorio:
+                // sin esta ruta el horario de Barcelona se queda sin regenerar y
+                // caduca. Se autentica con una clave que YA está en los dos lados
+                // (NAP_API_KEY: secreto del repositorio y del Worker), así que no
+                // hay secreto nuevo que inventar ni fichero abierto a todo el mundo.
+                // Cuando existan los secretos de TMB, build_tmb.py va directo a
+                // api.tmb.cat y esta ruta no se usa.
+                if (!env.TMB_APP_ID || !env.TMB_APP_KEY) {
+                    return json({ error: 'faltan los secretos TMB_APP_ID / TMB_APP_KEY' }, 503, cors);
+                }
+                if (!env.NAP_API_KEY) {
+                    return json({ error: 'el relé no tiene NAP_API_KEY: no puede autenticar la compilación' }, 503, cors);
+                }
+                if (!mismaClave(request.headers.get('X-Build-Key') || '', env.NAP_API_KEY)) {
+                    return json({ error: 'esta ruta es solo para la compilación de horarios' }, 403, cors);
+                }
+                const zip = new URL(`${TMB_API}/v1/static/datasets/gtfs.zip`);
+                zip.searchParams.set('app_id', env.TMB_APP_ID);
+                zip.searchParams.set('app_key', env.TMB_APP_KEY);
+                // Sin cachear y en flujo: es un fichero grande y va una vez por semana.
+                res = await fetch(zip.href, {
+                    headers: { 'User-Agent': 'transport-bcn-relay/1.0' }
+                });
             } else if (mTmb && request.method === 'GET') {
                 if (!env.TMB_APP_ID || !env.TMB_APP_KEY) {
                     return json({ error: 'faltan los secretos TMB_APP_ID / TMB_APP_KEY' }, 503, cors);
