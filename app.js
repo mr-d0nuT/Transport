@@ -87,11 +87,13 @@
         if (!LANGS[lang]) lang = 'ca';
 
         Object.assign(I18N.ca, {
+            'Tren {n}': 'Tren {n}', 'Sube en': 'Puja a', 'Baja en': 'Baixa a',
             'Ruta': 'Ruta', 'Mapa': 'Mapa', 'Ruta a {nombre}': 'Ruta a {nombre}',
             'Buscando paradas…': 'Cercant parades…', 'Resultados: {n}': 'Resultats: {n}',
             'Buscar parada o destino': 'Cerca una parada o destinació'
         });
         Object.assign(I18N.en, {
+            'Tren {n}': 'Train {n}', 'Sube en': 'Board at', 'Baja en': 'Get off at',
             'Ruta': 'Route', 'Mapa': 'Map', 'Ruta a {nombre}': 'Route to {nombre}',
             'Buscando paradas…': 'Searching stops…', 'Resultados: {n}': 'Results: {n}',
             'Buscar parada o destino': 'Find a stop or destination'
@@ -3098,7 +3100,7 @@
             // de lo que le queda al otro: si no, son trenes distintos y se
             // quedan los dos. Del par: el nombre de Rodalies y el recorrido
             // del que llega más lejos.
-            const esR = l => /^R\d/.test(l);
+            const esR = l => /^R[A-Z]?\d/.test(l);
             // Por el CÓDIGO de estación, no por su índice: la misma estación
             // tiene una entrada por fuente ('RNF:71502' y 'RCE:71502'), así
             // que comparar índices no empareja nunca entre horarios.
@@ -3115,6 +3117,10 @@
                 const k = Math.round(x.arriveAt / 60000) + '@' + (rx ? rx[1] : x.dest);
                 const y = porTren.get(k);
                 if (!y) { porTren.set(k, x); return; }
+                if (x.numeroTren && y.numeroTren && x.numeroTren !== y.numeroTren) {
+                    porTren.set(k + '#' + x.numeroTren, x);
+                    return;
+                }
                 const ry = resto(y);
                 if (!esPrefijo(rx, ry) && !esPrefijo(ry, rx)) {
                     porTren.set(k + '#' + x.dest, x);   // no es el mismo tren
@@ -3522,6 +3528,47 @@
         const hbusLine = short => short.replace(/^L0+/, 'L');
         const fmtSchedMin = m => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 
+        // El horario largo suele decir «Regional» y el de Rodalies puede
+        // terminar antes. Solo tomar la línea, nunca recortar el recorrido.
+        function datosExpedicion(d, pi, k, e, activos) {
+            const p = d.pats[pi];
+            const routeShortName = hbusLine(d.lines[p[0]][0]);
+            const numero = d.trenes?.[pi]?.[e / 2];
+            if (!numero) return { routeShortName };
+            // El bloque de Rodalies identifica material, no necesariamente
+            // el tren comercial. Mostrar solo el trip_short_name de Renfe.
+            const esRCE = String(d.stops[p[2][k]][0]).startsWith('RCE:');
+            const datos = esRCE ? { routeShortName } : { routeShortName, numeroTren: numero };
+            if (!esRCE && !/^reg/i.test(routeShortName)) return datos;
+            const codigo = i => String(d.stops[i][0]).split(':').pop();
+            const id = (esRCE ? 'RNF:' : 'RCE:') + codigo(p[2][k]);
+            const estacion = d.stops.findIndex(s => s[0] === id);
+            const at = d._at.get(estacion) || [];
+            const minuto = p[4][e + 1] + d._cum[pi][k];
+            const candidatas = new Set(), porRecorrido = new Set();
+            for (let a = 0; a < at.length; a += 2) {
+                const otra = at[a], pos = at[a + 1], q = d.pats[otra];
+                const linea = d.lines[q[0]][0];
+                if (esRCE ? !/^reg/i.test(linea) : !/^R[A-Z]?\d/.test(linea)) continue;
+                if (codigo(q[2][pos + 1]) !== codigo(p[2][k + 1])) continue;
+                // Algunos bloques RCE no coinciden con el nº comercial.
+                // Exigir tres estaciones, dos horas y recorrido compatible.
+                const comunes = Math.min(q[2].length - pos, p[2].length - k);
+                const coincide = comunes >= 3 && q[3][pos] === p[3][k] &&
+                    q[2].slice(pos, pos + comunes).every((v, i) => codigo(v) === codigo(p[2][k + i]));
+                for (let j = 0; j < q[4].length; j += 2) {
+                    if (q[4][j + 1] + d._cum[otra][pos] !== minuto || !activos.has(q[4][j])) continue;
+                    const otro = d.trenes[otra]?.[j / 2];
+                    const valor = esRCE ? otro : linea;
+                    if (otro === numero) candidatas.add(valor);
+                    else if (coincide && valor) porRecorrido.add(valor);
+                }
+            }
+            const opciones = candidatas.size ? candidatas : porRecorrido;
+            if (opciones.size === 1) datos[esRCE ? 'numeroTren' : 'routeShortName'] = [...opciones][0];
+            return datos;
+        }
+
         // Próximas salidas de una parada según horario. Mira el día de servicio de
         // hoy y el de ayer a la vez: los nocturnos codifican la madrugada como
         // horas 24-31 del día anterior, pero también hay viajes escritos como 01:30
@@ -3550,7 +3597,7 @@
                         if (rel < nowMin - recientesMin || rel > nowMin + horizon) continue;
                         const clave = p[0] + '|' + p[1];
                         (groups.get(clave) || groups.set(clave, []).get(clave))
-                            .push({ dep, rel, arrEnd: sal[e + 1] + hastaFinal, li: p[0], hi: p[1], pi, k,
+                            .push({ dep, rel, arrEnd: sal[e + 1] + hastaFinal, numeroTren: d.trenes && String(d.stops[idx][0]).startsWith('RNF:') ? d.trenes[pi]?.[e / 2] : null, li: p[0], hi: p[1], pi, k,
                                     at: day.start.getTime() + dep * 60000 });
                     }
                 }
@@ -3569,14 +3616,15 @@
                     : futuros.slice(0, 1);
                 elegidos.forEach((f, fi) => {
                 departures.push({
-                    line: lineFmt(d.lines[f.li][0]), color, dest: d.heads[f.hi],
+                    numeroTren: f.numeroTren, line: lineFmt(d.lines[f.li][0]), color, dest: d.heads[f.hi],
                     // Quién lleva la línea. Fuera de Barcelona nadie dice «L268»:
                     // dicen «la Hispano Igualadina». Viene en los horarios
                     // compilados (lines[2]) de FGC, Renfe y el bus de Catalunya.
                     op: (d.lines[f.li] || [])[2] || '',
                     mins: f.rel - nowMin, enMarcha: f.rel < nowMin,
                     arriveAt: f.at, sched: true,
-                    next: t('Llegada a destino: {t}', { t: fmtSchedMin(f.arrEnd) }) +
+                    next: (f.numeroTren ? t('Tren {n}', { n: f.numeroTren }) + ' · ' : '') +
+                        t('Llegada a destino: {t}', { t: fmtSchedMin(f.arrEnd) }) +
                         (!individuales && items[1] ? ' · ' + t('Siguiente: {t}', { t: fmtSchedMin(items[1].dep) }) : ''),
                     occ: null,
                     itinKey: `${mode}:${f.pi}:${f.k}:${f.dep}`,
@@ -6856,6 +6904,7 @@ window.PENA_CLIMA = function(it) {
             // un tren es el mismo aunque cada horario le ponga un nombre; un bus, no
             const tren = l => l.mode === 'RAIL';
             if (tren(a) !== tren(b)) return false;
+            if (a.numeroTren && b.numeroTren && a.numeroTren !== b.numeroTren) return false;
             if (tren(a) ? esLegFgc(a) !== esLegFgc(b) : (a.routeShortName || '') !== (b.routeShortName || '')) return false;
             const pa = puntoSubida(a), pb = puntoSubida(b);
             if (pa && pb) return getDistance(pa[0], pa[1], pb[0], pb[1]) < 300;
@@ -7233,7 +7282,7 @@ window.PENA_CLIMA = function(it) {
                 .map(s => ({ ...s, pie: metrosAPie(point.lat, point.lon, s.lat, s.lon) }));
         }
 
-        function renfeRailLeg(line, fromSt, toSt, dep, arr) {
+        function renfeRailLeg(line, fromSt, toSt, dep, arr, numeroTren) {
             // cadena de estaciones de la línea: paradas para el mapa y trazado real
             let stops = null;
             if (fromSt.code && toSt.code && fromSt.lat && toSt.lat) {
@@ -7241,7 +7290,7 @@ window.PENA_CLIMA = function(it) {
             }
             return {
                 transitLeg: true, mode: 'RAIL',
-                routeShortName: line, routeColor: (RENFE_COLORS[line] || 'EC0000'),
+                numeroTren, routeShortName: line, routeColor: (RENFE_COLORS[line] || 'EC0000'),
                 headsign: toSt.name, agencyName: 'Renfe',
                 from: { name: fromSt.name }, to: { name: toSt.name },
                 startTime: dep, endTime: arr, duration: (arr - dep) / 1000,
@@ -7285,16 +7334,18 @@ window.PENA_CLIMA = function(it) {
                         });
                         // tramos de tren, partiendo en cada transbordo que marque la API
                         let prevSt = oSt, prevLine = t.linea, prevDep = dep, valid = true;
+                        let numeroTren = t.cdgoTren && String(t.cdgoTren);
                         (t.trans || []).forEach(tr => {
                             const trArr = renfeTimeToEpoch(tr.horaLlegada);
                             const trDep = renfeTimeToEpoch(tr.horaSalida);
                             const trSt = renfeStation(tr.cdgoEstacion) || { name: (tr.descEstacion || 'Transbordo').split(' ').map(w => w[0] + w.slice(1).toLowerCase()).join(' ') };
                             if (!trArr || !trDep) { valid = false; return; }
-                            legs.push(renfeRailLeg(prevLine, prevSt, trSt, prevDep, trArr));
+                            legs.push(renfeRailLeg(prevLine, prevSt, trSt, prevDep, trArr, numeroTren));
+                            numeroTren = tr.cdgoTren && String(tr.cdgoTren);
                             prevSt = trSt; prevLine = tr.linea; prevDep = trDep;
                         });
                         if (!valid) return;
-                        legs.push(renfeRailLeg(prevLine, prevSt, dSt, prevDep, arr));
+                        legs.push(renfeRailLeg(prevLine, prevSt, dSt, prevDep, arr, numeroTren));
                         if (walkD.dist > 80) legs.push({
                             transitLeg: false, mode: 'WALK', duration: walkD.secs, distance: walkD.dist,
                             from: { name: dSt.name }, to: { name: 'Destination' },
@@ -7971,21 +8022,21 @@ window.PENA_CLIMA = function(it) {
                     const listo = label[g] + (padre[g] && padre[g].tipo === 'viaje' ? ENLACE_MIN : 0);
                     for (let n = 0; n < at.length; n += 2) {
                         const pi = at[n], k = at[n + 1], p = d.pats[pi], cum = d._cum[pi], sal = p[4];
-                        let mejor = INF, svcMejor = -1, t0Mejor = 0;
+                        let mejor = INF, svcMejor = -1, t0Mejor = 0, indiceSalida = -1;
                         for (let e = 0; e < sal.length; e += 2) {
                             if (!activos[di].has(sal[e])) continue;
                             const dep = sal[e + 1] + cum[k];
-                            if (dep >= listo && dep < mejor) { mejor = dep; svcMejor = sal[e]; t0Mejor = sal[e + 1]; }
+                            if (dep >= listo && dep < mejor) { mejor = dep; svcMejor = sal[e]; indiceSalida = e; t0Mejor = sal[e + 1]; }
                         }
                         if (svcMejor < 0) continue;
                         const clave2 = di + ':' + pi;
                         const ya = porPatron.get(clave2);
-                        if (!ya || mejor < ya.dep) porPatron.set(clave2, { di, pi, k, dep: mejor, t0: t0Mejor, desde: g });
+                        if (!ya || mejor < ya.dep) porPatron.set(clave2, { di, pi, k, dep: mejor, t0: t0Mejor, indiceSalida, desde: g });
                     }
                 }
 
                 const mejoradas = new Set();
-                for (const { di, pi, k, dep, t0, desde: g0 } of porPatron.values()) {
+                for (const { di, pi, k, dep, t0, indiceSalida, desde: g0 } of porPatron.values()) {
                     const d = red.ds[di], p = d.pats[pi], cum = d._cum[pi], paradas = p[2];
                     for (let j = k + 1; j < paradas.length; j++) {
                         const gj = red.base[di] + paradas[j];
@@ -7993,7 +8044,7 @@ window.PENA_CLIMA = function(it) {
                         if (llega >= label[gj]) continue;
                         if (!destinos.has(gj) && !deCamino(gj)) continue;
                         label[gj] = llega;
-                        padre[gj] = { tipo: 'viaje', di, pi, k, j, dep, llega, desde: g0 };
+                        padre[gj] = { tipo: 'viaje', di, pi, k, j, dep, llega, indiceSalida, desde: g0 };
                         mejoradas.add(gj);
                     }
                 }
@@ -8077,7 +8128,8 @@ window.PENA_CLIMA = function(it) {
                     });
                     legs.push({
                         transitLeg: true, mode: esTren ? 'RAIL' : 'BUS',
-                        routeShortName: hbusLine(linea[0]), routeColor: esTren ? 'EC0000' : '7b3fa0',
+                        ...datosExpedicion(d, p.pi, p.k, p.indiceSalida, activos[p.di]),
+                        routeColor: esTren ? 'EC0000' : '7b3fa0',
                         headsign: d.heads[pat[1]], agencyName: linea[2] || '',
                         from: { name: tramo[0].name }, to: { name: tramo[tramo.length - 1].name },
                         startTime: enMs(p.dep), endTime: enMs(p.llega), duration: (p.llega - p.dep) * 60,
@@ -8324,14 +8376,14 @@ window.PENA_CLIMA = function(it) {
                             if (!dia.activos.has(svc)) continue;
                             const oDep = t0 + cum[kO] + dia.base;
                             if (oDep < nowMin || oDep > nowMin + 480) continue;
-                            salidas.push([oDep, t0 + dia.base]);
+                            salidas.push([oDep, t0 + dia.base, e, dia.activos]);
                         }
                     }
                     // antes las salidas venían ya ordenadas dentro del día; con
                     // tres días hay que ordenarlas para que las tres primeras
                     // sean de verdad las tres próximas
                     salidas.sort((a, b) => a[0] - b[0]);
-                    for (const [oDep, t0] of salidas) {
+                    for (const [oDep, t0, e, activos] of salidas) {
                         if (puestas >= 3) break;
                         const sig = pi + '@' + oDep;
                         if (seen.has(sig)) continue;
@@ -8349,7 +8401,8 @@ window.PENA_CLIMA = function(it) {
                         const linea = d.lines[p[0]], esTren = linea[3] === 'T';
                         legs.push({
                             transitLeg: true, mode: esTren ? 'RAIL' : 'BUS',
-                            routeShortName: hbusLine(linea[0]), routeColor: esTren ? 'EC0000' : '7b3fa0',
+                            ...datosExpedicion(d, pi, kO, e, activos),
+                            routeColor: esTren ? 'EC0000' : '7b3fa0',
                             headsign: d.heads[p[1]], agencyName: linea[2] || 'Bus interurbà',
                             from: { name: oStop.name, codigo: String(d.stops[paradas[kO]][0]) },
                             to: { name: dStop.name, codigo: String(d.stops[paradas[k]][0]) },
@@ -8492,12 +8545,19 @@ window.PENA_CLIMA = function(it) {
                 </div>`;
         }
 
+        function duracionRuta(segundos) {
+            const min = Math.round(segundos / 60);
+            return min < 60 ? min + ' min' : Math.floor(min / 60) + ' h' + (min % 60 ? ' ' + min % 60 + ' min' : '');
+        }
+
         function renderJourneys(parcial = false) {
+            if (document.body.classList.contains('buscando') && !homePickMode &&
+                document.getElementById('destPanel').hidden) cierraBuscador();
             ensureAndenes();   // lo vamos a necesitar en cuanto se abra un detalle
             document.getElementById('journeySection').style.display = 'block';
             if (window.Sheet) window.Sheet.reveal();
 
-            document.getElementById('journeyTitle').innerText = '🧭 ' + t('A {x}', { x: journeyDest.name });
+            document.getElementById('journeyTitle').innerText = journeyDest.name;
             const sub = journeyManana
                 ? t('Hoy ya no hay servicio · esto es lo primero de mañana')
                 : textoOrigenRuta();
@@ -8512,15 +8572,23 @@ window.PENA_CLIMA = function(it) {
             const etiquetaMejor = it => it.endTime <= primeraLlegada + 30000 ? t('⚡ Llega antes') : t('🚶 Menos a pie');
             document.getElementById('journeyResults').innerHTML = journeyItins.map((it, i) => `
                 <div class="jcard ${i === 0 ? 'best' : ''}" style="--i:${i}">
-                    <div class="jcard-main" onclick="toggleJourneyDetail(${i}, this.parentElement)">
+                    <div class="jcard-main" role="button" tabindex="0" aria-expanded="false"
+                         onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}" onclick="toggleJourneyDetail(${i}, this.parentElement)">
                         <div class="jcard-top">
-                            <div class="jcard-mins">${Math.round(it.duration / 60)}<small> min</small></div>
+                            <div class="jcard-mins">${duracionRuta(it.duration)}</div>
                             <div class="jcard-times">${fmtTime(it.startTime)} → ${fmtTime(it.endTime)}</div>
                             ${(() => { const t = it.legs.find(l => l.transitLeg); return t ? `<span class="leg-eta" data-leave="${t.startTime}">${leaveText(t.startTime)}</span>` : ''; })()}
                             ${i === 0 ? `<div class="jcard-best-tag">${etiquetaMejor(it)}</div>` : ''}
                             ${it._relay ? `<div class="jcard-via">🔗 ${esc(t('vía {x}', { x: it._relay }))}</div>` : ''}
                             ${it._corte ? `<div class="jcard-corte" title="${esc(it._corte.texto || '')}">⚠️ ${esc(t('hoy hay una parada anulada en esta ruta'))}</div>` : ''}
                         </div>
+                        ${it.legs.filter(l => l.numeroTren).map(l => `
+                            <div class="jtrain">
+                                <span class="jleg-badge" style="background:#be251d">${esc(l.routeShortName)}</span>
+                                <strong>${esc(t('Tren {n}', { n: l.numeroTren }))}</strong>
+                                <time>${fmtTime(l.startTime)}</time>
+                                <span class="jtrain-from">${esc(l.from.name)}</span>
+                            </div>`).join('')}
                         <div class="jlegs">${legStrip(it)}</div>
                         ${journeyRibbon(it)}
                     </div>
@@ -8559,15 +8627,27 @@ window.PENA_CLIMA = function(it) {
                 const color = l.routeColor ? '#' + l.routeColor : '#da291c';
                 const nStops = l.intermediateStops ? l.intermediateStops.length + 1
                     : (l._stops && l._stops.length > 1 ? l._stops.length - 1 : null);
-                return `<div class="jstep">
-                    <div class="jstep-icon"><span class="jleg-badge" style="background:${color}">${esc(l.routeShortName || l.mode)}</span></div>
-                    <div class="jstep-body"><b>${esc(l.from.name)}</b> → <b>${esc(l.to.name)}</b>
+                return `<div class="jstep jstep-transit">
+                    <div class="jstep-body">
+                        <div class="jstep-service">
+                            <span class="jleg-badge" style="background:${color}">${esc(l.routeShortName || l.mode)}</span>
+                            ${l.numeroTren ? `<strong>${esc(t('Tren {n}', { n: l.numeroTren }))}</strong>` : ''}
+                        </div>
+                        ${l.headsign ? `<div class="jstep-direction">${t('dirección {x}', { x: esc(l.headsign) })}</div>` : ''}
+                        <div class="jstep-point">
+                            <time>${fmtTime(l.startTime)}</time>
+                            <div><small>${t('Sube en')}</small><b>${esc(l.from.name)}</b></div>
+                        </div>
+                        <div class="jstep-point">
+                            <time>${l._est ? '≈' : ''}${fmtTime(l.endTime)}</time>
+                            <div><small>${t('Baja en')}</small><b>${esc(l.to.name)}</b></div>
+                        </div>
                         ${(() => {
                             if (!sinEscaleras() || l.mode !== 'SUBWAY') return '';
                             const malas = [l.from, l.to].filter(p => { const c = codigoEstacion(p); return c && estacionAccesible(c) === false; });
                             return malas.length ? `<div class="jstep-aviso">⚠️ ${esc(t('sin ascensor en {x}', { x: malas.map(p => p.name).join(', ') }))}</div>` : '';
                         })()}
-                        <div class="jstep-sub">${t('dirección {x}', { x: esc(l.headsign || '') })} · ${nStops ? t('{n} paradas', { n: nStops }) + ' · ' : ''}${Math.round(l.duration / 60)} ${t('min')} · ${fmtTime(l.startTime)}${l._est ? ' · ' + t('llegada ≈{t}', { t: fmtTime(l.endTime) }) : ''}${slackHTML(it, i)}
+                        <div class="jstep-sub">${nStops ? t('{n} paradas', { n: nStops }) + ' · ' : ''}${duracionRuta(l.duration)}${slackHTML(it, i)}
                             <span class="jstep-live" data-leg="${i}">${legEtaHTML(l, null)}</span></div>
                         <div class="jstep-wagon" data-leg="${i}"></div>
                         <div class="jstep-acceso" data-leg="${i}"></div>
@@ -8609,11 +8689,23 @@ window.PENA_CLIMA = function(it) {
             const isOpen = detail.style.display === 'block';
             // solo una desplegada: al abrir una se pliegan todas las demás
             document.querySelectorAll('.jcard-detail').forEach(el => el.style.display = 'none');
-            document.querySelectorAll('.jcard.abierta').forEach(el => el.classList.remove('abierta'));
+            document.querySelectorAll('.jcard.abierta').forEach(el => {
+                el.classList.remove('abierta');
+                el.querySelector('.jcard-main')?.setAttribute('aria-expanded', 'false');
+            });
             if (isOpen && !forceOpen) { routeLayer.clearLayers(); return; }
             cardEl.classList.add('abierta');
+            cardEl.querySelector('.jcard-main')?.setAttribute('aria-expanded', 'true');
             // al plegarse la de arriba la página salta: se lleva la vista a la abierta
             if (!forceOpen) requestAnimationFrame(() => {
+                const panel = cardEl.closest('.sheet-content');
+                if (panel && panel.scrollHeight > panel.clientHeight) {
+                    const cabecera = panel.querySelector('.journey-head');
+                    const borde = cabecera ? cabecera.getBoundingClientRect().bottom : panel.getBoundingClientRect().top;
+                    panel.scrollBy({ top: cardEl.getBoundingClientRect().top - borde - 10,
+                        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+                    return;
+                }
                 const cab = (document.querySelector('.topbar') || {}).offsetHeight || 0;
                 const jh = (document.querySelector('.journey-head') || {}).offsetHeight || 0;
                 const y = cardEl.getBoundingClientRect().top + window.scrollY - cab - jh - 12;
@@ -8818,7 +8910,7 @@ window.PENA_CLIMA = function(it) {
             const metros = Math.round(minimo * 80); // ~80 m/min de media
             document.getElementById('journeySection').style.display = 'block';
             if (window.Sheet) window.Sheet.reveal();
-            document.getElementById('journeyTitle').innerText = '🧭 ' + t('A {x}', { x: journeyDest.name });
+            document.getElementById('journeyTitle').innerText = journeyDest.name;
             document.getElementById('journeySub').innerText = textoOrigenRuta();
             document.getElementById('journeyResults').innerHTML = `
                 <div class="walk-warn">

@@ -73,7 +73,9 @@ vm.runInContext(codigo, ctx);
         'tren en marcha conservado en la ficha');
     // Los seis de Adif (Regional = R15 en Rodalies a las 11:05 y 12:05),
     // sin duplicar el mismo tren RNF/RCE.
-    assert.deepStrictEqual([...haciaFranca.slice(0, 6)], [
+    // El horario renovado puede incluir trenes anteriores (p.ej. 09:05).
+    // Comprobar la franja de referencia completa, no los seis primeros.
+    assert.deepStrictEqual([...haciaFranca.filter(x => x.slice(0, 5) >= '09:35' && x.slice(0, 5) <= '12:05')], [
         '09:35 R15', '10:05 R15', '10:35 R16',
         '11:05 R15', '11:35 R17', '12:05 R15'
     ], 'Altafulla sábado: todos los trenes a Barcelona, uno por tarjeta');

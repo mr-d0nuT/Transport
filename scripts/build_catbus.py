@@ -122,6 +122,7 @@ class Acumulador:
         self.svc_idx = {}
         self.dates = collections.defaultdict(set)
         self.patrones = collections.defaultdict(list)
+        self.numeros = collections.defaultdict(set)
 
     def linea(self, clave, datos):
         if clave not in self.line_idx:
@@ -277,13 +278,18 @@ def compilar(zf, fuente, acc, horizon):
         datos = routes[t["route_id"]]
         li = acc.linea(pref + "|".join(datos), datos)
         saltos = tuple(tiempos[i + 1] - tiempos[i] for i in range(len(tiempos) - 1))
-        acc.patrones[(li, hi, tuple(paradas), saltos)].append(
-            (acc.servicio(pref + t["service_id"]), tiempos[0]))
+        patron = (li, hi, tuple(paradas), saltos)
+        salida = (acc.servicio(pref + t["service_id"]), tiempos[0])
+        acc.patrones[patron].append(salida)
+        if fuente.get("numero_tren"):
+            numero = fuente["numero_tren"](t)
+            if numero:
+                acc.numeros[patron, salida].add(numero)
         puestos += 1
     return puestos
 
 
-def build(out_path=OUT, days_ahead=DAYS_AHEAD):
+def build(out_path=OUT, days_ahead=DAYS_AHEAD, completar=None):
     today = date.today()
     horizon = {today + timedelta(d) for d in range(-1, days_ahead)}
     acc = Acumulador()
@@ -315,6 +321,8 @@ def build(out_path=OUT, days_ahead=DAYS_AHEAD):
     out = {"v": today.isoformat(), "lines": acc.lines, "heads": acc.heads, "stops": acc.stops,
            "dates": {k: sorted(v) for k, v in sorted(acc.dates.items())},
            "pats": pats}
+    if completar:
+        completar(out, acc)
     data = json.dumps(out, ensure_ascii=False, separators=(",", ":"))
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(data)

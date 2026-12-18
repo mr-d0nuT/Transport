@@ -4337,3 +4337,67 @@ body.buscando:has(.sheet-content .dest-panel:not([hidden])) .welcome { display: 
     .search-bar .dest-wrap::before { display: none; }
     .search-bar .dest-input { padding-left: 8px; }
 }
+
+/* v254: una salida debe poder identificarse sin desplegar la ruta. */
+#journeySection .journey-head {
+    position: static; display: grid; grid-template-columns: minmax(0, 1fr) 40px 40px;
+    gap: 1px; padding: 9px 7px 9px 11px; margin-bottom: 9px;
+}
+.journey-head-title { white-space: normal; overflow-wrap: anywhere; line-height: 1.24; }
+.journey-head-sub { margin-top: 4px; }
+.journey-head button { min-height: 44px; }
+.jcard-main { padding: 12px; }
+.jcard-main:focus-visible { outline: 3px solid var(--blue); outline-offset: -3px; }
+.jcard-top { align-items: center; gap: 6px 10px; }
+.jcard-mins { font-size: 1.13rem; }
+.jcard-times { white-space: nowrap; font-size: .81rem; }
+.jcard-top .leg-eta { flex-basis: auto; order: 1; white-space: normal; }
+.jcard-best-tag { font-size: .63rem; }
+.jtrain, .jstep-service {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;
+    font-weight: 750; font-size: .87rem; font-variant-numeric: tabular-nums;
+}
+.jtrain { margin: 10px 0; background: var(--bg-deep); padding: 9px; border-radius: 10px; }
+.jtrain time { margin-left: auto; font-size: 1rem; font-weight: 850; }
+.jtrain-from { flex-basis: 100%; color: var(--text-soft); font-size: .8rem; }
+.jleg-badge, .jtrain-from, .jstep-body { overflow-wrap: anywhere; max-width: 100%; }
+.jcard-detail { padding: 12px; }
+.jstep { gap: 7px; align-items: flex-start; }
+.jstep-icon { width: 23px; }
+.jstep-transit { border-block: 1px solid var(--border-strong); padding-block: 12px; margin: 4px 0; }
+.jstep-service { color: var(--text); font-size: .95rem; }
+.jstep-direction { margin: 5px 0 10px; line-height: 1.35; }
+.jstep-point {
+    display: grid; grid-template-columns: 3.6rem minmax(0,1fr); gap: 13px;
+    position: relative; padding-bottom: 11px; line-height: 1.3;
+}
+.jstep-point time { font-weight: 800; font-variant-numeric: tabular-nums; color: var(--text); }
+.jstep-point small { display: block; font-size: .74rem; margin-bottom: 2px; }
+.jstep-point::before {
+    content: ''; position: absolute; left: 3.53rem; top: .28rem;
+    width: 9px; height: 9px; border: 2px solid var(--text-soft); border-radius: 50%;
+}
+.jstep-point:has(+ .jstep-point)::after {
+    content: ''; position: absolute; left: calc(3.53rem + 3.5px);
+    top: calc(.28rem + 9px); height: calc(100% - 9px); border-left: 2px solid var(--border-strong);
+}
+.jstep-point + .jstep-point::before { background: var(--text-soft); }
+.jcard-detail .jstep-sub { font-size: .8rem; }
+@media (max-width: 699px) {
+    body:has(#journeySection[style*="block"]) .bottom-sheet[data-lado="dreta"]:not(.vacia) {
+        width: min(390px, calc(100vw - var(--carril-dreta) - 8px)) !important;
+    }
+}
+/* Dentro de la ficha el aviso de red no debe tapar las horas de paso. */
+#journeySection { animation: none; --arco: var(--blue); }
+#journeySection .journey-head-title { font-size: .94rem; }
+.jstep-point > div { padding-left: 4px; }
+.jcard.abierta .ribbon, .jcard.abierta .rb-times { display: none; }
+@media (max-width: 699px) {
+    body:has(#journeySection[style*="block"]) .bottom-sheet[data-lado="dreta"]:not(.vacia) {
+        right: var(--carril-dreta);
+    }
+    body:has(#journeySection[style*="block"]):has(#envivo-estado.on) .bottom-sheet[data-lado="dreta"] {
+        max-height: calc(100dvh - 151px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    }
+}

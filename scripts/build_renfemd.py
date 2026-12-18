@@ -26,12 +26,35 @@ OUT = "renfe-md.json"
 BBOX = (40.45, 0.10, 42.95, 3.40)
 
 
+def numero_rodalies(trip):
+    # Renfe codifica el bloque como servicio + número (5151V18126).
+    # No extraer cifras arbitrarias del trip_id ni perder ceros iniciales.
+    bloque, servicio = trip.get("block_id", ""), trip["service_id"]
+    numero = bloque[len(servicio):]
+    if bloque.startswith(servicio) and len(numero) == 5 and numero.isdigit():
+        return numero
+
+
+def completa_trenes(out, acc):
+    """Metadatos por patrón y posición de salida, sin cambiar el formato GTFS compacto."""
+    trenes = []
+    for p in out["pats"]:
+        patron = (p[0], p[1], tuple(p[2]), tuple(p[3]))
+        fila = []
+        for i in range(0, len(p[4]), 2):
+            salida = tuple(p[4][i:i+2])
+            numeros = acc.numeros.get((patron, salida), ())
+            fila.append(next(iter(numeros)) if len(numeros) == 1 else None)
+        trenes.append(fila)
+    out["trenes"] = trenes
+
+
 def build(out_path=OUT):
     base.FUENTES = [
-        {"tag": "RNF", "operador": "Renfe", "url": GTFS_MD, "bbox": BBOX, "modo": "T"},
-        {"tag": "RCE", "operador": "Rodalies de Catalunya", "url": GTFS_CER, "bbox": BBOX, "modo": "T"},
+        {"tag": "RNF", "operador": "Renfe", "url": GTFS_MD, "numero_tren": lambda t: t.get("trip_short_name"), "bbox": BBOX, "modo": "T"},
+        {"tag": "RCE", "operador": "Rodalies de Catalunya", "url": GTFS_CER, "numero_tren": numero_rodalies, "bbox": BBOX, "modo": "T"},
     ]
-    return base.build(out_path=out_path)
+    return base.build(out_path=out_path, completar=completa_trenes)
 
 
 if __name__ == "__main__":
