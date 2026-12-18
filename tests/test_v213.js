@@ -5,8 +5,8 @@
 const fs = require('fs'), path = require('path'), assert = require('assert'), vm = require('vm');
 const ROOT = path.join(__dirname, '..'), rd = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const html = rd('index.html'), app = rd('app.js');
-assert(html.includes('>v250<') && html.includes('app.js?v=250') &&
-    rd('sw.js').includes('transport-bcn-v250') && rd('intro.js').includes('somhi_intro_v250'),
+assert(html.includes('>v251<') && html.includes('app.js?v=251') &&
+    rd('sw.js').includes('transport-bcn-v251') && rd('intro.js').includes('somhi_intro_v251'),
     'v214 coherente');
 assert(!app.includes('heroParadaHTML') && !app.includes('stop-hero') && !app.includes('hero-grupos'),
     'sin hero ni listado inicial duplicado');

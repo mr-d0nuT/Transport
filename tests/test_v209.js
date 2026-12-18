@@ -16,9 +16,9 @@ const css = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8');
 const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 const appSrc = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
 
-assert(html.includes('>v250<') && html.includes('app.js?v=250') &&
-       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v250') &&
-       introSrc.includes('somhi_intro_v250'),
+assert(html.includes('>v251<') && html.includes('app.js?v=251') &&
+       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v251') &&
+       introSrc.includes('somhi_intro_v251'),
     'v214 coherente');
 const splashCss = css.slice(css.indexOf('#splash-screen {'),
                             css.indexOf('#splash-screen.intro-fuera'));

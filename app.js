@@ -215,12 +215,22 @@
         Object.assign(I18N.ca, {
             'He bajado': 'He baixat',
             'Ese vehículo ya no está: vuelve a tocarlo en el mapa.':
-                'Aquest vehicle ja no hi és: torna a tocar-lo al mapa.'
+                'Aquest vehicle ja no hi és: torna a tocar-lo al mapa.',
+            'Ese {l} no pasa por donde estás: toca el que te viene.':
+                'Aquest {l} no passa per on ets: toca el que et ve.',
+            'transporte': 'transport',
+            'No sé por dónde vas en este {l}: el GPS cae lejos de su recorrido':
+                'No sé per on vas en aquest {l}: el GPS cau lluny del seu recorregut'
         });
         Object.assign(I18N.en, {
             'He bajado': 'I have got off',
             'Ese vehículo ya no está: vuelve a tocarlo en el mapa.':
-                'That vehicle is gone: tap it on the map again.'
+                'That vehicle is gone: tap it on the map again.',
+            'Ese {l} no pasa por donde estás: toca el que te viene.':
+                'That {l} does not pass where you are: tap the one coming your way.',
+            'transporte': 'service',
+            'No sé por dónde vas en este {l}: el GPS cae lejos de su recorrido':
+                'I cannot tell where you are on this {l}: the GPS is far from its route'
         });
 
         // v184 (ficha de vehículo: salida con hora y cuenta atrás viva)
@@ -4978,19 +4988,24 @@
                     showToast(t('No tengo el recorrido de este transporte para elegir destino.'));
                 return;
             }
-            // Parada de subida: la del recorrido más cercana a ti si está
-            // a tiro (2 km); si no, la próxima del vehículo. Siempre debe
-            // quedar al menos un destino por delante.
-            let sube = 0;
-            if (userPos) {
-                let mejorD = Infinity;
-                nodes.forEach((n, i) => {
-                    if (i >= nodes.length - 1) return;
-                    const d = getDistance(userPos.lat, userPos.lon, n.lat, n.lon);
-                    if (d < mejorD) { mejorD = d; sube = i; }
-                });
-                if (mejorD > 2000) sube = 0;
+            // Parada de subida: la del recorrido más cercana a ti, y nunca
+            // la última. v251: si lo que le queda a ESE vehículo no pasa
+            // cerca de ti, ya no se cae en «súbete en la primera que le
+            // queda». Los buses de TMB no publican GPS —sus marcadores son
+            // posiciones estimadas—, así que el 47 que tocas puede ser uno
+            // que ya te ha pasado; aquel fallback te plantaba 2,2 km por
+            // delante de ti mismo, tu parada quedaba a un nodo y el timbre
+            // sonaba con ocho paradas por delante (Via Laietana ->
+            // Rosselló - Bailèn). Mejor decirlo y que toques el tuyo.
+            const subida = window.Viaje && Viaje.paradaDeSubida
+                ? Viaje.paradaDeSubida(nodes, userPos) : { i: 0, dist: null };
+            if (!subida) {
+                if (typeof showToast === 'function')
+                    showToast(t('Ese {l} no pasa por donde estás: toca el que te viene.',
+                        { l: info.linea || t('transporte') }));
+                return;
             }
+            const sube = subida.i;
             // Fuera la ficha del vehículo: en pantalla solo la elección.
             // Lo hace abreDondeBajas, que es ya quien abre esa pantalla
             // venga del vehículo, de la parada o de la línea.
@@ -9791,9 +9806,19 @@ window.PENA_CLIMA = function(it) {
                 || (faseAviso !== 'bordo' && faseAviso !== 'bajada')) {
                 caja.textContent = ''; caja.classList.remove('timbre'); return;
             }
+            const esBus = leg.mode === 'BUS';
+            // v251: si el GPS cae lejos del recorrido de este tramo, no se
+            // sabe cuántas paradas faltan. Decirlo es la única respuesta
+            // honesta: un «pulsa el timbre» equivocado te deja en la calle
+            // que no es, y ese es peor servicio que no decir nada.
+            if (verdad.fueraDeRuta) {
+                caja.innerHTML = '🚏 ' + esc(t('No sé por dónde vas en este {l}: el GPS cae lejos de su recorrido',
+                    { l: leg.routeShortName || t('transporte') }));
+                caja.classList.remove('timbre');
+                return;
+            }
             // paradas que quedan por delante, contando aquella en la que bajas
             const n = verdad.futuras.length;
-            const esBus = leg.mode === 'BUS';
             const min = verdad.minutosBajar;
             let txt, timbre = false;
             if (n === 0) {
@@ -11334,6 +11359,17 @@ window.PENA_CLIMA = function(it) {
             } else eta = Math.max(planEta, ahora);
             const remSecs = Math.max(0, Math.round((eta - ahora) / 1000));
             const futuras = paradas.filter(p => p.along > along + 40);
+            // v251: ¿este GPS está siquiera sobre la ruta de este tramo? A
+            // bordo nunca se miraba, y un tramo mal nacido (el de 273 m que
+            // dejaba cogerVehiculo cuando tocabas un bus que ya te había
+            // pasado) daba órdenes con total aplomo: timbre a ocho paradas
+            // de la tuya. Fuera de la ruta no se sabe por dónde vas, y eso
+            // se dice en vez de contar paradas inventadas. MAX_DESVIO_GPS
+            // es el criterio que la app ya usa para «ese fix no está sobre
+            // la línea»; sin el registro cargado, su mismo valor.
+            const topeDesvio = (window.Linea && window.Linea.MAX_DESVIO_GPS) || 250;
+            const fueraDeRuta = !!(aBordo && leg && leg.transitLeg
+                && proj && Number.isFinite(proj.dist) && proj.dist > topeDesvio);
             const verdad = {
                 t: ahora, li, leg, fase, aBordo, along, paradas, horas,
                 frac, remDist, remSecs, eta, planEta,
@@ -11342,7 +11378,7 @@ window.PENA_CLIMA = function(it) {
                 llegadaLeg, planLeg,
                 minutosBajar: llegadaLeg != null
                     ? Math.max(0, Math.round((llegadaLeg - ahora) / 60000)) : null,
-                futuras, proxima: futuras[0] || null,
+                futuras, proxima: futuras[0] || null, fueraDeRuta,
                 bajada: paradas.length ? paradas[paradas.length - 1] : null
             };
             activeTrip.verdad = verdad;

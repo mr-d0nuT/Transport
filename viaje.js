@@ -421,6 +421,32 @@
                   rsched: 'RAIL', fgcsched: 'RAIL', rail: 'RAIL' })[m] || 'BUS';
     }
 
+    /* ¿En qué parada de lo que le queda a ESE vehículo subes tú?
+       La más cercana a ti, y nunca la última: bajarse donde subes no es
+       un viaje. Los buses de TMB no publican GPS (sus marcadores son
+       posiciones estimadas), así que el que tocas en el mapa no tiene
+       por qué ser aquel en el que vas; y un tren puede ir dos paradas
+       por delante. Si lo que le queda NO pasa cerca de ti, devuelve
+       null: antes de v251 se caía en «súbete en la primera que le
+       queda» y plantaba al viajero 2,2 km por delante de sí mismo, con
+       lo que su parada quedaba a un nodo y el timbre sonaba a ocho
+       paradas de ella (el 47 de Via Laietana a Rosselló - Bailèn). */
+    var ALCANCE_SUBIDA = 2000;   // m hasta la parada donde subes
+    function paradaDeSubida(nodes, pos, alcance) {
+        if (!nodes || nodes.length < 2) return null;
+        if (!pos || pos.lat == null || pos.lon == null) return { i: 0, dist: null };
+        var tope = alcance != null ? alcance : ALCANCE_SUBIDA;
+        var mejor = -1, mejorD = Infinity;
+        for (var i = 0; i < nodes.length - 1; i++) {
+            var n = nodes[i];
+            if (!n || n.lat == null || n.lon == null) continue;
+            var d = distM(pos.lat, pos.lon, n.lat, n.lon);
+            if (d < mejorD) { mejorD = d; mejor = i; }
+        }
+        if (mejor < 0) return { i: 0, dist: null };
+        return mejorD > tope ? null : { i: mejor, dist: mejorD };
+    }
+
     function itinerarioDirecto(op) {
         var nodes = (op && op.nodes) || [];
         var desde = op.desde != null ? op.desde : 0;
@@ -497,6 +523,7 @@
     var api = { crea: crea, actualiza: actualiza, tick: tick, distM: distM,
                 confirmaEmbarque: confirmaEmbarque, confirmaBajada: confirmaBajada, itinerarioDirecto: itinerarioDirecto,
                 puntosDelTramo: puntosDelTramo, recorridoEnSentido: recorridoEnSentido,
+                paradaDeSubida: paradaDeSubida,
                 modoDeTransporte: modoDeTransporte };
     raiz.Viaje = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
