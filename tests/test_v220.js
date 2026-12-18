@@ -233,6 +233,6 @@ const idx = rd('index.html');
 const ver = (idx.match(/<span class="app-ver" id="appVer">v(\d+)<\/span>/) || [])[1];
 assert.ok(ver && idx.includes('app.js?v=' + ver) && rd('sw.js').includes('transport-bcn-v' + ver),
     'versión coherente entre index y service worker');
-assert.ok(rd('.github/workflows/ci.yml').includes('test_v221.js'), 'CI v221');
+assert.ok(require('./ci_ejecuta')(rd('.github/workflows/ci.yml'), 'test_v221.js'), 'CI v221');
 
 console.log('test_v220 OK: un solo interurbano, toque alterna, larga aísla, Tots/Cap, sin parpadeo');

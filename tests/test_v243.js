@@ -19,7 +19,7 @@ const rd = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 assert(rd('index.html').includes('>v255<') && rd('index.html').includes('app.js?v=255') &&
     rd('sw.js').includes('transport-bcn-v255') && rd('sw.js').includes("const VER = 'v=255'") &&
     rd('intro.js').includes('somhi_intro_v255'), 'v243 coherente index/sw/intro');
-assert(rd('.github/workflows/ci.yml').includes('test_v243.js'), 'CI v243');
+assert(require('./ci_ejecuta')(rd('.github/workflows/ci.yml'), 'test_v243.js'), 'CI v243');
 
 // --- 1. El fichero de cobertura -----------------------------------------
 const cob = JSON.parse(rd('cobertura.json'));

@@ -31,72 +31,25 @@ jobs:
         with:
           python-version: '3.12'
       - name: Tests del cliente y del relé
+        # Todos los tests/test_*.js, sin lista a mano. Con lista, un test
+        # nuevo no corría en CI hasta que alguien se acordaba de añadirlo,
+        # y nadie se acordaba: v248, v250, v251, v252 y test_movimiento
+        # solo se ejecutaban en local. Corren todos aunque falle uno, y
+        # el que falla sale marcado en el resumen.
         run: |
-          node tests/test_aturat_v188.js
-          node tests/test_capas_arranque.js
-          node tests/test_casa_v189.js
-          node tests/test_est_noche.js
-          node tests/test_estimados.js
-          node tests/test_estimados_bucle.js
-          node tests/test_estimados_cuelgue.js
-          node tests/test_estimados_regresion.js
-          node tests/test_estimados_sin_sondas.js
-          node tests/test_gps_noche.js
-          node tests/test_integracion.js
-          node tests/test_linea.js
-          node tests/test_live.js
-          node tests/test_maplibre.js
-          node tests/test_nap_cliente.js
-          node tests/test_nap_rt.js
-          node tests/test_page.js
-          node tests/test_ruta_v186.js
-          node tests/test_sobre_linea_v179.js
-          node tests/test_syntax.js
-          node tests/test_trayecto.js
-          node tests/test_viaje.js
-          node tests/test_zoom_v185.js
-          node tests/test_v190.js
-          node tests/test_v191.js
-          node tests/test_v192.js
-          node tests/test_v193.js
-          node tests/test_v194.js
-          node tests/test_v196.js
-          node tests/test_v197.js
-          node tests/test_v198.js
-          node tests/test_v199.js
-          node tests/test_v200.js
-          node tests/test_v201.js
-          node tests/test_v202.js
-          node tests/test_v203.js
-          node tests/test_v204.js
-          node tests/test_v205.js
-          node tests/test_v206.js
-          node tests/test_v207.js
-          node tests/test_v208.js
-          node tests/test_v209.js
-          node tests/test_v210.js
-          node tests/test_v211.js
-          node tests/test_v212.js
-          node tests/test_v213.js
-          node tests/test_v214.js
-          node tests/test_v215.js
-          node tests/test_v216.js
-          node tests/test_v217.js
-          node tests/test_v218.js
-          node tests/test_v219.js
-          node tests/test_v220.js
-          node tests/test_v221.js
-          node tests/test_v222.js
-          node tests/test_v234_traza.js
-          node tests/test_v243.js
-          node tests/test_v245.js
-          node tests/test_v253.js
-          node tests/test_v254.js
-          node tests/test_graves_sw.js
-          node tests/test_graves_vivo.js
-          node tests/test_graves_mapa.js
-          node tests/test_graves_viaje.js
-          node tests/test_graves_integracion.js
+          fallos=0
+          n=0
+          for t in tests/test_*.js; do
+            n=$((n+1))
+            echo "::group::$t"
+            if ! node "$t"; then
+              echo "::error file=$t::este test falla"
+              fallos=$((fallos+1))
+            fi
+            echo "::endgroup::"
+          done
+          echo "$n tests, $fallos fallan"
+          test "$fallos" -eq 0
       - name: Sintaxis de los scripts de datos
         run: python3 -m py_compile scripts/*.py tests/check_tmb.py tests/test_nap.py tests/test_nap_rt_table.py tests/test_nap_release.py tests/test_graves_datos.py
       - name: Deduplicación y celdas del NAP (sintético, sin red)

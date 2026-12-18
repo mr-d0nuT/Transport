@@ -105,6 +105,6 @@ assert.ok(css.includes('body[data-menu-izq="plegado"] .veh-pop'), 'ficha gana el
 const html = rd('index.html');
 assert.ok(html.includes('>v255<') && html.includes('capas.js?v=255') && html.includes('styles.css?v=255'), 'v194 assets');
 assert.ok(rd('sw.js').includes('transport-bcn-v255') && rd('intro.js').includes('somhi_intro_v255'), 'v194 SW/intro');
-assert.ok(rd('.github/workflows/ci.yml').includes('test_v194.js'), 'CI ejecuta v194');
+assert.ok(require('./ci_ejecuta')(rd('.github/workflows/ci.yml'), 'test_v194.js'), 'CI ejecuta v194');
 
 console.log('✓ v194: barra izquierda plegable, plegada por defecto y persistente');

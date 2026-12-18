@@ -57,7 +57,7 @@ assert((ci.match(/Sintaxis de los scripts de datos/g) || []).length === 1,
     'CI sin pasos duplicados');
 assert(!/^ {10}node tests/m.test(ci.replace(/^ {10}node tests\/test_\w+\.js$/gm, '')),
     'CI sin líneas huérfanas');
-assert(ci.includes('test_nap_cliente.js') && ci.includes('test_capas_arranque.js')
-    && ci.includes('test_v190.js'), 'CI ejecuta nap_cliente, capas y v190');
+assert(require('./ci_ejecuta')(ci, 'test_nap_cliente.js') && require('./ci_ejecuta')(ci, 'test_capas_arranque.js')
+    && require('./ci_ejecuta')(ci, 'test_v190.js'), 'CI ejecuta nap_cliente, capas y v190');
 
 console.log('✓ v190: conexión honesta, flechas en buscador, instalador accesible, CI reparado');

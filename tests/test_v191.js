@@ -92,6 +92,6 @@ assert.ok(capas.includes('function paradaVisible') && capas.includes('if (!verPa
 const html = rd('index.html');
 assert.ok(html.includes('>v255<') && html.includes('capas.js?v=255') && html.includes('styles.css?v=255'), 'v201 assets');
 assert.ok(rd('sw.js').includes('transport-bcn-v255') && rd('intro.js').includes('somhi_intro_v255'), 'v201 SW/intro');
-assert.ok(rd('.github/workflows/ci.yml').includes('test_v191.js'), 'CI ejecuta v191');
+assert.ok(require('./ci_ejecuta')(rd('.github/workflows/ci.yml'), 'test_v191.js'), 'CI ejecuta v191');
 
 console.log('✓ v191: tres posiciones persistentes y accesibles, capas intactas');
