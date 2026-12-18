@@ -2398,12 +2398,6 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
     margin-left: auto; background: var(--green, #0a8f4e); color: #fff;
     padding: 8px 14px; border-radius: 9px;
 }
-/* Mientras el geocoder piensa: una lista vacía parece una app rota. */
-.dest-sug-esperando {
-    padding: 11px 13px; font-size: .84rem; font-weight: 600;
-    color: var(--text-faint); font-style: italic;
-}
-
 /* ============================================================================
    LA VENTANA DE LA CASA
    ----------------------------------------------------------------------------
@@ -2796,14 +2790,6 @@ body.ar-abierta { overflow: hidden; }
     .capa-btn { width: 36px; height: 30px; }
     .capas-lineas { max-height: calc(100dvh - 150px); }
 }
-/* Botón claro de ir al lugar en cada resultado del buscador */
-.dest-sug-mapa {
-    margin-top: 6px; border: 1px solid var(--border-strong);
-    background: var(--bg-deep); color: var(--text);
-    font: 800 .72rem/1 system-ui, sans-serif;
-    padding: 7px 11px; border-radius: 999px; cursor: pointer;
-}
-.dest-sug-mapa:hover { background: var(--border); }
 /* Aviso de horario caducado/futuro delante de sus líneas */
 .nap-aviso {
     margin: 10px 0; padding: 10px 14px; border-radius: 14px;
@@ -4121,8 +4107,14 @@ body.coger-abierta .map-fabs {
 .topgo:hover, .topgo:focus-visible { border-color: var(--primary); color: var(--text); }
 .topgo-ico { flex: 0 0 auto; font-size: .95rem; opacity: .75; }
 .topgo-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Con el buscador ya abierto la barra sobra: sería el mismo campo dos veces */
-body.buscando .topgo { opacity: .45; pointer-events: none; }
+/* El mismo espacio de la cabecera permite volver al mapa sin borrar el texto. */
+body.buscando #topGo, body:not(.buscando) .topgo-cerrar { display: none; }
+.topgo-cerrar { justify-content: center; color: var(--text); }
+@media (max-width: 360px) {
+    .topgo { justify-content: center; }
+    #topGo .topgo-txt { display: none; }
+    .topgo-cerrar .topgo-ico { display: none; }
+}
 /* En móvil estrecho el subtítulo y la barra se peleaban por el mismo hueco
    y se cortaban los dos («AMB TRANSPO…» / «¿A dó…»). Gana la barra: el
    logo y el nombre ya dicen qué es esto, y un lema cortado no dice nada. */
@@ -4296,3 +4288,52 @@ body.coger-abierta .zoom-fijo { display: none; }
     border-radius: 999px; border: 1px solid var(--border, #ccc); background: transparent; color: inherit;
     opacity: .5; cursor: pointer; }
 .nap-modo.on { opacity: 1; border-color: #3b82f6; background: color-mix(in srgb, #3b82f6 16%, transparent); }
+
+/* v253: la lista ocupa también el ancho de Casa y Favoritos. Al entrar
+   en el flujo del panel no se corta cuando la ficha tiene scroll. */
+.search-bar { flex-wrap: wrap; }
+.search-bar .dest-input { min-height: 44px; padding-right: 42px; }
+.search-bar .dest-clear { width: 42px; height: 44px; right: 0; }
+.dest-panel {
+    flex: 0 0 100%; min-width: 0; overflow: hidden;
+    background: var(--card); border: 1px solid var(--border-strong);
+    border-radius: var(--radius); box-shadow: var(--shadow);
+}
+#destStatus {
+    background: var(--bg-deep); padding: 9px 12px; color: var(--text-soft);
+    font-size: .79rem; font-weight: 650; overflow-wrap: anywhere;
+}
+.dest-panel .dest-suggestions {
+    display: block; position: static; border: 0; box-shadow: none; border-radius: 0;
+    max-height: min(390px, 52dvh); overscroll-behavior: contain;
+}
+.dest-fila { display: flex; align-items: center; padding-right: 6px; gap: 3px; }
+.dest-fila + .dest-fila { border-top: 1px solid var(--border); }
+.dest-fila .dest-suggestion {
+    min-width: 0; flex: 1; display: flex; align-items: center; gap: 7px;
+    min-height: 54px; padding: 10px 4px 10px 9px; border: none;
+}
+.dest-suggestion.sel { box-shadow: inset 3px 0 var(--primary); }
+.dest-texto { min-width: 0; overflow-wrap: anywhere; line-height: 1.28; }
+.dest-sug-detail { color: var(--text-soft); margin-top: 3px; }
+.dest-icono { font-size: 1rem; text-align: center; width: 20px; flex-shrink: 0; }
+.dest-accion {
+    font: inherit; font-size: .8rem; font-weight: 750; cursor: pointer;
+    min-height: 44px; min-width: 48px; color: var(--text);
+    background: var(--bg-deep); border: 1px solid var(--border); border-radius: 11px;
+}
+.dest-accion:hover, .dest-accion:focus-visible { border-color: var(--blue); }
+body.buscando:has(.sheet-content .dest-panel:not([hidden])) .welcome { display: none; }
+.welcome { padding: 20px 12px 16px; }
+.welcome .welcome-btn {
+    white-space: normal; line-height: 1.35; padding: 12px 8px; overflow-wrap: anywhere;
+}
+@media (max-width: 360px) {
+    body.buscando .map-fabs { visibility: hidden; }
+    body.buscando .bottom-sheet[data-lado="dreta"] {
+        right: 8px; width: calc(100vw - 66px) !important;
+    }
+    .search-bar { gap: 5px; }
+    .search-bar .dest-wrap::before { display: none; }
+    .search-bar .dest-input { padding-left: 8px; }
+}

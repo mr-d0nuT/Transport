@@ -12,9 +12,9 @@ const ROOT = path.join(__dirname, '..');
 const app = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 
-assert(html.includes('>v252<') && html.includes('app.js?v=252') &&
-       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v252') &&
-       fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v252'),
+assert(html.includes('>v253<') && html.includes('app.js?v=253') &&
+       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v253') &&
+       fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v253'),
     'v214 coherente');
 assert(app.includes('document.fullscreenElement === c'),
     'cerrar Interior no sale de la pantalla completa de la app');

@@ -90,6 +90,7 @@ jobs:
           node tests/test_v234_traza.js
           node tests/test_v243.js
           node tests/test_v245.js
+          node tests/test_v253.js
           node tests/test_graves_sw.js
           node tests/test_graves_vivo.js
           node tests/test_graves_mapa.js

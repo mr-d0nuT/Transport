@@ -130,7 +130,7 @@ const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 assert(html.includes('intro.js') && html.includes('intro-lineas') && html.includes('intro-saltar'),
     'la intro se dibuja en index.html y se puede saltar');
 assert(swSrc.includes('intro.js'), 'el SW debe cachear intro.js en la carcasa');
-assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v252'),
+assert(introSrc.includes('sessionStorage') && introSrc.includes('somhi_intro_v253'),
     'la intro sale una vez por sesión');
 assert(introSrc.includes('AudioContext') && introSrc.includes('somhi_intro_sonido'),
     'firma sonora WebAudio con mute persistente');
@@ -154,8 +154,8 @@ assert(!appSrc.includes('(navigator.language ||') && !introSrc.includes('(naviga
     'ni app ni intro dedueixen l’idioma de navigator.language');
 assert(appSrc.includes("localStorage.setItem('busbcn_lang', code)"),
     'setLang guarda l’elecció per a la propera obertura');
-assert(html.includes('<html lang="ca">') && html.includes('>v252<') &&
-    swSrc.includes('transport-bcn-v252') && swSrc.includes("const VER = 'v=252'"),
+assert(html.includes('<html lang="ca">') && html.includes('>v253<') &&
+    swSrc.includes('transport-bcn-v253') && swSrc.includes("const VER = 'v=253'"),
     'document, versió i caché en v223 amb lang=ca');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
 assert.strictEqual(manifest.lang, 'ca', 'manifest en català per defecte');
@@ -345,7 +345,7 @@ for (const f of ['nap.js', 'capas.js', 'paradas.js', 'timeline.js']) {
     assert(!/window\.t\(s\)|window\.t\(s\)/.test(src.replace(/window\.t\(s, v\)/g, '')),
         f + ': el envoltorio de traducción pasa las variables ({f}/{t} no quedan literales)');
 }
-assert(appSrc.includes('s.lat > 27.4') && appSrc.includes('buscaHecha'),
+assert(appSrc.includes('s.lat > 27.4') && appSrc.includes('Sin resultados para «{q}»'),
     'buscador España entera y sin-resultados honesto');
 assert(appSrc.includes("Siguiente: {t} · en {m} min"),
     'Següent con hora y minutos de ESE bus, no del primero');
@@ -384,7 +384,7 @@ assert(appSrc.includes('function irAlLugar') && appSrc.includes('esCiudad(s)') &
     appSrc.includes('Ver en el mapa'),
     'buscador: ciudad centra el mapa sin GPS y botón Ver en el mapa');
 assert(cssSrc.includes('.leaflet-top.leaflet-left') && cssSrc.includes('max(12px, env(safe-area-inset-left))') &&
-    cssSrc.includes('.dest-sug-mapa') && cssSrc.includes('.nap-aviso'),
+    cssSrc.includes('.dest-accion') && cssSrc.includes('.nap-aviso'),
     'controles izquierdos dentro de pantalla; aviso caducado con líneas');
 const nap161 = fs.readFileSync(path.join(ROOT, 'nap.js'), 'utf8');
 assert(nap161.includes('caducado: !futura') && appSrc.includes('departures.aviso'),

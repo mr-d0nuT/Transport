@@ -86,6 +86,17 @@
         try { lang = localStorage.getItem('busbcn_lang') || 'ca'; } catch {}
         if (!LANGS[lang]) lang = 'ca';
 
+        Object.assign(I18N.ca, {
+            'Ruta': 'Ruta', 'Mapa': 'Mapa', 'Ruta a {nombre}': 'Ruta a {nombre}',
+            'Buscando paradas…': 'Cercant parades…', 'Resultados: {n}': 'Resultats: {n}',
+            'Buscar parada o destino': 'Cerca una parada o destinació'
+        });
+        Object.assign(I18N.en, {
+            'Ruta': 'Route', 'Mapa': 'Map', 'Ruta a {nombre}': 'Route to {nombre}',
+            'Buscando paradas…': 'Searching stops…', 'Resultados: {n}': 'Results: {n}',
+            'Buscar parada o destino': 'Find a stop or destination'
+        });
+
         // t('texto en castellano', { clave: valor }) -> texto en el idioma activo
         function t(str, vars) {
             let out = (lang === 'es' ? null : (I18N[lang] || {})[str]) || str;
@@ -1141,13 +1152,9 @@
         // toque: no hay una segunda manera de elegir sitio, que es justo lo
         // que sobraba en otras partes de la app.
         function muestraFavoritos() {
-            const box = document.getElementById('destSuggestions');
             const btn = document.getElementById('favsBtn');
-            // Segundo toque: se pliega. Un botón que solo abre es un callejón.
-            if (btn && btn.classList.contains('abierto')) {
-                btn.classList.remove('abierto');
-                window._destSugs = [];
-                renderSuggestions();
+            if (btn.classList.contains('abierto')) {
+                onDestInput();
                 return;
             }
             const favs = getFavs();
@@ -1158,14 +1165,14 @@
                 if (window.showToast) showToast(t('Aún no tienes favoritas: abre una parada y toca su ★'));
                 return;
             }
+            reiniciaSugerencias();
             window._destSugs = favs.map(f => ({
                 name: f.name, detail: t('Favorita'), stop: f, lat: f.lat, lon: f.lon,
                 icono: MODE_ICON[f.type] || '🚏', favorita: true
             }));
-            sugSel = -1;
-            if (btn) btn.classList.add('abierto');
+            btn.classList.add('abierto');
+            btn.setAttribute('aria-expanded', 'true');
             renderSuggestions();
-            if (box) box.scrollTop = 0;
         }
         window.muestraFavoritos = muestraFavoritos;
 
@@ -5713,42 +5720,66 @@
         // lo demás, un destino (Photon/Komoot: gratis, sin key)
         const esNumParada = q => /^\d{1,6}$/.test(q);
         let buscaSeq = 0;
-        function onDestInput() {
-            sugSel = -1;
-            // Escribir manda: la lista de favoritas deja paso a la búsqueda.
-            const bf = document.getElementById('favsBtn');
-            if (bf) bf.classList.remove('abierto');
-            const q = document.getElementById('destInput').value.trim();
-            document.getElementById('destClear').style.display = q ? 'block' : 'none';
+        // Cada consulta es dueña de sus dos listas. Cerrar, elegir o ver
+        // favoritas invalida ambas, aunque se vuelva a escribir lo mismo.
+        function reiniciaSugerencias() {
             clearTimeout(destDebounce);
-            const miSeq = ++buscaSeq;
-            if (esNumParada(q) && !homePickMode) { sugerenciaParada(q); return; }
-            if (q.length < 2) {
-                window._destSugs = [];
-                document.getElementById('destSuggestions').style.display = 'none';
-                return;
-            }
-            // Búsqueda instantánea en cada pulsación sobre todas las estaciones
-            // y paradas locales, sin esperar a que dejes de escribir ni a Intro.
-            paradasPorNombre(q).then(paradas => {
-                if (miSeq !== buscaSeq || document.getElementById('destInput').value.trim() !== q) return;
-                const sitios = q.length >= 3 ? (window._destSugs || []).filter(x => !x.stop && !x.parada) : [];
-                window._destSugs = [...paradas, ...sitios].slice(0, 7);
-                renderSuggestions();
-            }).catch(() => {});
+            buscaSeq++;
+            sugSel = -1;
+            window._destSugs = [];
+            const btn = document.getElementById('favsBtn');
+            btn.classList.remove('abierto');
+            btn.setAttribute('aria-expanded', 'false');
+            renderSuggestions();
+        }
 
-            if (q.length < 3) return;
-            destDebounce = setTimeout(async () => {
-                buscandoDir = q;
-                renderSuggestions();
-                const sitios = await buscaDirecciones(q);
-                if (document.getElementById('destInput').value.trim() !== q) return;
-                buscandoDir = '';
-                buscaHecha = q;
-                const paradas = (window._destSugs || []).filter(x => x.stop);
-                window._destSugs = [...paradas, ...sitios].slice(0, 7);
-                renderSuggestions();
-            }, 260);
+        function onDestInput() {
+            reiniciaSugerencias();
+            const entrada = document.getElementById('destInput');
+            const q = entrada.value.trim();
+            document.getElementById('destClear').style.display = entrada.value ? 'block' : 'none';
+            const miSeq = buscaSeq;
+            if (esNumParada(q) && !homePickMode) { sugerenciaParada(q, miSeq); return; }
+            if (q.length < 2) return;
+
+            let paradas = [], buscandoParadas = true, sitios = q.length < 3 ? [] : null;
+            const vigente = () => miSeq === buscaSeq && entrada.value.trim() === q;
+            function publica() {
+                if (!vigente()) return;
+                const foco = document.activeElement?.closest?.('.dest-accion');
+                const actual = window._destSugs[foco ? foco.dataset.indice : sugSel];
+                const lista = [...paradas, ...(sitios || [])];
+                // Si ya se navega con flechas, conservar la opción elegida.
+                const visibles = lista.slice(0, 7);
+                if (actual && lista.includes(actual) && !visibles.includes(actual)) {
+                    visibles[visibles.length - 1] = actual;
+                }
+                window._destSugs = visibles;
+                sugSel = visibles.indexOf(actual);
+                const estado = buscandoParadas ? t('Buscando paradas…')
+                    : sitios === null ? t('Buscando direcciones…')
+                    : !visibles.length ? t('Sin resultados para «{q}»: prueba con la ciudad o una parada cercana.', { q }) : '';
+                renderSuggestions(estado);
+                if (foco && sugSel >= 0) {
+                    document.querySelector('.dest-accion[data-indice="' + sugSel + '"]')?.focus();
+                }
+            }
+            publica();
+            paradasPorNombre(q, parciales => {
+                paradas = parciales;
+                publica();
+            }).catch(() => paradas).then(r => {
+                buscandoParadas = false;
+                paradas = r;
+                publica();
+            });
+            if (q.length >= 3) {
+                destDebounce = setTimeout(async () => {
+                    if (!vigente()) return;
+                    sitios = await buscaDirecciones(q).catch(() => []);
+                    publica();
+                }, 260);
+            }
         }
 
         // Las direcciones las da Photon, que es gratis y sin clave, pero hay
@@ -5937,7 +5968,10 @@
         }
 
         // Con un número, la sugerencia es esa parada, con su nombre si la conocemos
-        async function sugerenciaParada(code) {
+        async function sugerenciaParada(code, seq) {
+            const opcion = { parada: code, name: t('Parada {n}', { n: code }), detail: t('Ver sus llegadas') };
+            window._destSugs = [opcion];
+            renderSuggestions();
             let nombre = '';
             try {
                 const hit = (await getTmbBusStops()).find(([c]) => String(c) === code);
@@ -5947,8 +5981,8 @@
                     if (a) nombre = a[1];
                 }
             } catch { /* sin listado: la sugerencia va sin nombre */ }
-            if (document.getElementById('destInput').value.trim() !== code) return;   // ya escribes otra cosa
-            window._destSugs = [{ parada: code, name: t('Parada {n}', { n: code }), detail: nombre || t('Ver sus llegadas') }];
+            if (seq !== buscaSeq || !nombre) return;
+            opcion.detail = nombre;
             renderSuggestions();
         }
         // Paradas y estaciones que se llaman así (para que "Sant Cugat Centre"
@@ -6003,7 +6037,19 @@
             return qs.every(q => ns.some(w => w.includes(q) || (tolerante && pareceA(w, q))));
         }
 
-        async function paradasPorNombre(q) {
+        // Compartir las lecturas en vuelo entre pulsaciones. Un fallo de
+        // catálogo no debe bloquear a los otros ni la siguiente consulta.
+        const catalogosEnCurso = new Map();
+        function catalogoBusca(cargar) {
+            if (!catalogosEnCurso.has(cargar)) {
+                const carga = Promise.resolve().then(cargar).catch(() => [])
+                    .finally(() => catalogosEnCurso.delete(cargar));
+                catalogosEnCurso.set(cargar, carga);
+            }
+            return catalogosEnCurso.get(cargar);
+        }
+
+        async function paradasPorNombre(q, adelanta) {
             const n = normBusca(q);
             if (n.length < 2) return [];
             const out = [];
@@ -6019,38 +6065,44 @@
                 vistas.add(llave);
                 out.push({ stop, name: stop.name, detail: etiqueta, icono: MODE_ICON[stop.type] || '🚏' });
             };
+            const peso = x => (normBusca(x.name) === n ? -1 : normBusca(x.name).startsWith(n) ? 0 : 1) + (x.stop.type === 'bus' ? .6 : 0) + (x.stop.type === 'nap' ? .3 : 0);
+            const ordenadas = () => out.slice().sort((a, b) => peso(a) - peso(b)).slice(0, 6);
+            const metro = catalogoBusca(getMetroStations);
+            const buses = n.length >= 3 && catalogoBusca(getTmbBusStops);
+            const amb = n.length >= 3 && catalogoBusca(ensureAmbStops);
             const barre = async () => {
-            FGC_STATIONS.forEach(([code, name, lat, lon]) => {
-                if (casa(name)) mete({ type: 'fgc', code, name, lat, lon }, 'FGC');
-            });
-            RENFE_STATIONS.forEach(([code, name, lat, lon, dirs]) => {
-                if (casa(name)) mete({ type: 'train', code, name, lat, lon, dirs }, 'Renfe');
-            });
-            TRAM_STOPS.forEach(([name, lat, lon, out2, ret]) => {
-                if (casa(name)) mete({ type: 'tram', name, lat, lon, out: out2, ret }, 'TRAM');
-            });
-            try {
-                const metroVistas = new Set();
-                (await getMetroStations()).forEach(st => {
-                    if (metroVistas.has(st.name)) return;
-                    if (casa(st.name)) {
-                        metroVistas.add(st.name);
-                        mete({ type: 'metro', id: st.id, name: st.name, lines: st.lines, lat: st.lat, lon: st.lon }, st.lines || 'Metro');
-                    }
+                FGC_STATIONS.forEach(([code, name, lat, lon]) => {
+                    if (casa(name)) mete({ type: 'fgc', code, name, lat, lon }, 'FGC');
                 });
-            } catch { /* sin lista de metro seguimos con el resto */ }
-            if (n.length >= 3) {
+                RENFE_STATIONS.forEach(([code, name, lat, lon, dirs]) => {
+                    if (casa(name)) mete({ type: 'train', code, name, lat, lon, dirs }, 'Renfe');
+                });
+                TRAM_STOPS.forEach(([name, lat, lon, out2, ret]) => {
+                    if (casa(name)) mete({ type: 'tram', name, lat, lon, out: out2, ret }, 'TRAM');
+                });
+                if (!tolerante && adelanta && out.length) adelanta(ordenadas());
                 try {
-                    (await getTmbBusStops()).forEach(([code, name, lat, lon]) => {
-                        if (casa(name)) mete({ type: 'bus', code: String(code), name, lat, lon }, t('Parada {n}', { n: code }));
+                    const metroVistas = new Set();
+                    (await metro).forEach(st => {
+                        if (metroVistas.has(st.name)) return;
+                        if (casa(st.name)) {
+                            metroVistas.add(st.name);
+                            mete({ type: 'metro', id: st.id, name: st.name, lines: st.lines, lat: st.lat, lon: st.lon }, st.lines || 'Metro');
+                        }
                     });
-                } catch { /* idem */ }
-                try {
-                    (await ensureAmbStops()).forEach(([code, name, lat, lon, shard, lines]) => {
-                        if (casa(name)) mete({ type: 'bus', amb: true, code: String(code), name, lat, lon, lines }, 'AMB · ' + (lines || []).slice(0, 4).join(' '));
-                    });
-                } catch { /* idem */ }
-            }
+                } catch { /* sin lista de metro seguimos con el resto */ }
+                if (n.length >= 3) {
+                    try {
+                        (await buses).forEach(([code, name, lat, lon]) => {
+                            if (casa(name)) mete({ type: 'bus', code: String(code), name, lat, lon }, t('Parada {n}', { n: code }));
+                        });
+                    } catch { /* idem */ }
+                    try {
+                        (await amb).forEach(([code, name, lat, lon, shard, lines]) => {
+                            if (casa(name)) mete({ type: 'bus', amb: true, code: String(code), name, lat, lon, lines }, 'AMB · ' + (lines || []).slice(0, 4).join(' '));
+                        });
+                    } catch { /* idem */ }
+                }
             };
             await barre();
             // Nada con lo escrito tal cual: se repite admitiendo erratas.
@@ -6067,12 +6119,12 @@
                     out.push(r);
                 }
             }
-            const peso = x => (normBusca(x.name) === n ? -1 : normBusca(x.name).startsWith(n) ? 0 : 1) + (x.stop.type === 'bus' ? .6 : 0) + (x.stop.type === 'nap' ? .3 : 0);
-            return out.sort((a, b) => peso(a) - peso(b)).slice(0, 6);
+            return ordenadas();
         }
 
         let sugSel = -1;   // v190: sugerencia elegida con flechas
         function onBuscaTecla(e) {
+            if (e.isComposing) return;
             if (e.key === 'Escape') { clearDest(); return; }
             const sugs = window._destSugs || [];
             if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && sugs.length) {
@@ -6080,40 +6132,71 @@
                 sugSel = e.key === 'ArrowDown'
                     ? Math.min(sugs.length - 1, sugSel + 1)
                     : Math.max(0, sugSel - 1);
-                renderSuggestions();
+                actualizaSeleccion();
                 return;
             }
             if (e.key !== 'Enter') return;
             const q = e.target.value.trim();
-            if (esNumParada(q) && !homePickMode) { e.preventDefault(); searchManual(q); return; }
+            if (esNumParada(q) && !homePickMode && !sugs.length) {
+                e.preventDefault();
+                searchManual(q);
+                return;
+            }
             if (sugs.length) { e.preventDefault(); pickSuggestion(sugSel >= 0 ? sugSel : 0); }
         }
-        let buscandoDir = '';
-        let buscaHecha = ''; // última consulta ya contestada: sin resultados se dice, no se calla
-        function renderSuggestions() {
+        function actualizaSeleccion() {
+            const entrada = document.getElementById('destInput');
+            const box = document.getElementById('destSuggestions');
+            const filas = box.querySelectorAll('.dest-suggestion');
+            filas.forEach((fila, i) => {
+                fila.classList.toggle('sel', i === sugSel);
+                fila.setAttribute('aria-selected', String(i === sugSel));
+            });
+            if (filas[sugSel]) {
+                entrada.setAttribute('aria-activedescendant', filas[sugSel].id);
+                filas[sugSel].scrollIntoView({ block: 'nearest' });
+            } else entrada.removeAttribute('aria-activedescendant');
+        }
+
+        function rutaSugerida(i) {
+            const s = window._destSugs[i];
+            if (homePickMode || !s?.stop || s.stop.lat == null || s.stop.lon == null) return;
+            document.getElementById('destInput').value = s.name;
+            document.getElementById('destClear').style.display = 'block';
+            cierraBuscador();
+            planTo(s.stop.lat, s.stop.lon, s.name);
+        }
+
+        function renderSuggestions(estado = '') {
             const box = document.getElementById('destSuggestions');
             const sugs = window._destSugs || [];
-            const qAct = (document.getElementById('destInput') || {}).value || '';
-            const sinResultados = !sugs.length && !buscandoDir && buscaHecha && buscaHecha === qAct.trim() && qAct.trim().length >= 3;
-            box.style.display = (sugs.length || buscandoDir || sinResultados) ? 'block' : 'none';
-            if (sugSel >= sugs.length) sugSel = sugs.length - 1;
-            const entrada = document.getElementById('destInput');
-            if (entrada) {
-                entrada.setAttribute('aria-expanded', String(box.style.display !== 'none'));
-                if (sugSel >= 0) entrada.setAttribute('aria-activedescendant', 'destSug' + sugSel);
-                else entrada.removeAttribute('aria-activedescendant');
-            }
-            // Mientras el geocoder piensa, decirlo: una lista vacía parece una
-            // app rota, y hay días que tarda varios segundos.
-            box.innerHTML = (buscandoDir ? `<div class="dest-sug-esperando">${esc(t('Buscando direcciones…'))}</div>` : '')
-                + (sinResultados ? `<div class="dest-sug-esperando">${esc(t('Sin resultados para «{q}»: prueba con la ciudad o una parada cercana.', { q: buscaHecha }))}</div>` : '')
-                + sugs.map((s, i) => `
-                <div class="dest-suggestion${i === sugSel ? ' sel' : ''}" id="destSug${i}" role="option" aria-selected="${i === sugSel}" onclick="pickSuggestion(${i})">
-                    <div class="dest-sug-name">${s.favorita ? '<span class="dest-sug-fav">★</span> ' : ''}${s.stop ? esc(s.icono) : (s.parada ? '🚏' : '📍')} ${esc(s.name)}</div>
-                    ${s.detail ? `<div class="dest-sug-detail">${esc(s.detail)}</div>` : ''}
-                    ${!s.stop && !s.parada && s.lat != null ? `<button type="button" class="dest-sug-mapa" onclick="event.stopPropagation(); irAlLugar(${i})">🗺️ ${esc(t('Ver en el mapa'))}</button>` : ''}
-                </div>`).join('');
+            const panel = document.getElementById('destPanel');
+            const status = document.getElementById('destStatus');
+            panel.hidden = !sugs.length && !estado;
+            document.getElementById('destInput').setAttribute('aria-expanded', String(!panel.hidden));
+            status.textContent = estado || (sugs.length ? t('Resultados: {n}', { n: sugs.length }) : '');
+            box.innerHTML = sugs.map((s, i) => {
+                const ruta = s.stop && !origenManual && s.stop.lat != null && s.stop.lon != null;
+                const mapa = !s.stop && !s.parada && s.lat != null && s.lon != null;
+                const icono = s.favorita ? '★' : s.stop ? s.icono : s.parada ? '🚏' : '📍';
+                const accion = !homePickMode && (ruta || mapa) ? `
+                    <button type="button" class="dest-accion" data-indice="${i}"
+                        aria-label="${esc(ruta ? t('Ruta a {nombre}', { nombre: s.name }) : t('Ver en el mapa') + ' · ' + s.name)}"
+                        onclick="${ruta ? 'rutaSugerida' : 'irAlLugar'}(${i})">${esc(t(ruta ? 'Ruta' : 'Mapa'))}</button>` : '';
+                return `<div class="dest-fila">
+                    <div class="dest-suggestion" id="destSug${i}" role="option" onclick="pickSuggestion(${i})">
+                        <span class="dest-icono${s.favorita ? ' dest-sug-fav' : ''}" aria-hidden="true">${esc(icono || '🚏')}</span>
+                        <div class="dest-texto">
+                            <div class="dest-sug-name">${esc(s.name)}</div>
+                            ${s.detail ? `<div class="dest-sug-detail">${esc(s.detail)}</div>` : ''}
+                        </div>
+                    </div>${accion}
+                </div>`;
+            }).join('');
+            if (sugSel < 0) box.scrollTop = 0;
+            actualizaSeleccion();
         }
+
         // El destino no es el centro del edificio, es su puerta: en el Hospital de
         // Sant Pau eso son 500 m de diferencia. OpenStreetMap las tiene marcadas y
         // Photon dice de qué elemento se trata.
@@ -6146,7 +6229,6 @@
         function irAlLugar(i) {
             const s = (window._destSugs || [])[i];
             if (!s || s.lat == null || s.lon == null) return;
-            document.getElementById('destSuggestions').style.display = 'none';
             document.getElementById('destInput').blur();
             clearDest();
             map.setView([s.lat, s.lon], esCiudad(s) ? 13 : 16);
@@ -6156,7 +6238,9 @@
         async function pickSuggestion(i) {
             const s = (window._destSugs || [])[i];
             if (!s) return;
-            document.getElementById('destSuggestions').style.display = 'none';
+            if (!homePickMode && esCiudad(s)) { irAlLugar(i); return; }
+            reiniciaSugerencias();
+            const seq = buscaSeq;
             // Definiendo casa o trabajo manda eso, y va primero: una parada o
             // una estación sirven igual de dirección, que nombre y coordenadas
             // tienen. Antes se colaban por la rama de «enséñame sus llegadas»
@@ -6170,14 +6254,10 @@
                                   lat: sitio.lat, lon: sitio.lon };
                 document.getElementById('destInput').value = casaPendiente.name;
                 document.getElementById('destInput').blur();
-                document.getElementById('destSuggestions').style.display = 'none';
                 renderHomeRow();
                 return;
             }
             if (s.parada) { searchManual(s.parada); return; }
-            // Una ciudad no es un destino guiado desde otra provincia:
-            // tocarla mueve el mapa allí, sin exigir GPS.
-            if (esCiudad(s)) { irAlLugar(i); return; }
             if (s.stop) {                          // una parada: sus llegadas
                 // Con origen manual puesto, la parada elegida es el DESTINO
                 // de la ruta, no otra ficha que se coma el origen.
@@ -6196,6 +6276,7 @@
             // si es un edificio o un recinto, se va a su puerta
             if (s.osm && (s.osm.tipo === 'W' || s.osm.tipo === 'R')) {
                 const puertas = await puertasDe(s.osm.tipo, s.osm.id);
+                if (seq !== buscaSeq) return;
                 const desde = userPos || { lat: s.lat, lon: s.lon };
                 const mejor = puertas.find(x => x.principal) ||
                     puertas.sort((a, b) => getDistance(desde.lat, desde.lon, a.lat, a.lon) - getDistance(desde.lat, desde.lon, b.lat, b.lon))[0];
@@ -6229,12 +6310,14 @@
             inp.focus();
         }
         function pedirCasa(sitio = 'casa') {
+            reiniciaSugerencias();
             pickSitio = sitio;
             casaPendiente = null;
             homePickMode = true;
             renderHomeRow();
             const inp = document.getElementById('destInput');
             inp.value = '';
+            document.getElementById('destClear').style.display = 'none';
             inp.placeholder = sitio === 'trabajo' ? t('Escribe la dirección del trabajo…') : t('Escribe la dirección de tu casa…');
             inp.focus();
         }
@@ -6381,14 +6464,11 @@
             if (inp) { inp.focus(); inp.select(); }
         }
         function cierraBuscador() {
-            const bf = document.getElementById('favsBtn');
-            if (bf) bf.classList.remove('abierto');
+            reiniciaSugerencias();
             if (!document.body.classList.contains('buscando')) return;
             document.body.classList.remove('buscando');
             const inp = document.getElementById('destInput');
             if (inp) inp.blur();
-            const sug = document.getElementById('destSuggestions');
-            if (sug) sug.style.display = 'none';
         }
         document.addEventListener('keydown', e => {
             if (e.key === 'Escape') cierraBuscador();
@@ -6399,13 +6479,10 @@
             // Con el campo ya vacío, la ✕ pliega el buscador: es lo que se
             // espera de ella cuando no queda nada que borrar.
             if (!inp.value) cierraBuscador();
+            else reiniciaSugerencias();
             inp.value = '';
             inp.placeholder = t('Parada o destino…');
             document.getElementById('destClear').style.display = 'none';
-            document.getElementById('destSuggestions').style.display = 'none';
-            sugSel = -1;
-            inp.setAttribute('aria-expanded', 'false');
-            inp.removeAttribute('aria-activedescendant');
             if (homePickMode) { homePickMode = false; renderHomeRow(); }
         }
 
@@ -8870,7 +8947,8 @@ window.PENA_CLIMA = function(it) {
             try { cached = await window.DB.getJSON(CACHE_KEY); } catch {}
             if (cached && Date.now() - cached.t < 7 * 864e5) { tmbBusStopsMem = cached.s; return cached.s; }
             try {
-                const res = await fetch(`${RELAY}/tmb/v1/transit/parades`);
+                const res = await fetch(`${RELAY}/tmb/v1/transit/parades`,
+                    typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? { signal: AbortSignal.timeout(6000) } : {});
                 if (!res.ok) throw new Error();
                 const data = await res.json();
                 const s = data.features.map(f => [
@@ -8956,7 +9034,7 @@ window.PENA_CLIMA = function(it) {
                     <div class="welcome-title">${esc(t('¡Vamos! En transporte público'))}</div>
                     <div class="welcome-sub">${esc(t('Bus, metro, tram, Rodalies y FGC. Barcelona en tiempo real y toda Catalunya con horarios.'))}</div>
                     <button class="btn btn-search welcome-btn" onclick="searchGPS()">📍 ${esc(t('Usar mi ubicación'))}</button>
-                    <button class="btn btn-gps welcome-btn" onclick="abreBuscador()">🔢 ${esc(t('Buscar por número de parada'))}</button>
+                    <button class="btn btn-gps welcome-btn" onclick="abreBuscador()">${esc(t('Buscar parada o destino'))}</button>
                     <div class="welcome-tip">💡 ${esc(t('También puedes mantener pulsado el mapa para explorar una zona'))}</div>
                 </div>`;
         }
