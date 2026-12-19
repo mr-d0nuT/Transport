@@ -4401,3 +4401,37 @@ body.buscando:has(.sheet-content .dest-panel:not([hidden])) .welcome { display: 
         max-height: calc(100dvh - 151px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     }
 }
+
+/* Rutas: inicio del recorrido y salida del vehículo son horas distintas. */
+.jcard-top .jcard-times {
+    display: flex; align-items: center; justify-content: flex-end; gap: 7px;
+    font-size: .72rem; line-height: 1.25;
+}
+.jcard-times strong { display: block; color: var(--text); font-size: .94rem; }
+.jboard { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline;
+    margin-top: 8px; font-size: .83rem; overflow-wrap: anywhere; }
+.jboard .leg-eta, .jtrain .leg-eta { white-space: normal; }
+.jcard-toggle {
+    display: flex; justify-content: center; align-items: center; gap: 10px;
+    color: var(--blue); font-size: .85rem; font-weight: 750;
+    margin: 10px 0 -7px; padding: 9px 0; border-top: 1px solid var(--border-strong);
+}
+.jcard-toggle::after {
+    content: ""; width: 7px; height: 7px; border: solid currentColor;
+    border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg);
+}
+[aria-expanded="true"] .jcard-toggle::after { transform: translateY(2px) rotate(225deg); }
+.jcard-main[aria-expanded="false"] .jcard-toggle span:last-child,
+.jcard-main[aria-expanded="true"] .jcard-toggle span:first-child { display: none; }
+@media (max-width: 370px) {
+    #journeySection { padding-inline: 5px; }
+    #journeySection .journey-head { padding: 8px; gap: 4px; }
+    #journeySection .journey-head-title { font-size: .85rem; }
+    .jcard-main, .jcard-detail { padding: 9px; }
+    .jcard-top { gap: 4px 6px; }
+    .jcard-mins { font-size: .96rem; }
+    .jcard-top .jcard-times { gap: 4px; }
+    .jcard-times strong { font-size: .84rem; }
+    .jtrain { padding: 7px; gap: 4px 6px; margin: 6px 0; font-size: .8rem; }
+    .jtrain time { font-size: .87rem; }
+}

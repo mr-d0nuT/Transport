@@ -87,12 +87,14 @@
         if (!LANGS[lang]) lang = 'ca';
 
         Object.assign(I18N.ca, {
+            'Inicio': 'Inici', 'Llegada': 'Arribada', 'Ver pasos': 'Mostra els passos', 'Ocultar pasos': 'Amaga els passos',
             'Tren {n}': 'Tren {n}', 'Sube en': 'Puja a', 'Baja en': 'Baixa a',
             'Ruta': 'Ruta', 'Mapa': 'Mapa', 'Ruta a {nombre}': 'Ruta a {nombre}',
             'Buscando paradas…': 'Cercant parades…', 'Resultados: {n}': 'Resultats: {n}',
             'Buscar parada o destino': 'Cerca una parada o destinació'
         });
         Object.assign(I18N.en, {
+            'Inicio': 'Start', 'Llegada': 'Arrival', 'Ver pasos': 'Show steps', 'Ocultar pasos': 'Hide steps',
             'Tren {n}': 'Train {n}', 'Sube en': 'Board at', 'Baja en': 'Get off at',
             'Ruta': 'Route', 'Mapa': 'Map', 'Ruta a {nombre}': 'Route to {nombre}',
             'Buscando paradas…': 'Searching stops…', 'Resultados: {n}': 'Results: {n}',
@@ -8618,27 +8620,40 @@ window.PENA_CLIMA = function(it) {
             const etiquetaMejor = it => it.endTime <= primeraLlegada + 30000 ? t('⚡ Llega antes') : t('🚶 Menos a pie');
             document.getElementById('journeyResults').innerHTML = journeyItins.map((it, i) => `
                 <div class="jcard ${i === 0 ? 'best' : ''}" style="--i:${i}">
-                    <div class="jcard-main" role="button" tabindex="0" aria-expanded="false"
+                    <div class="jcard-main" role="button" tabindex="0" aria-expanded="false" aria-controls="journey-detail-${i}"
                          onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}" onclick="toggleJourneyDetail(${i}, this.parentElement)">
                         <div class="jcard-top">
                             <div class="jcard-mins">${duracionRuta(it.duration)}</div>
-                            <div class="jcard-times">${fmtTime(it.startTime)} → ${fmtTime(it.endTime)}</div>
-                            ${(() => { const t = it.legs.find(l => l.transitLeg); return t ? `<span class="leg-eta" data-leave="${t.startTime}">${leaveText(t.startTime)}</span>` : ''; })()}
+                            <div class="jcard-times">
+                                <span>${t('Inicio')}<strong>${fmtTime(it.startTime)}</strong></span>
+                                <span aria-hidden="true">→</span>
+                                <span>${t('Llegada')}<strong>${fmtTime(it.endTime)}</strong></span>
+                            </div>
                             ${i === 0 ? `<div class="jcard-best-tag">${etiquetaMejor(it)}</div>` : ''}
                             ${it._relay ? `<div class="jcard-via">🔗 ${esc(t('vía {x}', { x: it._relay }))}</div>` : ''}
                             ${it._corte ? `<div class="jcard-corte" title="${esc(it._corte.texto || '')}">⚠️ ${esc(t('hoy hay una parada anulada en esta ruta'))}</div>` : ''}
                         </div>
+                        ${(() => {
+                            const first = it.legs.find(l => l.transitLeg);
+                            if (!first || first.numeroTren) return '';
+                            return `<div class="jboard"><strong>${esc(first.routeShortName || first.from.name)} · ${fmtTime(first.startTime)}</strong>
+                                <span class="leg-eta" data-leave="${first.startTime}">${leaveText(first.startTime)}</span></div>`;
+                        })()}
                         ${it.legs.filter(l => l.numeroTren).map(l => `
                             <div class="jtrain">
                                 <span class="jleg-badge" style="background:#be251d">${esc(l.routeShortName)}</span>
                                 <strong>${esc(t('Tren {n}', { n: l.numeroTren }))}</strong>
                                 <time>${fmtTime(l.startTime)}</time>
                                 <span class="jtrain-from">${esc(l.from.name)}</span>
+                                <span class="leg-eta" data-leave="${l.startTime}">${leaveText(l.startTime)}</span>
                             </div>`).join('')}
                         <div class="jlegs">${legStrip(it)}</div>
                         ${journeyRibbon(it)}
+                        <div class="jcard-toggle">
+                            <span>${t('Ver pasos')}</span><span>${t('Ocultar pasos')}</span>
+                        </div>
                     </div>
-                    <div class="jcard-detail"></div>
+                    <div class="jcard-detail" id="journey-detail-${i}"></div>
                 </div>`).join('') +
                 (parcial ? `<div class="jmas">🔄 ${esc(t('Buscando más opciones…'))}</div>` : '');
         }
