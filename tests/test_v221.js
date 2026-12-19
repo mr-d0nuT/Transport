@@ -250,7 +250,7 @@ const modoDe = mk => mk._mixta ? 'mixta' : mk._modoCapa;
     const ver = (idx243.match(/<span class="app-ver" id="appVer">v(\d+)<\/span>/) || [])[1];
     assert.ok(ver && idx243.includes('app.js?v=' + ver)
         && rd('sw.js').includes('transport-bcn-v' + ver), 'versión coherente index/sw');
-    assert.ok(rd('.github/workflows/ci.yml').includes('test_v221.js'), 'CI v221');
+    assert.ok(require('./ci_ejecuta')(rd('.github/workflows/ci.yml'), 'test_v221.js'), 'CI v221');
 
     console.log('test_v221 OK: cada modo solo, triestado, línea aislada, mixta, sin resurrección');
 })().catch(e => { console.error(e); process.exit(1); });

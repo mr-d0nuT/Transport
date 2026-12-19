@@ -10,9 +10,9 @@ const html = rd('index.html'), app = rd('app.js'), css = rd('styles.css');
 const net = rd('network.js'), ci = rd('.github/workflows/ci.yml');
 
 // Versión coherente
-assert(html.includes('>v254<') && html.includes('styles.css?v=254') && html.includes('app.js?v=254'),
+assert(html.includes('>v255<') && html.includes('styles.css?v=255') && html.includes('app.js?v=255'),
     'v201 en HTML y assets');
-assert(rd('sw.js').includes('transport-bcn-v254') && rd('intro.js').includes('somhi_intro_v254'),
+assert(rd('sw.js').includes('transport-bcn-v255') && rd('intro.js').includes('somhi_intro_v255'),
     'v201 en SW e intro');
 
 // Conexión: pastilla, eventos y refresco al volver la red
@@ -57,7 +57,7 @@ assert((ci.match(/Sintaxis de los scripts de datos/g) || []).length === 1,
     'CI sin pasos duplicados');
 assert(!/^ {10}node tests/m.test(ci.replace(/^ {10}node tests\/test_\w+\.js$/gm, '')),
     'CI sin líneas huérfanas');
-assert(ci.includes('test_nap_cliente.js') && ci.includes('test_capas_arranque.js')
-    && ci.includes('test_v190.js'), 'CI ejecuta nap_cliente, capas y v190');
+assert(require('./ci_ejecuta')(ci, 'test_nap_cliente.js') && require('./ci_ejecuta')(ci, 'test_capas_arranque.js')
+    && require('./ci_ejecuta')(ci, 'test_v190.js'), 'CI ejecuta nap_cliente, capas y v190');
 
 console.log('✓ v190: conexión honesta, flechas en buscador, instalador accesible, CI reparado');
