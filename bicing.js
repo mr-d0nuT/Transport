@@ -133,7 +133,28 @@
         });
     }
 
-    function ficha(info, r) {
+    const distAproxM = (lat1, lon1, lat2, lon2) => {
+        const cos = Math.cos(((lat1 + lat2) * 0.5) * Math.PI / 180);
+        return Math.hypot(lat2 - lat1, (lon2 - lon1) * cos) * 111320;
+    };
+
+    function alternativaConBicis(idActual, infoActual) {
+        if (!infos || !infoActual) return null;
+        let mejor = null;
+        let mejorD = 600; // más allá de 600 m ya no es una alternativa inmediata a pie
+        infos.forEach((inf, id) => {
+            if (id === idActual) return;
+            const st = estados.get(id);
+            if (!st) return;
+            const r = reparte(st);
+            if (!r.abierta || r.total <= 0) return;
+            const d = distAproxM(infoActual.lat, infoActual.lon, inf.lat, inf.lon);
+            if (d < mejorD) { mejorD = d; mejor = { nom: inf.nom, dist: Math.round(d), total: r.total }; }
+        });
+        return mejor;
+    }
+
+    function ficha(info, r, id) {
         const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
         let h = '<div class="bicing-pop">';
         h += '<div class="bicing-pop-cab">' + (window.Logos ? window.Logos.insignia('bicing', null, 'Bicing') : '')
@@ -151,6 +172,13 @@
                 h += '<div class="bicing-pop-reparto">'
                    + '<span>⚡ ' + r.elec + ' ' + esc(T('eléctricas')) + '</span>'
                    + '<span>🚲 ' + r.mec + ' ' + esc(T('mecánicas')) + '</span></div>';
+            }
+        }
+        if ((!r.abierta || r.total === 0) && id != null) {
+            const alt = alternativaConBicis(id, info);
+            if (alt) {
+                h += '<div class="bicing-pop-reparto"><span>🚲 ' + esc(alt.nom)
+                   + ' · ' + alt.total + ' (' + alt.dist + ' m)</span></div>';
             }
         }
         const edad = Math.max(0, Math.round((Date.now() - estadoEn) / 1000));
@@ -179,15 +207,21 @@
         if (!mapa || !capa) return;
         if (!encendida() || mapa.getZoom() < ZOOM_MIN || !infos) { olvida(); return; }
         const vista = mapa.getBounds().pad(0.15);
-        const siguen = new Set();
-        let n = 0;
+        const centro = typeof mapa.getCenter === 'function' ? mapa.getCenter() : null;
+        const cands = [];
         infos.forEach((info, id) => {
-            if (n >= 220) return;
             if (!vista.contains([info.lat, info.lon])) return;
             const st = estados.get(id);
             if (!st) return;
+            const d = centro ? distAproxM(centro.lat, centro.lng, info.lat, info.lon) : 0;
+            cands.push({ id, info, st, d });
+        });
+        if (cands.length > 220) cands.sort((a, b) => a.d - b.d);
+        const siguen = new Set();
+        const limite = Math.min(220, cands.length);
+        for (let i = 0; i < limite; i++) {
+            const { id, info, st } = cands[i];
             const r = reparte(st);
-            n++;
             siguen.add(id);
             const ya = pines.get(id);
             if (ya) {
@@ -197,15 +231,20 @@
                     ya.setIcon(icono(r));
                     ya._firma = firma;
                 }
-                ya.setPopupContent(ficha(info, r));
-                return;
+                if (ya.getPopup() && ya.getPopup().isOpen()) ya.setPopupContent(ficha(info, r, id));
+                continue;
             }
             const m = L.marker([info.lat, info.lon], { icon: icono(r), zIndexOffset: -200 });
             m._firma = r.total + '/' + r.abierta;
-            m.bindPopup(ficha(info, r), { className: 'bicing-popup', maxWidth: 260 });
+            // Se construye al abrir para que «actualizado X s» y la alternativa
+            // más cercana con bicis reflejen el instante real.
+            m.bindPopup(() => {
+                const stVivo = estados.get(id);
+                return ficha(info, stVivo ? reparte(stVivo) : r, id);
+            }, { className: 'bicing-popup', maxWidth: 260 });
             pines.set(id, m);
             capa.addLayer(m);
-        });
+        }
         pines.forEach((m, id) => {
             // La que tenga la ficha abierta se queda aunque te salgas de
             // ella: cerrarla por un arrastre del mapa es de lo que más
@@ -240,7 +279,10 @@
 
     function reloj() {
         clearInterval(timer);
-        timer = setInterval(() => { if (encendida()) refresca(); }, REFRESCO);
+        timer = setInterval(() => {
+            if (typeof document !== 'undefined' && document.hidden) return;
+            if (encendida()) refresca();
+        }, REFRESCO);
     }
 
     function init(m) {
@@ -253,12 +295,18 @@
         window.addEventListener('capaschange', () => {
             if (!encendida()) olvida(); else refresca();
         });
+        if (typeof document !== 'undefined' && document.addEventListener) {
+            document.addEventListener('visibilitychange', () => {
+                if (!document.hidden && encendida() && Date.now() - estadoEn >= REFRESCO) refresca();
+            });
+        }
         reloj();
         if (encendida()) refresca();
     }
 
     window.Bicing = { init, refresca,
-        _test: { bonito, reparte, color, ficha, get capa() { return capa; } } };
+        _test: { bonito, reparte, color, ficha, alternativaConBicis, get capa() { return capa; }, get pines() { return pines; },
+            setDatos(infoMap, estadoMap, ts) { infos = infoMap; estados = estadoMap; estadoEn = ts || Date.now(); infoEn = estadoEn; } } };
 
     // Mismo arranque que paradas.js: no hay un evento de «mapa listo», así
     // que se espera a que exista.

@@ -773,17 +773,22 @@
             return d;
         };
         let d;
-        try {
-            d = await pide(bbox ? '?bbox=' + bbox.join(',') : '', 8000);
-            // v219: un bbox vacío no puede ser «no hay trenes» si la
-            // flota entera trae trenes: reintento sin recorte (el pintado
-            // ya filtra por el encuadre) antes de declarar cero.
-            if (bbox && !(d.trenes || []).length) d = await pide('', 15000);
-        } catch (e) {
-            // v219: fallo/timeout del recorte: segundo intento sin bbox
-            // y con más plazo. Un relé lento no deja el mapa sin Renfe.
-            if (!bbox) throw e;
-            d = await pide('', 15000);
+        if (!bbox) {
+            d = await pide('', 8000);
+        } else {
+            // Cuando el relé confirma el total de la flota, un recorte
+            // sano y vacío significa que no hay trenes en este encuadre.
+            // Conserva el reintento para relés antiguos o datos dudosos.
+            let recorte;
+            try { recorte = await pide('?bbox=' + bbox.join(','), 8000); }
+            catch { /* el intento sin recorte dispone de más tiempo */ }
+            const hora = recorte && horaFlotaMs(recorte);
+            const edad = hora ? Date.now() - hora : Infinity;
+            const vacioConfirmado = recorte && Array.isArray(recorte.trenes)
+                && recorte.trenes.length === 0 && !recorte.obsoleto
+                && edad >= -120000 && edad <= 60000
+                && Number.isInteger(recorte.totalFlota) && recorte.totalFlota >= 0;
+            d = recorte?.trenes?.length || vacioConfirmado ? recorte : await pide('', 15000);
         }
         ultimaFlotaOk.renfe = Date.now();
         // El relé marca obsoleto cuando sirve la última flota válida con
@@ -1720,16 +1725,18 @@
         const vivo = vivos.get(String(clave).slice(2));
         const v = vivo && vivo.datos;
         if (!v) return null;
-        // El mismo cálculo que la ficha: ETA de la fuente si la hay, acotada
-        // por la distancia que le queda. ficha() devuelve HTML, no sirve.
+        const ahora = Date.now();
+        const desde = Math.min(vivo.datoDesde || vivo.visto || Infinity, v.datoHora || Infinity);
+        const obsoleto = !!v.obsoleto || (Number.isFinite(desde) && ahora - desde > CADUCA);
+        // Una posición antigua aún puede orientar en el mapa, pero no
+        // debe arrancar una cuenta atrás ni identificar qué tren coger.
         const eSig = v.siguiente ? estacionDe(v, v.sigCodigo, v.siguiente) : null;
-        const llegaEn = etaUtil(etaMs(v), Date.now(),
-            eSig ? distM(v.lat, v.lon, eSig.lat, eSig.lon) : null);
+        const llegaEn = obsoleto || v.degradado ? null
+            : etaUtil(etaMs(v), ahora, eSig ? distM(v.lat, v.lon, eSig.lat, eSig.lon) : null);
         return {
             siguiente: (v.siguiente && !mismoNombre(v.siguiente, v.parado)) ? v.siguiente : '',
-            desde: Math.min(vivo.datoDesde || vivo.visto || Infinity, v.datoHora || Infinity),
-            estimado: !!v.degradado,
-            llegaEn, obsoleto: !!v.obsoleto, paradoEn: v.parado || '', linea: v.linea || '',
+            desde, estimado: !!v.degradado,
+            llegaEn, obsoleto, paradoEn: v.parado || '', linea: v.linea || '',
             // v226: dónde está AHORA. La pantalla del trayecto lo necesita
             // para poder dibujarlo sobre la línea mientras esperas.
             lat: v.lat, lon: v.lon
@@ -1795,7 +1802,8 @@
             // Los nombres vienen de dos fuentes: basta con que uno contenga al otro.
             if (!(sig === P || sig.includes(P) || P.includes(sig))) return;
             const e = etaDe('v:' + id);
-            const t = e && Number.isFinite(e.llegaEn) ? e.llegaEn : Infinity;
+            if (!e || e.obsoleto || e.estimado) return;
+            const t = Number.isFinite(e.llegaEn) ? e.llegaEn : Infinity;
             const error = quiero != null ? Math.abs(t - quiero) : t;
             if (quiero != null && error > TOLERANCIA_UNICO) return;
             candidatos++;

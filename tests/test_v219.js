@@ -77,6 +77,12 @@ const sandbox = {
         const conBbox = String(url).includes('bbox=');
         if (modoFetch === 'bbox-vacio' && conBbox)
             return { ok: true, status: 200, json: async () => ({ hora: REAL.hora, obsoleto: false, trenes: [] }) };
+        if (modoFetch === 'bbox-confirmado' && conBbox)
+            return { ok: true, status: 200, json: async () => ({ hora: REAL.hora,
+                obsoleto: false, totalFlota: 240, trenes: [] }) };
+        if (modoFetch === 'bbox-obsoleto' && conBbox)
+            return { ok: true, status: 200, json: async () => ({ hora: REAL.hora,
+                obsoleto: true, totalFlota: 240, trenes: [] }) };
         if (modoFetch === 'bbox-falla' && conBbox)
             return { ok: false, status: 429, json: async () => ({}) };
         return { ok: true, status: 200, json: async () => payload };
@@ -144,6 +150,28 @@ const T = sandbox.Vehiculos._test;
     assert.strictEqual(trasFallo.length, 5, 'bbox 429 reintenta sin recorte');
     modoFetch = 'real';
     console.log('ok bbox vacío/fallando: reintento sin recorte');
+    urls.length = 0; modoFetch = 'bbox-confirmado';
+    const confirmado = await T.deRenfe([41.2, 1.8, 41.7, 2.4]);
+    assert.strictEqual(confirmado.length, 0, 'un recorte vacío confirmado sigue vacío');
+    assert.strictEqual(urls.length, 1, 'no se descarga la flota nacional');
+    urls.length = 0; modoFetch = 'bbox-obsoleto';
+    assert.strictEqual((await T.deRenfe([41.2, 1.8, 41.7, 2.4])).length, 5);
+    assert.strictEqual(urls.length, 2, 'un recorte obsoleto no confirma el vacío');
+    modoFetch = 'real';
+
+    const idEta = 'renfe:15013', marcaEta = T.vivos.get(idEta), claveEta = 'v:' + idEta;
+    const datoEta = marcaEta.datos;
+    assert(Number.isFinite(sandbox.Vehiculos.etaDe(claveEta).llegaEn), 'un ETA fiable se conserva');
+    for (const flags of [{ obsoleto: true }, { degradado: true }]) {
+        marcaEta.datos = { ...datoEta, ...flags };
+        assert.strictEqual(sandbox.Vehiculos.etaDe(claveEta).llegaEn, null,
+            'una previsión no fiable no activa la cuenta atrás');
+        assert.strictEqual(sandbox.Vehiculos.etaEnParada(claveEta, datoEta.siguiente), null);
+        assert.strictEqual(sandbox.Vehiculos.claveParaParada(datoEta.linea, datoEta.siguiente), null,
+            'un tren no fiable no se propone como el que hay que coger');
+    }
+    marcaEta.datos = datoEta;
+
 
     // --- flota obsoleta presente: se aguanta, pero no es inmortal ---
     // CAMBIO DE CRITERIO (graves vivo): este test exigía que venir en el

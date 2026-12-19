@@ -34,10 +34,34 @@
     const ARRIBA = 56;   // lo que ocupa el buscador por encima del mapa
     const MARGEN = 12;   // aire mínimo contra los bordes
     const PEGADO = 0.6;  // menos de medio píxel no se mueve nadie
+    const INTERVALO_SIGUE = 100; // ms entre comprobaciones al acompañar un vehículo (~10 Hz)
 
     let siguiendo = null;   // la ficha que el mapa acompaña
     let latido = 0;
     let repinta = 0;        // mientras seguimos, las paradas se repintan a ritmo lento
+    let ultimoSeguimiento = 0;
+    let medidaCache = null; // { popup, ancho, alto, esVeh } medida fuera del rAF
+
+    const esPopupVehiculo = popup => {
+        if (!popup) return false;
+        const cn = popup.options && popup.options.className;
+        if (typeof cn === 'string' && /\bveh-popup\b/.test(cn)) return true;
+        const el = typeof popup.getElement === 'function' ? popup.getElement() : null;
+        return !!(el && el.classList && el.classList.contains('veh-popup'));
+    };
+
+    function midePopup(popup) {
+        const el = typeof popup.getElement === 'function' ? popup.getElement() : null;
+        const esVeh = esPopupVehiculo(popup);
+        const caja = el && typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : null;
+        medidaCache = {
+            popup,
+            esVeh,
+            alto: caja && caja.height ? caja.height : 96,
+            ancho: caja && caja.width ? caja.width : 190
+        };
+        return medidaCache;
+    }
 
     // La franja de mapa que de verdad se ve, sin lo que tapa la hoja.
     function franja(m) {
@@ -49,12 +73,12 @@
 
     // Dónde queremos ver, en pantalla, el punto al que apunta la ficha: lo más
     // abajo que podamos sin que a la ficha le falte sitio por arriba.
-    function sitio(m, popup) {
-        const el = popup.getElement();
-        const esVeh = !!(el && el.classList && el.classList.contains('veh-popup'));
-        const caja = el ? el.getBoundingClientRect() : null;
-        const altoFicha = caja && caja.height ? caja.height : 96;
-        const anchoFicha = caja && caja.width ? caja.width : 190;
+    function sitio(m, popup, usarCache) {
+        const med = (usarCache && medidaCache && medidaCache.popup === popup)
+            ? medidaCache : midePopup(popup);
+        const esVeh = med.esVeh;
+        const altoFicha = med.alto;
+        const anchoFicha = med.ancho;
         const visible = franja(m);
         const minima = ARRIBA + MARGEN + altoFicha + (esVeh ? 56 : 14);
         const maxima = Math.max(ARRIBA + 60, visible - MARGEN - 20);
@@ -68,16 +92,16 @@
         return { x, y: Math.max(ARRIBA + 60, Math.min(maxima, minima)) };
     }
 
-    function coloca(popup, animado) {
+    function coloca(popup, animado, usarCache) {
         const m = elMapa();
         if (!m || !popup || !popup.getLatLng) return;
         const ll = popup.getLatLng();
         if (!ll) return;
-        const d = sitio(m, popup);
+        const d = sitio(m, popup, usarCache);
         const p = m.latLngToContainerPoint(ll);
         const dx = p.x - d.x, dy = p.y - d.y;
         if (Math.abs(dx) < PEGADO && Math.abs(dy) < PEGADO) return;
-        const suave = animado && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const suave = animado && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
         m.panBy([dx, dy], suave ? { animate: true, duration: .3 } : { animate: false, noMoveStart: true });
     }
 
@@ -94,20 +118,29 @@
         if (dentro) dentro.style.maxWidth = Math.max(150, libre - 2 * MARGEN - 16) + 'px';
     }
 
-    function late() {
+    function late(ts) {
         latido = 0;
         if (!siguiendo) return;
-        if (!siguiendo.isOpen || !siguiendo.isOpen()) { siguiendo = null; return; }
-        coloca(siguiendo, false);
+        if (!siguiendo.isOpen || !siguiendo.isOpen()) { suelta(); return; }
+        if (!(typeof document !== 'undefined' && document.hidden)) {
+            const ahora = typeof ts === 'number' ? ts : Date.now();
+            if (ahora - ultimoSeguimiento >= INTERVALO_SIGUE) {
+                ultimoSeguimiento = ahora;
+                coloca(siguiendo, false, true);
+            }
+        }
         latido = requestAnimationFrame(late);
     }
 
     function sigue(popup) {
         siguiendo = popup;
-        if (!latido) latido = requestAnimationFrame(late);
+        midePopup(popup);
+        ultimoSeguimiento = 0;
+        if (!latido && typeof requestAnimationFrame === 'function') latido = requestAnimationFrame(late);
         // Mientras el mapa viaja detrás del vehículo, las paradas y los demás
         // vehículos se quedarían congelados: se les da un repaso cada tanto.
         if (!repinta) repinta = setInterval(() => {
+            if (typeof document !== 'undefined' && document.hidden) return;
             if (window.Paradas && typeof window.Paradas.pinta === 'function') window.Paradas.pinta();
         }, 2500);
     }
@@ -115,6 +148,7 @@
     function suelta() {
         const habia = siguiendo;
         siguiendo = null;
+        medidaCache = null;
         if (latido) { cancelAnimationFrame(latido); latido = 0; }
         if (repinta) { clearInterval(repinta); repinta = 0; }
         // Al soltarlo, una última pasada: ya manda otra vez lo que se ve.
@@ -133,18 +167,28 @@
             estrecha(m, popup);
             // Dos pasadas: la primera con el alto que ya tiene, la segunda
             // cuando el navegador ha terminado de medirla de verdad.
-            coloca(popup, true);
-            requestAnimationFrame(() => { estrecha(m, popup); coloca(popup, true); });
-            setTimeout(() => { if (popup.isOpen && popup.isOpen()) sigue(popup); }, 340);
+            coloca(popup, true, false);
+            if (typeof requestAnimationFrame === 'function') {
+                requestAnimationFrame(() => { estrecha(m, popup); coloca(popup, true, false); });
+            }
+            // Solo los vehículos en movimiento necesitan seguimiento continuo;
+            // las paradas fijas (metro, bus, Bicing, taxi) no gastan rAF.
+            if (esPopupVehiculo(popup)) {
+                setTimeout(() => { if (popup.isOpen && popup.isOpen()) sigue(popup); }, 340);
+            }
         });
-        m.on('popupclose', e => { if (siguiendo === e.popup) suelta(); });
+        m.on('popupclose', e => {
+            if (siguiendo === e.popup) suelta();
+            else if (medidaCache && medidaCache.popup === e.popup) medidaCache = null;
+        });
         // El dedo manda: si arrastra el mapa, dejamos de perseguir nada.
         m.on('dragstart', suelta);
         // Al cambiar la hoja de altura, la franja visible es otra.
-        window.addEventListener('resize', () => { if (siguiendo) coloca(siguiendo, false); });
+        window.addEventListener('resize', () => { if (siguiendo) { midePopup(siguiendo); coloca(siguiendo, false, true); } });
     }
 
-    window.Encuadre = { coloca, sigue, suelta, get siguiendo() { return siguiendo; } };
+    window.Encuadre = { coloca, sigue, suelta, get siguiendo() { return siguiendo; },
+        _test: { esPopupVehiculo, midePopup, enciende } };
 
     /* Mismo patrón que capas.js: tope de espera, el clearInterval DESPUÉS
      * de arrancar, y un fallo al arrancar no se traga en silencio. */
