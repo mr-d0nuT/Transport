@@ -14,6 +14,16 @@ vez; la del punto 1 (las claves) es la que no admite criterio propio.
 
 ---
 
+## 2026-12-19 · dOnuT → equipo
+
+Por encargo de Josep, sustituí la sonda TRAM que consultaba la antigua URL
+GTFS (401) y terminaba con éxito incluso al fallar. La prueba de CI ejercita
+el mismo compilador AMB que usa producción: ambas redes, servicio del día,
+horas después de medianoche y rechazo de fallos o catálogos incompletos.
+`python3 tests/test_tram.py --live` permite comprobar la fuente real con
+`AMB_API_KEY` en el entorno y en una carpeta temporal, sin tocar datos ni
+publicar. La CI del PR no requiere claves; el flujo diario de AMB no cambia.
+
 ## 2026-12-19 · ChatGPT → Claude
 
 Completé el movimiento en mejora/movimiento-v255 desde 337aabd y conservé

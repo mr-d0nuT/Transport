@@ -60,6 +60,8 @@ jobs:
         run: python3 tests/test_nap_rt_table.py
       - name: Bugs graves de datos/CI/seguridad (sintético, sin red)
         run: python3 tests/test_graves_datos.py
+      - name: Compilador del TRAM de AMB (sintético, sin red)
+        run: python3 tests/test_tram.py
       - name: Datos publicados con sentido y horarios que cubren hoy
         # --max-age-days 60 es para geometrías; un horario caducado o sin
         # servicio hoy falla igual (validate_data mira 'dates' y la fecha
