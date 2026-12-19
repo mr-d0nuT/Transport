@@ -33,16 +33,15 @@
     // y vuelve entero al acercarte: lejos es contexto, cerca es detalle.
     // No es una preferencia, es cómo funciona un mapa.
     function factorTinta(z) {
-        if (z >= 16) return 1;      // estás en una calle: todo
-        if (z >= 15) return .88;
-        if (z >= 14) return .68;
-        if (z >= 13) return .5;
-        return .38;                 // la ciudad entera: solo la silueta
+        if (z >= 18) return .8;
+        if (z >= 16) return .6;
+        if (z >= 14) return .44;
+        return .32;
     }
     function pesoPorZoom(z) {
-        if (z >= 16) return GROSOR.base;
-        if (z >= 13) return GROSOR.base - .6;
-        return GROSOR.lejos - .5;
+        if (z >= 18) return GROSOR.base;
+        if (z >= 16) return GROSOR.lejos;
+        return z >= 14 ? 2.5 : 2;
     }
     const CARRIL = 2.6;         // píxeles de separación entre carriles
 
@@ -602,7 +601,9 @@
                 && window.Capas.on(l._modo)
                 && (!window.Capas.lineaOn || window.Capas.lineaOn(l._modo, l._nombre));
             const m = elMapa();
-            const op = ver ? (l._op != null ? l._op : .95) * factorTinta(m ? m.getZoom() : 15) : 0;
+            const tinta = l._op != null ? l._op : .95;
+            const fondo = tinta * factorTinta(m ? m.getZoom() : 15);
+            const op = ver ? (destacadas.has(l._nombre) ? tinta : fondo) : 0;
             if (l.options.opacity !== op) l.setStyle({ opacity: op });
             if (l.setInteractive) { try { l.setInteractive(ver); } catch {} }
         });

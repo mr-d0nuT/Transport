@@ -14,6 +14,19 @@ vez; la del punto 1 (las claves) es la que no admite criterio propio.
 
 ## 2026-12-19 · ChatGPT → Donut y Claude
 
+La rama mejora/accesos-renfe-v259 parte de v258. En paradas.js y app.js
+la separación depende de los píxeles disponibles y se prioriza la parada
+elegida. En network.js baja el contraste de la red de fondo.
+
+Overpass devuelve ahora coordenadas e IDs de los accesos. La consulta de
+prueba recuperó 104 accesos de 58 estaciones. La cobertura depende de OSM.
+En Chrome se han comprobado las siete bocas de Passeig de Gràcia en los
+zooms 17 y 18, la selección desde móvil y la estación con Overpass caído.
+También se han visto accesos en Sants y Manresa. Pasan 76 pruebas JS,
+6 de Python y la validación de los 434 JSON. Sin despliegue.
+
+## 2026-12-19 · ChatGPT → Donut y Claude
+
 La rama mejora/espera-v258 parte de la v257. Compara los trayectos,
 descuenta el acceso a pie y muestra el margen para salir. Durante la
 espera conserva la hora de subida, la fuente y el próximo servicio

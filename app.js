@@ -795,7 +795,7 @@
             // que poder ver siempre.
             const lejos = !!(P.desde && window.map && map.getZoom
                 && map.getZoom() < P.desde(stop.type));
-            if (lejos && !selected && !anulada) return vacio;
+            if (!selected && !anulada && (lejos || (P.omitida && P.omitida(stop)))) return vacio;
             // La elegida: una aureola que late y va cambiando de color alrededor
             // de la señal, sin taparla ni duplicarla.
             const aureola = selected ? '<i class="pd-aureola"><i class="stop-halo"></i></i>' : '';
@@ -1408,6 +1408,7 @@
             // (solo el siguiente, a 18:51 en la foto del 47), pero sí
             // sale en la parada siguiente y se retrocede hasta ti.
             window.paradaSeleccionada = stop;
+            if (!isSilent && window.Paradas) window.Paradas.refresca();
             if (!isSilent && window.Estimados && window.Estimados.refresca) window.Estimados.refresca();
 
             if (!isSilent) {
@@ -9747,6 +9748,7 @@ window.PENA_CLIMA = function(it) {
             muestraParada(false);
             currentStop = null;
             window.paradaSeleccionada = null;
+            if (window.Paradas) window.Paradas.refresca();
             setLoading(t("📍 Buscando señal GPS..."));
             routeLayer.clearLayers();
 
@@ -10092,6 +10094,7 @@ window.PENA_CLIMA = function(it) {
             stopCountdown();
             currentStop = null;
             window.paradaSeleccionada = null;
+            if (window.Paradas) window.Paradas.refresca();
             window._departures = [];
             muestraParada(false);
             // Las llegadas/recorrido de esa parada no quedan flotando en el

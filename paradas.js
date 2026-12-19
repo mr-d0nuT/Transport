@@ -24,13 +24,10 @@
     // A qué zoom aparece cada modo. El bus tarda más porque hay un orden de
     // magnitud más paradas que de todo lo demás junto.
     const DESDE = { train: 11, fgc: 12, metro: 12, tram: 13, bus: 15, hbus: 15, cbus: 15, nap: 14 };
-    const TOPE = 500;            // nunca más puntos que esto a la vez
-    // v230: …pero 500 chapas a escala de ciudad no son información, son una
-    // pared. De lejos ninguna se puede tocar ni leer: solo tapan el callejero
-    // y le quitan el sitio a lo que sí se mueve, que son los vehículos en
-    // vivo. El tope baja con el zoom, repartido igual entre modos: de lejos
-    // se ve el esqueleto de la red, de cerca se ve todo.
-    const topePorZoom = z => (z >= 15 ? TOPE : z >= 14 ? 240 : 110);
+    const TOPE = 500;  // límite de seguridad, no objetivo de densidad
+    // Distancia en píxeles de pantalla. A pie de calle se ven todos los
+    // postes y todas las bocas, incluso las contiguas (separaSolapadas).
+    const separacion = z => z >= 17 ? 0 : z >= 16 ? 72 : z >= 15 ? 96 : z >= 14 ? 106 : 120;
     const COLOR = {
         train: '#e8500f', fgc: '#f07d00', metro: '#CE1126',
         tram: '#008e78', bus: '#DA291C', amb: '#F5B300', hbus: '#7b3fa0', cbus: '#5B6B7B', nap: '#5B6B7B'
@@ -162,66 +159,100 @@
     // Ni Renfe ni Adif publican los accesos como TMB los del metro, y el
     // NAP/GTFS de Rodalies no trae pathways ni entradas. La mejor fuente
     // real disponible es OSM, incompleta pero sin inventar bocas.
-    // v168, comprobado en Passeig de Gràcia: NO hay ni una
-    // train_station_entrance; las bocas reales del intercambiador están
-    // mapeadas como railway=subway_entrance (Aragó/Pau Claris, Aragó/
-    // Rambla Catalunya, Consell de Cent…) y el código las excluía por
-    // «ser del metro»: por eso solo se veía 1 marcador Renfe. Son accesos
-    // compartidos metro+Rodalies y se pintan también como boca Renfe
-    // (separaSolapadas aparta los iconos que coinciden). En cambio las
-    // entrance=* genéricas son puertas de edificios (483 en la zona):
-    // asociarlas a Renfe sería inventar bocas, así que fuera.
-    const BOCAS_RENFE = {};      // código estación → [{lat,lon,nom,asc}]
-    const bocasRenfePedidas = new Set();
-    function cargaBocasRenfe(b) {
-        const llave = [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()]
-            .map(x => x.toFixed(3)).join(',');
-        if (bocasRenfePedidas.has(llave)) return Promise.resolve(0);
-        bocasRenfePedidas.add(llave);
-        const caja = b.getSouth() + ',' + b.getWest() + ',' + b.getNorth() + ',' + b.getEast();
-        const q = '[out:json][timeout:25];('
-            + 'node["railway"~"subway_entrance|train_station_entrance"](' + caja + ');'
-            + 'node["entrance"]["public_transport"](' + caja + ');'
-            + ');out tags;';
-        // Orden por fiabilidad comprobada: kumi devolvía HTML de error con
-        // 200 y overpass-api.de 502 por capacidad; el francés contestó.
-        const endpoints = [
-            'https://overpass.openstreetmap.fr/api/interpreter',
-            'https://overpass-api.de/api/interpreter',
-            'https://overpass.kumi.systems/api/interpreter'
-        ];
-        let nuevas = 0;
-        const intenta = i => i >= endpoints.length
-            ? (bocasRenfePedidas.delete(llave), Promise.resolve(nuevas))
-            : fetch(endpoints[i] + '?data=' + encodeURIComponent(q),
-                    (typeof AbortSignal !== 'undefined' && AbortSignal.timeout)
-                        ? { signal: AbortSignal.timeout(8000) } : {})
-                .then(r => r.ok ? r.json() : Promise.reject(new Error(r.status)))
-                .then(d => {
-                    if (!d || !Array.isArray(d.elements)) throw new Error('overpass');
-                    const estaciones = typeof RENFE_STATIONS !== 'undefined' ? RENFE_STATIONS : [];
-                    d.elements.forEach(n => {
-                        const t = n.tags || {};
-                        if (n.lat == null || n.lon == null) return;
-                        // Compartida de intercambiador: cerca de la estación
-                        // Renfe (≤220 m). De tren propiamente: ≤500 m.
-                        let mejor = null;
-                        let mejorD = t.railway === 'train_station_entrance' ? 500 : 220;
-                        for (const [code, , lat, lon] of estaciones) {
-                            const dd = Math.hypot(n.lat - lat, (n.lon - lon) * 0.75) * 111320;
-                            if (dd < mejorD) { mejorD = dd; mejor = code; }
-                        }
-                        if (!mejor) return;
-                        const lista = BOCAS_RENFE[mejor] = BOCAS_RENFE[mejor] || [];
-                        if (lista.some(x => Math.abs(x.lat - n.lat) < 1e-5 && Math.abs(x.lon - n.lon) < 1e-5)) return;
-                        nuevas++;
-                        lista.push({ id: n.id, nom: t.name || t.ref || 'Accés',
-                                     lat: n.lat, lon: n.lon, asc: t.wheelchair === 'yes' });
-                    });
-                    return nuevas;
-                })
-                .catch(() => intenta(i + 1));
-        return intenta(0);
+    // Una consulta para toda la red de RENFE_STATIONS, reutilizable por el
+    // service worker. Nunca enviamos la posición del usuario a Overpass.
+    const BOCAS_RENFE = {};
+    let estadoRenfe = 'pendiente', reintentoRenfe = 0;
+    function consultaBocas(estaciones) {
+        const lat = estaciones.map(s => s[2]), lon = estaciones.map(s => s[3]);
+        const caja = [Math.min(...lat) - .01, Math.min(...lon) - .01,
+            Math.max(...lat) + .01, Math.max(...lon) + .01].map(x => x.toFixed(3)).join(',');
+        // out body conserva las coordenadas, los miembros y los nodos de
+        // los edificios. out tags solo devolvía id y nombre, sin posición.
+        return '[out:json][timeout:20][bbox:' + caja + '];'
+            + 'rel["public_transport"="stop_area"]["ref"~"^[0-9]{5}$"]->.areas;.areas out body;'
+            + 'way["building"="train_station"]->.est;.est out body center;('
+            + 'node(r.areas)["railway"~"subway_entrance|train_station_entrance"];'
+            + 'node(r.areas)["entrance"];node(w.est)["entrance"];'
+            + 'node["railway"="train_station_entrance"];'
+            + 'node["railway"="subway_entrance"]["name"~"Renfe|Rodalies|Adif",i];'
+            + ');out body;';
+    }
+
+    function accesosRenfe(elementos, estaciones) {
+        const porCodigo = new Map(estaciones.map(s => [String(s[0]), s]));
+        const cercanas = (p, limite) => {
+            let mejor;
+            for (const s of estaciones) {
+                const d = distM(p.lat, p.lon, s[2], s[3]);
+                if (d < limite) { mejor = s; limite = d; }
+            }
+            return mejor;
+        };
+        const miembros = new Map(), puertas = new Map(), resultado = {};
+        const otraRed = t => /FGC|Ferrocarrils de la Generalitat|Tramvia|Metro de Barcelona/i
+            .test([t.operator, t.network, t.name].join(' '));
+        for (const x of elementos) {
+            const t = x.tags || {};
+            // La referencia de Adif manda sobre la proximidad. Dos escaleras
+            // del mismo cruce pueden compartir nombre y tener IDs distintos.
+            if (x.type === 'relation' && t.public_transport === 'stop_area' && porCodigo.has(t.ref)) {
+                for (const m of x.members || []) {
+                    if (m.type === 'node') miembros.set(m.ref, porCodigo.get(t.ref));
+                }
+            }
+            // Solo puertas del contorno de un edificio ferroviario activo.
+            if (x.type !== 'way' || t.building !== 'train_station' || !x.center ||
+                otraRed(t) || t.tourism || t.disused === 'yes' || t.abandoned === 'yes') continue;
+            const estacion = cercanas(x.center, 180);
+            if (estacion) for (const id of x.nodes || []) puertas.set(id, estacion);
+        }
+        for (const n of elementos) {
+            if (n.type !== 'node' || !Number.isFinite(n.lat) || !Number.isFinite(n.lon)) continue;
+            const t = n.tags || {};
+            if (/^(no|private|staff|customers_only)$/.test(t.access) || t.foot === 'no' ||
+                (t.entrance && !/^(main|yes|secondary|staircase|gate)$/.test(t.entrance))) continue;
+            const tren = t.railway === 'train_station_entrance';
+            const metro = t.railway === 'subway_entrance';
+            if (!tren && !metro && !t.entrance) continue;
+            let estacion = miembros.get(n.id) || puertas.get(n.id);
+            if (!estacion && !otraRed(t) && (tren || (metro && /Renfe|Rodalies|Adif/i.test(t.name)))) {
+                estacion = cercanas(n, tren ? 500 : 250);
+            }
+            if (!estacion || distM(n.lat, n.lon, estacion[2], estacion[3]) > 600) continue;
+            const lista = resultado[estacion[0]] ||= [];
+            if (lista.some(k => k.id === n.id)) continue;
+            const asc = t.highway === 'elevator' || t.elevator === 'yes';
+            lista.push({ id: n.id, nom: t.name || t.ref || T('Acceso'),
+                lat: n.lat, lon: n.lon, asc });
+        }
+        return resultado;
+    }
+
+    async function cargaBocasRenfe(b) {
+        if (estadoRenfe !== 'pendiente' || Date.now() < reintentoRenfe ||
+            typeof RENFE_STATIONS === 'undefined' || !activo('renfe')) return;
+        if (!RENFE_STATIONS.some(([, , lat, lon]) => lat >= b.getSouth() - .006 &&
+            lat <= b.getNorth() + .006 && lon >= b.getWest() - .008 && lon <= b.getEast() + .008)) return;
+        estadoRenfe = 'cargando';
+        const q = encodeURIComponent(consultaBocas(RENFE_STATIONS));
+        for (const host of ['overpass.openstreetmap.fr', 'overpass-api.de', 'overpass.kumi.systems']) {
+            try {
+                const r = await fetch('https://' + host + '/api/interpreter?data=' + q,
+                    typeof AbortSignal !== 'undefined' && AbortSignal.timeout
+                        ? { signal: AbortSignal.timeout(8000) } : {});
+                if (!r.ok) continue;
+                const d = await r.json();
+                if (d.remark || !Array.isArray(d.elements)) continue;
+                const datos = accesosRenfe(d.elements, RENFE_STATIONS);
+                if (!Object.keys(datos).length) continue;
+                Object.assign(BOCAS_RENFE, datos);
+                estadoRenfe = 'listo';
+                return true;
+            } catch { /* siguiente servidor, sin retirar el icono de estación */ }
+        }
+        estadoRenfe = 'pendiente';
+        reintentoRenfe = Date.now() + 60000;
     }
 
     // Las líneas de una parada, con su color oficial. Hasta cuatro para que
@@ -568,7 +599,8 @@
         return memoPromesa;
     }
 
-    const clave = s => `${s.type}:${s.code || s.id || s.out || s.name}${s.boca ? '#' + s.boca : ''}`;
+    const claveBase = s => s.type + ':' + (s._realId || s.code || s.id || s.out || s.name);
+    const clave = s => `${claveBase(s)}${s.boca ? '#' + (s.bocaId ?? s.boca) : ''}`;
 
     const ZOOM_XL = 14;      // a partir de aquí el icono crece
     const ZOOM_XXL = 16;     // y aquí crece otra vez: ya se toca con el dedo
@@ -583,6 +615,15 @@
     // así que la etiqueta tiene que subir el alto del icono más el palito.
     const alto = (mk, grande) => -(9 + (mk._boca ? (grande >= 2 ? 24 : 19) : (ALTO_ICONO[grande || 0] || 22)) + 4);
 
+    function datosLineas(s) {
+        const mk = { _modoCapa: capaDe(s), _stop: s };
+        mk._mixta = !!s.mixta;
+        mk._lineas = (lineasDe(s).ls || []).map(x => String(x).toUpperCase());
+        mk._lineasTmb = String(s.linesTmb || '').split(/[,;\s]+/).filter(Boolean).map(x => x.toUpperCase());
+        mk._lineasAmb = String(s.linesAmb || '').split(/[,;\s]+/).filter(Boolean).map(x => x.toUpperCase());
+        return mk;
+    }
+
     function punto(s, grande) {
         const mk = L.marker([s.lat, s.lon], {
             icon: icono(s, grande),
@@ -594,14 +635,9 @@
         mk._tipoIcono = tipoIcono(s);
         // Qué líneas paran aquí: con la sublista de capas se puede apagar una
         // línea suelta, y una parada a la que ya no llega nada sobra.
-        mk._modoCapa = capaDe(s);
-        mk._stop = s;   // para el subfiltro por modo del NAP al reaplicar capas
-        mk._mixta = !!s.mixta;
-        mk._lineas = (lineasDe(s).ls || []).map(x => String(x).toUpperCase());
-        mk._lineasTmb = String(s.linesTmb || '').split(/[,;\s]+/).filter(Boolean).map(x => x.toUpperCase());
-        mk._lineasAmb = String(s.linesAmb || '').split(/[,;\s]+/).filter(Boolean).map(x => x.toUpperCase());
+        Object.assign(mk, datosLineas(s));
         mk._nombre = s.boca
-            ? `<b>${esc(s.boca)}</b><span>${esc(s.name || '')}</span>`
+            ? `<b>${esc(s.boca)}</b><span>${esc(s.name || '')}${s.asc ? ' · ' + esc(T('Con ascensor')) : ''}</span>`
             : esc(s.name || '');
         if (s.boca) mk._boca = true;
         // Sin zoom el nombre estorba, así que solo sale al pasar por encima;
@@ -636,10 +672,35 @@
     // encima de las líneas y no se lee ni una.
     function nombresFijos(z) {
         const fijo = z >= ZOOM_NOMBRE;
+        // Reservar primero el sitio de los iconos, incluidos los que se
+        // han separado. Si se solapan textos, sigue disponible al pasar
+        // el puntero. No se suprime el acceso para hacer sitio al nombre.
+        const m = elMapa(), cajas = [], posiciones = new Map();
+        if (fijo) puestas.forEach(mk => {
+            if (capa && !capa.hasLayer(mk)) return;
+            const { x, y } = m.latLngToContainerPoint(mk.getLatLng());
+            const el = mk.getElement && mk.getElement();
+            const pd = el && el.querySelector('.pd');
+            const dx = pd ? parseFloat(pd.style.getPropertyValue('--dx')) || 0 : 0;
+            const dy = pd ? parseFloat(pd.style.getPropertyValue('--dy')) || 0 : 0;
+            const h = mk._boca ? 16 : 23;
+            cajas.push({ x: x + dx, y: y + dy - h, w: 23, h });
+            posiciones.set(mk, { x, y });
+        });
+        const cabe = mk => {
+            const s = mk._stop, p = posiciones.get(mk);
+            const w = Math.max((s.name || '').length * (s.boca ? 3 : 3.8) + (s.asc ? 45 : 0),
+                (s.boca || '').length * 3.6) + 10;
+            const h = s.boca ? 17 : 13;
+            const x = p.x, y = p.y + alto(mk, mk._grande) - h - 2;
+            if (cajas.some(c => Math.abs(c.x - x) < c.w + w && Math.abs(c.y - y) < c.h + h)) return false;
+            cajas.push({ x, y, w, h });
+            return true;
+        };
         puestas.forEach(mk => {
             if (capa && !capa.hasLayer(mk)) return;   // v221: oculta = sin nombre fijo
             const esBusMk = !!ES_BUS[mk._tipoIcono || mk._tipo];
-            const quiero = mk._boca ? (z >= ZOOM_BOCA + 1) : (fijo && (!esBusMk || z >= ZOOM_NOMBRE + 1));
+            const quiero = fijo && (!(mk._boca || esBusMk) || z >= ZOOM_NOMBRE + 1) && cabe(mk);
             const tt = mk.getTooltip();
             if (!tt || !mk._nombre) return;
             if (!!tt.options.permanent === quiero) return;
@@ -650,6 +711,50 @@
                 opacity: .98, permanent: quiero
             });
         });
+    }
+
+    // Orden estable al desplazar el mapa: manda la selección y luego las
+    // conexiones. Una parada filtrada nunca reserva hueco en la rejilla.
+    let omitidas = new Set();
+    function distribuye(candidatos, mapa, z, seleccion) {
+        const paso = separacion(z);
+        const ocupadas = new Map(), quiero = new Map();
+        const visible = filtroLineas();
+        const orden = [];
+        omitidas = new Set();
+        for (const s of candidatos) {
+            const datos = datosLineas(s);
+            if (!visible(datos)) continue;
+            const elegida = claveBase(s) === seleccion;
+            const conexiones = Math.min(6, datos._lineas.length);
+            const prioridad = elegida ? 100 : s.boca ? 90 :
+                (esBus(s) ? 0 : 10) + conexiones + (s.mixta ? 1 : 0);
+            orden.push({ s, prioridad, k: clave(s) });
+        }
+        orden.sort((a, b) => b.prioridad - a.prioridad || a.k.localeCompare(b.k));
+        for (const { s, k } of orden) {
+            if (quiero.size >= TOPE) { omitidas.add(claveBase(s)); continue; }
+            if (paso && mapa.project) {
+                const { x, y } = mapa.project([s.lat, s.lon], z);
+                const i = Math.floor(x / paso), j = Math.floor(y / paso);
+                let cerca = false;
+                for (let u = i - 1; u <= i + 1 && !cerca; u++) {
+                    for (let v = j - 1; v <= j + 1; v++) {
+                        const puntos = ocupadas.get(u + ':' + v);
+                        if (puntos && puntos.some(p => Math.hypot(p.x - x, p.y - y) < paso)) {
+                            cerca = true;
+                            break;
+                        }
+                    }
+                }
+                if (cerca) { omitidas.add(claveBase(s)); continue; }
+                const celda = i + ':' + j;
+                if (!ocupadas.has(celda)) ocupadas.set(celda, []);
+                ocupadas.get(celda).push({ x, y });
+            }
+            quiero.set(k, s);
+        }
+        return quiero;
     }
 
     let generacionPinta = 0;
@@ -687,10 +792,10 @@
         }
         if (miGeneracion !== generacionPinta) return;
         if (z >= ZOOM_BOCA) {
-            await cargaBocas();
             // Bocas Renfe de OSM sin bloquear: si tardan, la estación sigue
             // de una pieza y al llegar se repinta.
             cargaBocasRenfe(b).then(n => { if (n && elMapa() && elMapa().getZoom() >= ZOOM_BOCA) pinta(); });
+            if (activo('metro')) await cargaBocas();
         }
         // v223: el índice catalán (2,6 MB) solo se baja si estás MIRANDO
         // Catalunya. Antes bastaba con tener el bus encendido, así que quien
@@ -702,7 +807,7 @@
         const lista = await listado();
         if (miGeneracion !== generacionPinta) return;
         if (window.Capas && window.Capas.verParadas && !window.Capas.verParadas()) return;
-        const quiero = new Map();
+        const seleccion = window.paradaSeleccionada && claveBase(window.paradaSeleccionada);
         // Las paradas de bus vienen de cuatro listas que se solapan: la misma
         // marquesina está en TMB, en AMB y en el fichero del Ministerio con tres
         // códigos distintos. Se queda la primera que llega (las de arriba, que
@@ -776,13 +881,11 @@
             napRailPuestas.push(s);
             return false;
         };
-        const candidatos = new Map();   // tipo -> paradas, para repartir el tope
-        const apunta = (pt) => {
-            if (!candidatos.has(pt.type)) candidatos.set(pt.type, []);
-            candidatos.get(pt.type).push(pt);
-        };
+        const candidatos = [];
         for (const s of lista) {
-            if (z < (s.desde || DESDE[s.type] || 14)) continue;
+            const elegida = seleccion && claveBase(s) === seleccion;
+            const minimo = esBus(s) ? DESDE.bus : (s.desde || DESDE[s.type] || 14);
+            if (!elegida && z < minimo) continue;
             if (!activo(capaDe(s))) continue;
             if (s.type === 'nap' && window.Nap && window.Nap.modoVisible && !window.Nap.modoVisible(s)) continue;
             if (s.lat == null) continue;
@@ -795,9 +898,9 @@
                 for (const k of bocas) {
                     if (!b.contains([k.lat, k.lon])) continue;
                     const pt = Object.assign({}, s, {
-                        lat: k.lat, lon: k.lon, boca: k.nom || String(k.id), asc: k.asc
+                        lat: k.lat, lon: k.lon, boca: k.nom || String(k.id), bocaId: k.id, asc: k.asc
                     });
-                    apunta(pt);
+                    candidatos.push(pt);
                 }
                 continue;
             }
@@ -815,36 +918,12 @@
                 propias.add(celda(s.lat, s.lon));
             }
             if (esBus(s)) {
-                if (yaHay(s.lat, s.lon)) continue;
+                if (!elegida && yaHay(s.lat, s.lon)) continue;
                 ocupadas.add(celda(s.lat, s.lon));
             }
-            apunta(s);
+            candidatos.push(s);
         }
-        // Tope repartido por turnos entre tipos y, dentro de cada tipo, por
-        // cercanía al centro: antes el orden fijo de operador dejaba a
-        // AMB/altres sin paradas en zonas densas aunque su capa estuviera on.
-        const centro = b.getCenter();
-        const ordenTipos = ['train', 'fgc', 'tram', 'metro', 'bus', 'hbus', 'cbus', 'nap'];
-        for (const tipo of ordenTipos) {
-            const arr = candidatos.get(tipo);
-            if (arr) arr.sort((p, q) =>
-                (Math.abs(p.lat - centro.lat) + Math.abs(p.lon - centro.lng))
-                - (Math.abs(q.lat - centro.lat) + Math.abs(q.lon - centro.lng)));
-        }
-        let quedan = true;
-        const tope = topePorZoom(z);
-        while (quiero.size < tope && quedan) {
-            quedan = false;
-            for (const tipo of ordenTipos) {
-                const arr = candidatos.get(tipo);
-                if (!arr || !arr.length) continue;
-                quedan = true;
-                const s = arr.shift();
-                quiero.set(clave(s), s);
-                if (quiero.size >= tope) break;
-            }
-        }
-
+        const quiero = distribuye(candidatos, m, z, seleccion);
         const grande = talla(z);
         // Fuera los que se han ido de pantalla
         puestas.forEach((mk, k) => { if (!quiero.has(k)) { capa.removeLayer(mk); puestas.delete(k); } });
@@ -881,7 +960,6 @@
             celdasPuestas.add(celda(ll.lat, ll.lng));
         });
         nombresFijos(z);
-        separaSolapadas();
         if (typeof window.reparteVehiculos === 'function') window.reparteVehiculos();
         // app.js esconde su pin antiguo donde ya hay señal: necesita saber
         // cuándo cambia lo que hay puesto.
@@ -917,33 +995,42 @@
     // de verdad; pero en cuanto alguien enciende una línea suelta, pedir «solo
     // el 47» y que sigan ahí es justo lo contrario de lo que ha pedido: no se
     // puede demostrar que pase el 47 por ellas, así que se van.
-    function aplicaLineas() {
-        if (!window.Capas) return;
-        const verParadas = !window.Capas.verParadas || window.Capas.verParadas();
+    function filtroLineas() {
+        if (!window.Capas) return () => true;
         const filtra = {};
         const filtrando = m => (filtra[m] !== undefined ? filtra[m]
             : (filtra[m] = !!(window.Capas.filtrando && window.Capas.filtrando(m))));
-        puestas.forEach(mk => {
-            let ver = verParadas;
-            if (ver && mk._mixta) {
+        return mk => {
+            if (mk._mixta) {
                 const verBus = activo('bus') && (!window.Capas.lineaOn || (mk._lineasTmb.length
                     ? mk._lineasTmb.some(l => window.Capas.lineaOn('bus', l))
                     : !filtrando('bus')));
                 const verAmb = activo('amb') && (!window.Capas.lineaOn || (mk._lineasAmb.length
                     ? mk._lineasAmb.some(l => window.Capas.lineaOn('amb', l))
                     : !filtrando('amb')));
-                ver = verBus || verAmb;
-            } else if (ver && !activo(mk._modoCapa)) {
-                ver = false;
-            } else if (ver && mk._modoCapa === 'nap' && window.Nap && window.Nap.modoVisible
+                return verBus || verAmb;
+            }
+            if (!activo(mk._modoCapa)) return false;
+            if (mk._modoCapa === 'nap' && window.Nap && window.Nap.modoVisible
                        && !window.Nap.modoVisible(mk._stop || {})) {
-                ver = false;
-            } else if (ver && window.Capas.lineaOn) {
+                return false;
+            }
+            if (window.Capas.lineaOn) {
                 const ls = mk._lineas || [];
-                ver = ls.length
+                return ls.length
                     ? ls.some(l => window.Capas.lineaOn(mk._modoCapa, l))
                     : !filtrando(mk._modoCapa);
             }
+            return true;
+        };
+    }
+
+    function aplicaLineas() {
+        if (!window.Capas) return;
+        const verParadas = !window.Capas.verParadas || window.Capas.verParadas();
+        const visible = filtroLineas();
+        puestas.forEach(mk => {
+            const ver = verParadas && visible(mk);
             // v221: fuera de la capa, no solo display:none. Escondida con
             // CSS, la señal seguía en el mapa: su tooltip permanente, su
             // clic y un setIcon posterior la resucitaban (foto de Josep:
@@ -1106,7 +1193,7 @@
     // ve es un montón de señales encaramadas unas encima de otras.
     const desde = tipo => DESDE[tipo] || 14;
 
-    window.Paradas = { pinta, refresca: luego, aplicaLineas, pintada, icono, grandor, desde,
+    window.Paradas = { omitida: s => omitidas.has(claveBase(s)), pinta, refresca: luego, aplicaLineas, pintada, icono, grandor, desde,
                        puntosPantalla, separaSolapadas,
                        get cuantas() { return puestas.size; } };
 
