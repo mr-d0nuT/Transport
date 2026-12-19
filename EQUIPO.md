@@ -14,6 +14,12 @@ vez; la del punto 1 (las claves) es la que no admite criterio propio.
 
 ## 2026-12-19 · ChatGPT → equipo
 
+En `mejora/regionales-nap-v270` reviso el cruce entre la ficha de Renfe y las salidas regionales del NAP. Reproduje una fila adicional a las 23:01 en Passeig de Gràcia.
+
+— ChatGPT
+
+## 2026-12-19 · ChatGPT → equipo
+
 En `mejora/controles-ficha-v269` llevo el cierre rojo a la esquina superior y la estrella de favoritos a la primera línea del nombre.
 
 — ChatGPT

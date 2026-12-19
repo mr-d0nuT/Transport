@@ -1446,6 +1446,23 @@
                 !yaEstan.has(String(x.line || '').toUpperCase().trim()));
         }
 
+        // La misma expedición regional se publica en el NAP y en el GTFS
+        // comercial. Contrastar estación, posición en el recorrido, minuto
+        // programado y terminal. Una coincidencia de hora a solas no basta.
+        function regionalesSinCopia(stop, propias, extras) {
+            if (stop.type !== 'train') return extras;
+            return extras.filter(f => {
+                if (!esRotuloRegional(f.line) || f.itin?.mode !== 'nap' ||
+                    f.itin.vehiculo !== 'tren' || !/^renfe\b/i.test(f.op || '') ||
+                    !Number.isInteger(f.itin.k) || !Number.isFinite(f.arriveAt) ||
+                    !f.dest || String(f.itin.code).split(':').pop().replace(/^reg_/, '') !== String(stop.code)) return true;
+                const candidatas = propias.filter(x => x.regionalRenfe && x.numeroTren &&
+                    x.arriveAt === f.arriveAt && x.itin?.k === f.itin.k &&
+                    normBusca(x.dest) === normBusca(f.dest));
+                return candidatas.length !== 1;
+            });
+        }
+
         async function salidasDe(stop) {
             /* Si la fuente en vivo falla (Renfe devolvió 403 al probarlo),
              * NO se pierde lo absorbido: es justo cuando más falta hace,
@@ -1468,7 +1485,7 @@
                 return propias;
             }
             const yaEstan = new Set(lista.map(x => String(x.line || '').toUpperCase().trim()));
-            const extra = await salidasAbsorbidas(stop, yaEstan);
+            const extra = regionalesSinCopia(stop, lista, await salidasAbsorbidas(stop, yaEstan));
             if (!extra.length) {
                 if (falloPropio) throw falloPropio;
                 return propias;
@@ -1935,7 +1952,7 @@
                 const isExpanded = activeRoute && activeRoute.key === d.itinKey;
                 const tren = d.numeroTren ? esc(t('Tren {n}', { n: d.numeroTren })) : '';
                 const mdSinLinea = esRotuloRegional(d.line)
-                    && (['train', 'rsched'].includes(d.itin?.mode) || currentStop?.modoIcono === 'train');
+                    && (['train', 'rsched'].includes(d.itin?.mode) || d.itin?.vehiculo === 'tren' || currentStop?.modoIcono === 'train');
                 const distintivo = mdSinLinea ? 'MD' : d.line;
                 const color = mdSinLinea ? 'var(--text-soft)' : d.color;
                 const inicioEtiqueta = mdSinLinea ? t('Sin línea publicada') : d.line;
@@ -3427,6 +3444,8 @@
                     const mismo = !!x.numeroTren && x.numeroTren === y.numeroTren;
                     const numeroDistinto = !!x.numeroTren && !!y.numeroTren && x.numeroTren !== y.numeroTren;
                     if (numeroDistinto) return null;
+                    // Dos líneas identificadas pueden compartir las últimas paradas.
+                    if (!mismo && esR(x.line) && esR(y.line) && x.line !== y.line) return null;
                     const encaja = esPrefijo(rx, ry) || esPrefijo(ry, rx);
                     if (!encaja && !(mismo && rx && ry && rx.at(-1) === ry.at(-1))) return null;
                     return { y, i, ry, mismo };
@@ -3438,7 +3457,7 @@
                 const lejos = (rx ? rx.length : 0) >= (ry ? ry.length : 0) ? x : y;
                 const cerca = lejos === x ? y : x;
                 const line = esR(cerca.line) && !esR(lejos.line) ? cerca.line : lejos.line;
-                grupo[i] = { ...lejos, line, numeroTren: lejos.numeroTren || cerca.numeroTren };
+                grupo[i] = { ...lejos, line, regionalRenfe: lejos.regionalRenfe || cerca.regionalRenfe, numeroTren: lejos.numeroTren || cerca.numeroTren };
             });
             // v197: cada tren, su tarjeta. Antes se quedaba una por línea
             // y destino y Altafulla escondía el R15 de las 10:05, 11:05 y
@@ -3980,7 +3999,15 @@
                     if (corta.every((_, i) => {
                         const tP = p[4][e + 1] + d._cum[pi][i + (pCorto ? 0 : k)];
                         const tQ = q[4][j + 1] + d._cum[qi][i + (pCorto ? k : 0)];
-                        return Math.abs(tP - tQ) <= 3;
+                        // Cuando Rodalies termina antes, su llegada final puede
+                        // preceder la salida comercial tras una parada larga.
+                        // Exigir el mismo origen y todas las horas anteriores.
+                        const finParcial = !pCorto && k === 0 && corta.length >= 5 &&
+                            corta.length < larga.length && i === corta.length - 1 &&
+                            tP >= tQ && tP - tQ <= 10 &&
+                            corta.slice(0, -1).every((_, z) =>
+                                p[4][e + 1] + d._cum[pi][z] === q[4][j + 1] + d._cum[qi][z]);
+                        return Math.abs(tP - tQ) <= 3 || finParcial;
                     })) resultado.add(linea);
                 }
             }
@@ -4038,6 +4065,7 @@
                     : futuros.slice(0, 1);
                 elegidos.forEach((f, fi) => {
                 departures.push({
+                    ...(f.regional ? { regionalRenfe: true } : {}),
                     numeroTren: f.numeroTren, line: f.regional || lineFmt(d.lines[f.li][0]), color, dest: d.heads[f.hi],
                     // Quién lleva la línea. Fuera de Barcelona nadie dice «L268»:
                     // dicen «la Hispano Igualadina». Viene en los horarios

@@ -45,9 +45,9 @@ assert(/^\/nap\/$/m.test(gitignore), 'nap/ ignorado tras la transición');
 assert(/^\/_site\/$/m.test(gitignore), '_site ignorado');
 
 const html = leer('index.html'), sw = leer('sw.js'), intro = leer('intro.js');
-assert(html.includes('>v269<') && html.includes('?v=269'), 'versión v201 en la app');
-assert(sw.includes('transport-bcn-v269') && sw.includes("const VER = 'v=269'"), 'SW v201');
-assert(intro.includes('somhi_intro_v269'), 'intro v201');
+assert(html.includes('>v270<') && html.includes('?v=270'), 'versión v201 en la app');
+assert(sw.includes('transport-bcn-v270') && sw.includes("const VER = 'v=270'"), 'SW v201');
+assert(intro.includes('somhi_intro_v270'), 'intro v201');
 
 const doc = leer('docs/nap-fuera-de-git.md');
 for (const paso of ['Settings → Pages', 'GitHub Actions', 'nap-data',

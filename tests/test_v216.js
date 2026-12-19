@@ -223,9 +223,9 @@ const V = sandbox.Vehiculos._test;
         && rd('estimados.js').includes('keyboard: false'), 'marcadores keyboard:false');
     assert(rd('intro.js').includes("e.key !== 'Enter'"), 'intro solo Enter/Espacio/Escape');
     assert(!app.includes('<div class="bus-next">'), 'fuera d.next duplicado en tarjeta');
-    assert(idx.includes('>v269<') && idx.includes('?v=269')
-        && rd('sw.js').includes('transport-bcn-v269')
-        && rd('intro.js').includes('somhi_intro_v269'), 'v217 coherente index/sw/intro');
+    assert(idx.includes('>v270<') && idx.includes('?v=270')
+        && rd('sw.js').includes('transport-bcn-v270')
+        && rd('intro.js').includes('somhi_intro_v270'), 'v217 coherente index/sw/intro');
     // --- raíl derecho: orden, aire, consistencia, sin tapar paneles ---
     // v231: el raíl adelgaza. La lupa se fue porque «On vas?» hace su trabajo
     // desde la cabecera, y la casa se mudó dentro de ese buscador; el zoom se
