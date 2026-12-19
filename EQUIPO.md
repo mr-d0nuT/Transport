@@ -14,6 +14,12 @@ vez; la del punto 1 (las claves) es la que no admite criterio propio.
 
 ## 2026-12-19 · ChatGPT → equipo
 
+En `mejora/estrella-izquierda-v271` sitúo el favorito delante del nombre de la estación y reduzco el espacio bajo el título de la ficha.
+
+— ChatGPT
+
+## 2026-12-19 · ChatGPT → equipo
+
 En `mejora/regionales-nap-v270` reviso el cruce entre la ficha de Renfe y las salidas regionales del NAP. Reproduje una fila adicional a las 23:01 en Passeig de Gràcia.
 
 — ChatGPT

@@ -581,17 +581,18 @@
         .stop-heading { display: none; }
         .stop-section.on:not(.suelto) .stop-heading {
             display: flex; align-items: center; justify-content: space-between;
-            margin: -8px -3px 9px 0; gap: 4px;
+            margin: -8px -3px -4px 0; gap: 4px;
         }
         #stopSectionTitle { margin: 0; gap: 4px; letter-spacing: .6px; }
         @media (max-width: 355px) {
+            .stop-section.on:not(.suelto) .stop-heading { margin-bottom: 1px; }
             #stopSectionTitle { font-size: .65rem; letter-spacing: .3px; }
         }
         .stop-name-row { display: flex; align-items: flex-start; gap: 4px; }
         .stop-name-row .stop-name { flex: 1; min-width: 0; line-height: 1.35rem; }
         #favBtn {
             position: relative; display: grid; place-items: center; flex: 0 0 40px;
-            height: 40px; margin: calc(.675rem - 20px) -5px calc(.675rem - 20px) 0;
+            height: 40px; margin: calc(.675rem - 20px) 0 calc(.675rem - 20px) -5px;
             border: 0; padding: 0; background: none; cursor: pointer; border-radius: 9px;
         }
         #favBtn span {

@@ -13,9 +13,9 @@ const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const css = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8');
 const introSrc = fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8');
 
-assert(html.includes('>v270<') && html.includes('app.js?v=270') &&
-       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v270') &&
-       introSrc.includes('somhi_intro_v270'),
+assert(html.includes('>v271<') && html.includes('app.js?v=271') &&
+       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v271') &&
+       introSrc.includes('somhi_intro_v271'),
     'v214 coherente');
 assert(html.includes('class="intro-toca"') &&
        html.includes('Toca la pantalla per començar'),
