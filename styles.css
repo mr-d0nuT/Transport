@@ -740,6 +740,9 @@
             box-shadow: 0 3px 10px -4px rgba(0,0,0,.45);
         }
         .bus-info { min-width: 0; }
+        .bus-numero-tren { font-size: .88rem; font-weight: 850; font-variant-numeric: tabular-nums; color: var(--text); }
+        .bus-numero-tren ~ .bus-dest { white-space: normal; overflow-wrap: anywhere; text-transform: none; line-height: 1.22; }
+        .bus-numero-tren + .bus-dest-label { margin-top: 2px; }
         .bus-dest { font-size: clamp(.74rem, 3.4cqw, .82rem); color: var(--text-soft); font-weight: 700; text-transform: uppercase; letter-spacing: .2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         /* v245: «Consorcio Regional de Transportes de Madrid» se salía de
            su columna y pasaba POR ENCIMA de la hora: en Madrid la tarjeta
@@ -1040,6 +1043,21 @@
             width: 7px; height: 7px; border-radius: 50%; background: var(--c);
             animation: lvPulse 1.6s ease-in-out infinite;
         }
+        .walk-choice {
+            order: -2; padding: 14px; border: 1px solid color-mix(in srgb, var(--blue) 32%, var(--border));
+            border-radius: var(--radius); background: color-mix(in srgb, var(--blue) 7%, var(--card));
+            color: var(--text); font-size: .88rem; line-height: 1.4;
+        }
+        .walk-saving { display: flex; align-items: center; gap: 7px; font-size: 1rem; font-weight: 850; }
+        .walk-saving svg { width: 21px; height: 21px; stroke: var(--blue); stroke-width: 2; fill: none; stroke-linecap: round; }
+        .walk-choice p { margin: 6px 0; overflow-wrap: anywhere; }
+        .walk-choice small { color: var(--text-soft); font-weight: 600; }
+        .walk-times { font-variant-numeric: tabular-nums; }
+        .walk-times s { margin-left: 4px; color: var(--text-soft); text-decoration: none; }
+        .walk-choice button { width: 100%; margin-top: 10px; min-height: 44px; border-radius: 12px;
+            padding: 8px; border: none; background: #1857ae; color: white; font: inherit; font-weight: 750; cursor: pointer; }
+        #walkOption { order: -1; animation: none; }
+        #walkOption:not(.abierta) { display: none; }
         .walk-warn {
             background: var(--card); border: 1px solid color-mix(in srgb, var(--amber) 35%, var(--border));
             border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px;
@@ -1382,92 +1400,107 @@
         .trip-alt-go:active { transform: scale(.98); }
 
         /* ---- Modo AR / cámara ---- */
-        #arOverlay { position: fixed; inset: 0; z-index: 4000; display: none; background: #000; overflow: hidden; }
-        #arVideo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-        #arScene { position: absolute; inset: 0; pointer-events: none; }
-        /* Salida SIEMPRE alcanzable: por encima del fallback (z 7) y de
-           las etiquetas enfocadas (z 3000). Con z 6 el fallback a pantalla
-           completa tapaba «× Sortir» y la AR atrapaba. */
-        .ar-topbar {
-            position: absolute; top: 0; left: 0; right: 0; z-index: 10000; pointer-events: auto; padding: calc(10px + env(safe-area-inset-top)) 14px 12px;
-            display: flex; align-items: center; gap: 10px; color: #fff;
-            background: linear-gradient(180deg, rgba(0,0,0,.6), transparent);
+        #arOverlay {
+            position: fixed; inset: 0; z-index: 4000; display: none; flex-direction: column; isolation: isolate;
+            overflow: hidden; color: #fff; background: radial-gradient(120% 62% at 15% 0, #292338, #0c111c);
+            padding: calc(10px + env(safe-area-inset-top)) max(12px,env(safe-area-inset-right))
+                calc(12px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
+            --glass: rgba(15,21,34,.94); --edge: 1px solid #ffffff29;
         }
-        .ar-topbar .ar-title { font-weight: 800; font-size: 1rem; flex: 1; }
-        .ar-tier { font-size: .68rem; font-weight: 800; text-transform: uppercase; letter-spacing: .5px; background: rgba(255,255,255,.18); padding: 4px 8px; border-radius: 20px; }
-        .ar-close { width: 40px; height: 40px; border-radius: 50%; border: none; background: rgba(0,0,0,.5); color: #fff; font-size: 20px; cursor: pointer; }
-        .ar-hint { position: absolute; bottom: calc(18px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); z-index: 6; color: #fff; background: rgba(0,0,0,.55); padding: 8px 16px; border-radius: 20px; font-size: .82rem; font-weight: 600; text-align: center; max-width: 90%; }
-        .ar-label {
-            position: absolute; transform: translate(-50%, -50%); pointer-events: auto; cursor: pointer;
-            display: flex; flex-direction: column; align-items: center; gap: 4px;
-            /* sin transición en left/top: la posición ya llega suavizada a 60 fps
-               desde el bucle rAF; una transición aquí produce efecto goma */
-            transition: opacity .2s; will-change: left, top; z-index: 1000;
+        #arOverlay [hidden] { display: none !important; }
+        #arOverlay button { color: inherit; font: inherit; cursor: pointer; touch-action: manipulation; }
+        #arOverlay button:focus-visible { outline: 3px solid #80d5ff; outline-offset: -3px; }
+        #arOverlay button:active { filter: brightness(1.25); }
+        #arVideo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -2; }
+        #arOverlay::before { content: ''; position: absolute; inset: 0; pointer-events: none; z-index: -1;
+            background: linear-gradient(#080b13aa, transparent 30%, transparent 65%, #070b15aa); }
+        .ar-topbar { position: relative; z-index: 10000; }
+        .ar-topbar, .ar-tools, #arDock, .ar-fallback, .ar-hint {
+            width: min(100%, 590px); margin-inline: auto; flex: none;
         }
-        /* Chapa circular con el color del modo */
-        .ar-badge {
-            width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
-            font-size: 22px; line-height: 1; background: rgba(18,20,24,.9); border: 3px solid #fff;
-            box-shadow: 0 3px 10px rgba(0,0,0,.6); transition: transform .18s ease;
+        .ar-topbar, .ar-tools, .ar-switch, #arCompass, .ar-summary, .ar-action, .ar-close, .ar-switch button {
+            display: flex; align-items: center; gap: 8px;
         }
-        .ar-badge.metro { border-color: #e1051e; }
-        .ar-badge.tram  { border-color: #00a884; }
-        .ar-badge.bus   { border-color: #ff5a4d; }
-        /* Modo compacto: paradas a las que NO apuntas — solo chapa pequeña y tenue */
-        .ar-label.compact { gap: 2px; }
-        .ar-label.compact .ar-badge { width: 32px; height: 32px; font-size: 16px; border-width: 2.5px; }
-        .ar-label.compact .ar-label-card { display: none; }
-        .ar-mini { display: none; font-size: .64rem; font-weight: 800; color: #fff; text-shadow: 0 1px 3px #000; background: rgba(0,0,0,.5); padding: 1px 7px; border-radius: 10px; }
-        .ar-label.compact .ar-mini { display: block; }
-        /* Parada enfocada (a la que apuntas): tarjeta completa */
-        .ar-label.focus { z-index: 3000; }
-        .ar-label.focus .ar-badge { transform: scale(1.12); }
-        .ar-label-card {
-            background: rgba(18,20,24,.92); color: #fff; border: 1px solid rgba(255,255,255,.22);
-            border-radius: 14px; padding: 9px 13px; text-align: center; backdrop-filter: blur(8px);
-            box-shadow: 0 6px 20px rgba(0,0,0,.55); max-width: 230px;
+        .ar-topbar, .ar-tools { justify-content: space-between; }
+        .ar-topbar { margin-bottom: 10px; }
+        .ar-title { font-size: clamp(17px,5.2vw,22px); font-weight: 850; letter-spacing: -.5px; text-shadow: 0 1px 5px #000b; }
+        .ar-close, .ar-retry { min-height: 44px; padding: 0 15px; border: 0; border-radius: 24px; background: #d11e37; }
+        .ar-close span, .ar-switch span { font-size: .9rem; font-weight: 750; }
+        .ar-close svg, .ar-switch svg, .ar-action svg { width: 19px; height: 19px; fill: none; stroke: currentColor;
+            stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+        .ar-tools { margin-bottom: 6px; gap: 4px; }
+        .ar-switch, #arCompass, .ar-hint, #arDock, .ar-dest { background: var(--glass); border: var(--edge);
+            border-radius: 26px; box-shadow: 0 4px 20px #0003; backdrop-filter: blur(12px); }
+        .ar-switch { padding: 3px; gap: 0; }
+        .ar-switch button { background: transparent; padding: 0 12px; min-height: 44px; border: none; border-radius: 22px; }
+        #arOverlay .ar-switch [aria-pressed=true] { background: #fff; color: #151927; }
+        #arCompass { padding: 0 11px; height: 46px; gap: 5px; font-size: .85rem; font-weight: 750;
+            font-variant-numeric: tabular-nums; white-space: nowrap; }
+        #arCompass svg { width: 22px; height: 22px; }
+        #arScene { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+        .ar-label { position: absolute; top: 0; left: 0; width: 98px; height: 46px; z-index: 2;
+            border: var(--edge); border-radius: 24px; background: var(--glass); display: flex; align-items: center;
+            gap: 5px; padding: 4px; box-shadow: 0 2px 8px #0005; }
+        .ar-label.focus { border: 2px solid #fff; padding: 3px; box-shadow: 0 0 0 3px #ef2e4c, 0 4px 12px #0006; }
+        .ar-mini { font-size: 13px; font-variant-numeric: tabular-nums; font-weight: 850; }
+        .ar-symbol { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 15px; flex: none;
+            color: var(--ring); background: color-mix(in srgb, currentColor 16%, #121827); }
+        .ar-symbol svg { width: 25px; height: 25px; fill: currentColor; }
+        .ar-label .ar-symbol { width: 34px; height: 34px; border-radius: 50%; }
+        .ar-label .ar-symbol svg { width: 20px; height: 20px; }
+        .ar-reticle { position: absolute; top: 50%; left: 50%; width: 28px; height: 28px; transform: translate(-50%,-50%);
+            border: 2px solid #fffc; border-radius: 50%; box-shadow: 0 1px 5px #0006; pointer-events: none; }
+        .ar-dest { position: absolute; top: 2px; padding: 8px 14px; max-width: 96%; white-space: nowrap;
+            transform: translateX(-50%); overflow: hidden; text-overflow: ellipsis; font-weight: 800; border-color: #ff677f; }
+        .con-destino .ar-label { top: 44px; }
+        .ar-hint { padding: 13px 15px; text-align: center; font-weight: 700; font-size: .92rem; margin-top: auto; }
+        .ar-fallback { position: relative; z-index: 7; overflow-y: auto; overscroll-behavior: contain; flex: 1;
+            min-height: 0; scrollbar-width: thin; padding-bottom: 12px; }
+        .ar-note { font-size: .85rem; color: #c4cfdf; line-height: 1.5; padding: 10px 4px 13px; }
+        .ar-retry { display: block; margin: 12px auto 0; }
+        .ar-fallback .ar-stop { margin-bottom: 9px; background: #ffffff0f; border: var(--edge); border-radius: 20px; }
+        .ar-fallback .ar-stop:has([aria-expanded=true]) { background: #1d273b; border-color: #ffffff54; }
+        .ar-summary { width: 100%; min-height: 88px; padding: 14px; text-align: left; background: transparent; border: 0;
+            border-radius: 20px; gap: 12px; }
+        .ar-info { display: grid; flex: 1; min-width: 0; gap: 3px; }
+        .ar-info strong { overflow-wrap: anywhere; font-size: 1.04rem; letter-spacing: -.25px; line-height: 1.2; }
+        .ar-modes, .ar-grp-h { color: #bac6db; font-size: .68rem; text-transform: uppercase; font-weight: 800; letter-spacing: 1px; }
+        .ar-distance { font-variant-numeric: tabular-nums; font-size: .83rem; color: #c5d0e4; }
+        .ar-action { gap: 3px; font-size: .78rem; font-weight: 750; }
+        .ar-action svg { width: 16px; }
+        [aria-expanded=true] .ar-action svg { transform: rotate(180deg); }
+        #arDock .ar-action { background: #ca1938; padding: 10px 12px; border-radius: 22px; }
+        .ar-arrivals { padding: 0 15px 12px; overscroll-behavior: contain; }
+        #arDock .ar-arrivals { max-height: 33dvh; overflow-y: auto; }
+        .ar-grp-h { border-top: var(--edge); padding: 12px 0 4px; }
+        .ar-dep { display: grid; align-items: center; grid-template-columns: auto 1fr auto; min-height: 45px; gap: 10px;
+            padding: 5px 0; font-size: .9rem; line-height: 1.25; font-weight: 650; overflow-wrap: anywhere; }
+        .ar-dep b { max-width: 76px; min-width: 36px; text-align: center; padding: 5px 7px; border-radius: 8px; }
+        .ar-dep span small { display: block; color: #bfcbde; }
+        .ar-eta { text-align: right; }
+        .ar-eta .bus-time { font-size: 1rem; color: #70ebba; }
+        .ar-eta .bus-time.sched { color: #fff; }
+        .ar-eta .sched-tag { color: #d3def0; font-size: .7rem; }
+        .ar-guide { position: relative; text-align: center; pointer-events: none; display: none; margin: 0 auto 6px; }
+        @media (max-width: 370px) {
+            .ar-summary { padding: 10px; gap: 7px; }
+            .ar-switch button { padding: 0 8px; gap: 4px; }
+            .ar-action { font-size: .71rem; }
+            #arDock .ar-action { padding: 8px; }
+            #arCompass { padding: 0 6px; }
         }
-        .ar-label-name { font-weight: 800; font-size: .92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 210px; }
-        .ar-label-meta { font-size: .74rem; opacity: .88; font-weight: 600; margin-top: 3px; }
-        .ar-label-arr { font-size: .78rem; font-weight: 700; margin-top: 7px; line-height: 1.55; text-align: left; }
-        .ar-label-arr .l { display: inline-block; min-width: 22px; padding: 0 6px; border-radius: 6px; color: #fff; font-weight: 800; margin-right: 6px; text-align: center; }
-        .ar-label-tap { font-size: .68rem; opacity: .7; margin-top: 5px; }
-        /* Hub multimodal: varios iconos en una chapa alargada */
-        .ar-cluster {
-            display: flex; align-items: center; gap: 3px; font-size: 20px; line-height: 1;
-            background: rgba(18,20,24,.9); border: 3px solid #fff; border-radius: 22px; padding: 5px 9px;
-            box-shadow: 0 3px 10px rgba(0,0,0,.6); transition: transform .18s ease;
+        @media (max-height: 540px) and (orientation: landscape) {
+            #arOverlay:has(#arTools:not([hidden])) .ar-topbar { width: 100%; margin-bottom: 4px; }
+            #arOverlay:has(#arTools:not([hidden])) .ar-title { visibility: hidden; }
+            .ar-tools { position: absolute; top: calc(6px + env(safe-area-inset-top)); left: max(12px,env(safe-area-inset-left));
+                z-index: 10001; width: auto; gap: 12px; }
+            #arDock { max-width: 510px; max-height: calc(100dvh - 94px); overflow-y: auto; }
+            #arDock .ar-summary { position: sticky; top: 0; background: #141c2b; padding: 8px 14px; min-height: 68px; }
+            #arDock .ar-arrivals { max-height: none; }
+            #arOverlay .ar-guide-arrow { display: inline-block; vertical-align: middle; width: 50px; height: 50px; }
+            .ar-guide-arrow svg { width: 100%; height: 100%; }
         }
-        .ar-label.compact .ar-cluster { padding: 3px 7px; font-size: 15px; border-width: 2.5px; gap: 2px; }
-        .ar-label.focus .ar-cluster { transform: scale(1.1); }
-        /* Fila de modos sobre el nombre (en la tarjeta) */
-        .ar-modes { display: flex; flex-wrap: wrap; gap: 5px; justify-content: center; margin-bottom: 6px; }
-        .ar-mchip { font-size: .66rem; font-weight: 800; padding: 2px 8px; border-radius: 20px; background: rgba(255,255,255,.14); }
-        .ar-mchip.metro { background: rgba(225,5,30,.3); }
-        .ar-mchip.tram  { background: rgba(0,168,132,.32); }
-        .ar-mchip.bus   { background: rgba(255,90,77,.26); }
-        /* Salidas agrupadas por modo al tocar */
-        .ar-label-arr { max-height: 190px; overflow-y: auto; }
-        .ar-grp-h { font-weight: 800; font-size: .72rem; opacity: .92; margin: 7px 0 2px; text-align: left; }
-        .ar-grp-h:first-child { margin-top: 0; }
-        .ar-grp-e { font-size: .72rem; opacity: .55; text-align: left; }
-        .ar-dep { text-align: left; }
-        .ar-dep small { opacity: .7; font-weight: 600; }
-        /* Retícula central: guía "apunta aquí" */
-        .ar-reticle {
-            position: absolute; top: 50%; left: 50%; width: 54px; height: 54px; transform: translate(-50%,-50%);
-            z-index: 4; pointer-events: none; display: none;
-            border: 2px solid rgba(255,255,255,.5); border-radius: 50%; box-shadow: inset 0 0 0 2px rgba(0,0,0,.25);
-        }
-        .ar-reticle::after { content: ''; position: absolute; top: 50%; left: 50%; width: 5px; height: 5px; border-radius: 50%; background: #fff; transform: translate(-50%,-50%); }
-        .ar-edge { position: absolute; top: 50%; transform: translateY(-50%); z-index: 5; color: #fff; font-size: 26px; opacity: .85; text-shadow: 0 1px 3px #000; pointer-events: none; }
-        /* Guía del trayecto / destino */
-        /* v228: la guía, abajo. En medio de la pantalla se comía justo la
-           parte de la calle que hay que mirar; abajo señala igual de bien y
-           deja la vista libre. Va por encima de la pastilla de ayuda. */
-        .ar-guide { position: absolute; bottom: calc(74px + env(safe-area-inset-bottom)); left: 50%;
-            transform: translateX(-50%); z-index: 6; text-align: center; color: #fff;
-            pointer-events: none; display: none; }
+
         .ar-guide-arrow { width: 120px; height: 130px; margin: 0 auto; transition: transform .15s linear; }
         .ar-arrow-tilt { width: 100%; height: 100%; transform: perspective(340px) rotateX(52deg); transform-style: preserve-3d; }
         .ar-arrow-anim { width: 100%; height: 100%; animation: arrFloat 1.5s ease-in-out infinite; filter: drop-shadow(0 14px 10px rgba(0,0,0,.55)); }
@@ -1499,11 +1532,7 @@
             display: inline-block; padding: 6px 14px; border-radius: 14px;
             -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
             box-shadow: 0 8px 20px -10px rgba(0, 0, 0, .8); }
-        .ar-fallback { position: absolute; inset: 0; z-index: 7; display: none; flex-direction: column; padding: 78px 20px 20px; color: #fff; gap: 12px; overflow-y: auto; }
-        .ar-fallback h3 { font-size: 1.05rem; margin-bottom: 4px; }
-        .ar-fb-stop { background: rgba(255,255,255,.1); border-radius: 12px; padding: 12px 14px; display: flex; align-items: center; gap: 12px; }
-        .ar-fb-stop .d { margin-left: auto; opacity: .85; font-weight: 700; font-size: .85rem; }
-    
+
         /* --- NUEVO LAYOUT INMERSIVO --- */
         body { overflow: hidden; background: var(--bg); }
         #map { position: fixed !important; top: 0; left: 0; width: 100vw !important; height: 100vh !important; z-index: 1 !important; border-radius: 0 !important; }
@@ -1739,6 +1768,24 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
     /* v182: siempre opaco y legible. Sin transición de transform: al
        cambiar el tamaño de la cápsula parecía que se movía solo. */
     opacity: 1; filter: none;
+}
+/* El latido va en la chapa. Leaflet sigue moviendo el ancla sin saltos. */
+.veh-icon.veh-itinerario { z-index: 9999 !important; }
+:is(.veh-itinerario,.veh-seleccionado) .veh .veh-chapa {
+    width: 35px; height: 35px; outline: 3px solid #fff;
+    box-shadow: 0 0 0 6px #e01940, 0 5px 14px #0006;
+    animation: pulsoSalida 1.45s ease-out infinite;
+}
+:is(.veh-itinerario,.veh-seleccionado) .veh .veh-ico { width: 22px; height: 22px; }
+@keyframes pulsoSalida {
+    0%, 45%, 100% { transform: scale(1); }
+    15%, 32% { transform: scale(1.13); }
+    23% { transform: scale(1.04); }
+    0% { box-shadow: 0 0 0 5px #e01940, 0 0 0 6px #ff204cbb; }
+    80%, 100% { box-shadow: 0 0 0 5px #e01940, 0 0 0 24px #ff204c00; }
+}
+@media (prefers-reduced-motion: reduce) {
+    :is(.veh-itinerario,.veh-seleccionado) .veh .veh-chapa { animation: none; }
 }
 /* La punta, que baja desde la chapa hasta el punto exacto */
 .veh::after {
@@ -2291,10 +2338,17 @@ body:has(.bottom-sheet[data-lado="dreta"]):not(:has(.bottom-sheet.vacia)) .leafl
 /* ---------- EL VEHÍCULO SELECCIONADO SE QUEDA A LA VISTA ----------
    El globo sale arriba y a un lado con su punta apuntando al vehículo, así que
    el icono ya no se esconde: destaca en primer plano mientras lo sigues. */
-.veh-icon.veh-seleccionado { z-index: 950 !important; opacity: 1 !important; filter: none !important; }
-.veh-icon.veh-seleccionado .veh-chapa {
-    box-shadow: 0 0 0 3px rgba(255,255,255,.92), 0 3px 10px rgba(0,0,0,.55);
+.veh-icon.veh-seleccionado { z-index: 10000 !important; opacity: 1 !important; filter: none !important; }
+path.via-seleccionada {
+    stroke-width: 6px; stroke-opacity: 1; pointer-events: none;
+    filter: drop-shadow(0 0 2px #fff); animation: pulsoVia 1.45s ease-out infinite;
 }
+@keyframes pulsoVia {
+    0%, 45%, 100% { stroke-width: 6px; stroke-opacity: .83; }
+    15%, 32% { stroke-width: 10px; stroke-opacity: 1; }
+    23% { stroke-width: 7px; stroke-opacity: .92; }
+}
+@media (prefers-reduced-motion: reduce) { path.via-seleccionada { animation: none; } }
 .veh-icon.veh-seleccionado .veh { opacity: 1; filter: none; }
 /* v182: sin transición de opacidad; el vehículo nunca se desvanece. */
 
@@ -2637,31 +2691,11 @@ input, select, textarea { font-size: max(16px, 1rem); }
 .capas-lineas { max-width: calc(100vw - 84px); }
 .cl-reintenta { font: inherit; font-weight: 700; padding: 10px 12px; border-radius: 12px; border: 1px dashed var(--primary); background: transparent; color: inherit; cursor: pointer; }
 
-/* AR: misma familia visual que fichas/intro (cristal oscuro, rojo Som-hi,
-   esquinas redondas), salida grande y etiquetas legibles sin saturar. */
-#arOverlay { background: radial-gradient(120% 90% at 50% 0%, #2a0f14 0%, #0c0f13 60%); font-family: inherit; }
-.ar-topbar { margin: calc(10px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
-    padding: 10px 12px; border-radius: 18px; background: rgba(16,18,24,.72); backdrop-filter: blur(14px);
-    border: 1px solid rgba(255,255,255,.16); box-shadow: 0 10px 30px rgba(0,0,0,.45); }
-.ar-topbar .ar-title { font-size: 1.02rem; letter-spacing: -.2px; }
-.ar-topbar .ar-title::before { content: ''; display: inline-block; width: 9px; height: 9px; border-radius: 50%;
-    background: var(--primary); margin-right: 8px; box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 30%, transparent); }
-.ar-tier { background: color-mix(in srgb, var(--primary) 82%, #000); color: #fff; padding: 5px 10px; }
-.ar-close { width: auto; min-width: 86px; height: 44px; padding: 0 16px; border-radius: 999px;
-    background: var(--primary); color: #fff; font: inherit; font-weight: 800; font-size: .92rem;
-    box-shadow: 0 6px 18px color-mix(in srgb, var(--primary) 55%, transparent); }
-.ar-close:focus-visible, .pi-close:focus-visible, .lv-train:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
-.ar-hint { background: rgba(16,18,24,.78); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,.16);
-    border-radius: 999px; padding: 10px 18px; bottom: calc(16px + env(safe-area-inset-bottom)); }
-.ar-label-card { border-radius: 18px; border-color: rgba(255,255,255,.28); }
-.ar-label.focus .ar-label-card { box-shadow: 0 12px 34px rgba(0,0,0,.6), 0 0 0 2px color-mix(in srgb, var(--primary) 65%, transparent); }
-.ar-fallback { padding: calc(92px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
-    background: linear-gradient(180deg, rgba(12,15,19,.55), rgba(12,15,19,.92)); }
-.ar-fb-stop { background: rgba(255,255,255,.09); border: 1px solid rgba(255,255,255,.14); border-radius: 16px; backdrop-filter: blur(10px); }
+.pi-close:focus-visible, .lv-train:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 body.ar-abierta { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
     .ar-arrow-anim, .ar-guide-arrow .ar-suelo, .ar-guide-arrow .ar-cuerpo { animation: none !important; }
-    .ar-label, .ar-badge, .ar-cluster, .ar-guide-arrow { transition: none !important; }
+    .ar-label, .ar-guide-arrow { transition: none !important; }
     .pi-stop.proxima .pi-dot { animation: none !important; }
 }
 
@@ -4434,4 +4468,23 @@ body.buscando:has(.sheet-content .dest-panel:not([hidden])) .welcome { display: 
     .jcard-times strong { font-size: .84rem; }
     .jtrain { padding: 7px; gap: 4px 6px; margin: 6px 0; font-size: .8rem; }
     .jtrain time { font-size: .87rem; }
+}
+
+/* En espera el viajero está fijo sobre su andén. El vehículo llega
+   desde la izquierda, dejando libre la persona incluso al detenerse. */
+.pi-persona {
+    position: absolute; top: calc(clamp(40px, 7vh, 56px) - 6px);
+    transform: translate(-50%,-100%); z-index: 4; width: 34px; height: 34px;
+    background: #fff; border-radius: 50%; display: grid; place-items: center;
+    box-shadow: 0 0 0 3px var(--pi-color), 0 4px 12px #0007;
+}
+.pi-persona svg { width: 26px; height: 26px; fill: #101725; }
+.pi-track.esperando { gap: 0; margin-left: clamp(42px,8vw,95px); }
+.pi-track.esperando .pi-rail { left: calc(-1 * clamp(42px,8vw,95px)); }
+.pi-track.esperando .pi-vehiculo { transform: translate(calc(-50% - 42px),calc(-100% - 6px)); }
+.pi-track.esperando .pi-vehiculo-core { background: var(--pi-color); opacity: 1; }
+.pi-track.esperando .pi-dot { flex-shrink: 0; }
+@media (max-width: 550px) {
+    .pi-persona { width: 28px; height: 28px; }
+    .pi-persona svg { width: 21px; height: 21px; }
 }

@@ -723,9 +723,19 @@
     function enganchaTapa(mk, getHTML, clave) {
         const abre = () => {
             tapa(mk, true);
+            const x = vivos.get(clave.slice(2));
+            if (x && window.Red && window.Red.pulsaVehiculo) {
+                const v = x.datos, par = TABLA[x.red] && TABLA[x.red].par;
+                const puntos = x.r && x.r.stops;
+                const fin = par && puntos && par.get(puntos[puntos.length - 1]);
+                const ini = par && puntos && par.get(puntos[0]);
+                window.Red.pulsaVehiculo(mk, v.modo, v.linea,
+                    fin && { lat: fin[1], lon: fin[2] }, colorDe(v), ini && { lat: ini[1], lon: ini[2] });
+            }
             if (typeof window.reparteVehiculos === 'function') window.reparteVehiculos(true);
         };
         const cierra = () => {
+            if (window.Red && window.Red.quitaPulso) window.Red.quitaPulso(mk);
             tapa(mk, false);
             if (typeof window.reparteVehiculos === 'function') window.reparteVehiculos(true);
             if (window.registraCogible) window.registraCogible(null, clave);
@@ -1136,7 +1146,7 @@
     // que pasa por ella: desde ahí el bus en tu parada llega en
     // 2-4 min y avance() lo retrocede exactamente hasta ti.
     function sondasSeleccionada(red, modo) {
-        const sel = window.paradaSeleccionada;
+        const sel = (window.salidaMapa && window.salidaMapa.parada) || window.paradaSeleccionada;
         const T = TABLA[red];
         if (!sel || !T || !T.lista || !T.par) return [];
         if (red === 'amb' && sel.type !== 'bus') return [];
@@ -1604,7 +1614,12 @@
         // v191 «solo paradas»: ni sondas ni borrado; ocultos y al volver
         // capaschange refresca con la misma identidad.
         if (window.Capas && window.Capas.verTransportes && !window.Capas.verTransportes()) { aplicaCapas(); return; }
-        if (m.getZoom() < ZOOM_MIN) {
+        // Al encuadrar una línea cabe toda la ciudad. Mantener solo el
+        // vehículo elegido y limitar las sondas al entorno de la parada.
+        const lejos = m.getZoom() < ZOOM_MIN;
+        const sel = window.salidaMapa;
+        const parada = lejos && sel && sel.prefijo === 'e:' && sel.parada;
+        if (lejos && !parada) {
             // La zona de lejos no da por cubierta la vista de cerca, y lo
             // que viniera en vuelo para otra vista ya no pinta.
             ultimaZona = null;
@@ -1626,7 +1641,7 @@
         try {
             if (!(await cargaHorario())) { falloFuente = true; return; }
             if (gen !== refrescaGen) return;   // relevado mientras cargaba el horario
-            const b = m.getBounds().pad(0.25);
+            const b = parada ? L.latLng(parada.lat, parada.lon).toBounds(1600) : m.getBounds().pad(0.25);
             ultimaZona = b;
             // Plazo total ajustable (window.ESTIMADOS_PLAZO_MS, como en
             // v163): en producción 25 s; quien lo necesita corto es quien
@@ -1702,10 +1717,16 @@
         });
     }
     function aplicaCapas() {
-        vivos.forEach(x => {
+        const sel = window.salidaMapa;
+        const elegido = sel && sel.prefijo === 'e:' ? sel.actualiza(vivos) : null;
+        const m = elMapa();
+        const cerca = !m || m.getZoom() >= ZOOM_MIN;
+        vivos.forEach((x, id) => {
             const el = x.marker.getElement && x.marker.getElement();
-            if (!el || !window.Capas) return;
-            const ver = (!window.Capas.verTransportes || window.Capas.verTransportes())
+            if (!el) return;
+            if (el.classList) el.classList.toggle('veh-itinerario', elegido === id);
+            if (!window.Capas) return;
+            const ver = elegido === id || cerca && (!window.Capas.verTransportes || window.Capas.verTransportes())
                 && window.Capas.on(x.datos.modo)
                 && (!window.Capas.lineaOn || window.Capas.lineaOn(x.datos.modo, x.datos.linea));
             el.style.display = ver ? '' : 'none';
@@ -1736,6 +1757,12 @@
         m.on('moveend zoomend', () => {
             if (typeof window.reparteVehiculos === 'function') window.reparteVehiculos();
             if (m.getZoom() < ZOOM_MIN) {
+                if (window.salidaMapa && window.salidaMapa.prefijo === 'e:') {
+                    aplicaCapas();
+                    if (!estabaLejos) refresca({ vista: true });
+                    estabaLejos = true;
+                    return;
+                }
                 estabaLejos = true;
                 refresca();   // limpia e invalida la zona/vuelo anterior
                 return;

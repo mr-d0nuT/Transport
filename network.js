@@ -722,9 +722,59 @@
         aplicaZoom();
     }
 
+    // La ficha del vehículo tiene su propio resaltado, independiente de
+    // la ruta planificada y de los filtros de capas. El cierre de una
+    // ficha anterior nunca debe quitar el pulso a la que acaba de abrirse.
+    let pulso = null;
+    function quitaPulso(marker) {
+        if (!pulso || pulso.marker !== marker) return;
+        if (pulso.trazo) pulso.trazo.remove();
+        pulso.elementos.forEach(el => el.classList.remove('via-seleccionada'));
+        marker.off('remove', pulso.cerrar);
+        pulso = null;
+    }
+
+    function pulsaVehiculo(marker, modo, linea, destino, color, origen) {
+        if (pulso) quitaPulso(pulso.marker);
+        const m = elMapa();
+        if (!m || !marker || !linea) return;
+        const cerrar = () => quitaPulso(marker);
+        pulso = { marker, modo, linea, destino, color, origen, cerrar, elementos: [] };
+        marker.on('remove', cerrar);
+        pintaPulso();
+    }
+
+    function pintaPulso() {
+        if (!pulso || pulso.trazo || !capa) return;
+        const { marker, modo, linea, destino, color, origen } = pulso;
+        const pos = marker.getLatLng();
+        const desde = origen || { lat: pos.lat, lon: pos.lng };
+        const tramo = destino && trazadoEntre(linea, desde, destino, modo);
+        pulso.elementos.forEach(el => el.classList.remove('via-seleccionada'));
+        pulso.elementos = [];
+        if (tramo && tramo.pts && tramo.pts.length > 1) {
+            pulso.trazo = L.polyline(tramo.pts, {
+                pane: 'redPane', renderer: aseguraPane(), interactive: false,
+                className: 'via-seleccionada', color, weight: 6, lineCap: 'round', lineJoin: 'round'
+            }).addTo(elMapa());
+            return;
+        }
+        // Sin extremos fiables se resalta la línea que ya está dibujada,
+        // manteniendo el punteado de las geometrías aproximadas.
+        const nombre = String(linea).toUpperCase();
+        capa.eachLayer(l => {
+            if (l._modo !== modo || l._nombre !== nombre || l.options.className !== 'red-linea') return;
+            const el = l.getElement && l.getElement();
+            if (!el) return;
+            el.classList.add('via-seleccionada');
+            pulso.elementos.push(el);
+        });
+    }
+    if (window.addEventListener) window.addEventListener('redlista', pintaPulso);
+
     // cargaBus se expone para el desplegable de líneas: hasta que TMB no
     // contesta, su catálogo está vacío y el 47 no sale por ningún lado.
-    window.Red = { pinta, aplicaCapas, destaca, reafirma, cargaBus: pintaBus, cargaMetro: pintaMetro, cargaCat, enganchaFondo,
+    window.Red = { pinta, pulsaVehiculo, quitaPulso, aplicaCapas, destaca, reafirma, cargaBus: pintaBus, cargaMetro: pintaMetro, cargaCat, enganchaFondo,
                    estado: () => {
                        const m = elMapa();
                        let visibles = 0;

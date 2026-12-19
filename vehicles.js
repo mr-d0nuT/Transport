@@ -266,8 +266,18 @@
     }
     // v212: móvil bottom sheet fija (fichas.js), escritorio popup normal.
     function enganchaTapa(mk, getHTML, clave) {
-        const abre = () => { tapa(mk, true); reparteVehiculos(true); };
+        const abre = () => {
+            tapa(mk, true);
+            const x = vivos.get(clave.slice(2));
+            if (x && window.Red && window.Red.pulsaVehiculo) {
+                const v = x.datos;
+                const destino = v.destino && estacionDe(v, '', v.destino);
+                window.Red.pulsaVehiculo(mk, v.red, v.lineaFiltro || v.linea, destino, colorDe(v.linea, v.red));
+            }
+            reparteVehiculos(true);
+        };
         const cierra = () => {
+            if (window.Red && window.Red.quitaPulso) window.Red.quitaPulso(mk);
             tapa(mk, false); reparteVehiculos(true);
             if (window.registraCogible) window.registraCogible(null, clave);
         };
@@ -1421,15 +1431,18 @@
     }
 
     function aplicaCapas() {
+        const sel = window.salidaMapa;
+        const elegido = sel && sel.prefijo === 'v:' ? sel.actualiza(vivos) : null;
         const m = elMapa();
         const zoomOk = !m || m.getZoom() >= ZOOM_MIN;
-        vivos.forEach(v => {
+        vivos.forEach((v, id) => {
             const modo = MODO_RED[v.datos.red] || 'renfe';
-            const ver = claveMia !== 'v:' + v.datos.id && zoomOk
+            const ver = elegido === id || claveMia !== 'v:' + v.datos.id && zoomOk
                 && (!window.Capas || !window.Capas.verTransportes || window.Capas.verTransportes())
                 && (!window.Capas || window.Capas.on(modo))
                 && (!window.Capas || !window.Capas.lineaOn || window.Capas.lineaOn(modo, v.datos.lineaFiltro || v.datos.linea));
             const el = v.marker.getElement();
+            if (el && el.classList) el.classList.toggle('veh-itinerario', elegido === id);
             if (el) el.style.display = ver ? '' : 'none';
             if (!ver && window.Fichas && window.Fichas.cierraVehiculo)
                 window.Fichas.cierraVehiculo(v.marker);
@@ -1484,6 +1497,8 @@
             const b = m.getBounds().pad(0.35);
             ultimaZona = b;
             const bbox = [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()].map(n => n.toFixed(4));
+            const seleccionado = window.salidaMapa;
+            const tren = seleccionado && seleccionado.tren;
             const pedirFgc = !window.Capas || window.Capas.on('fgc');
             const pedirRenfe = !window.Capas || window.Capas.on('renfe');
             // Cada fuente pinta en cuanto llega: con Promise.all, la lenta
@@ -1493,7 +1508,8 @@
                 if (gen !== tiraGen) return;   // llegó tras el plazo: fuera
                 // v219: un vehículo que explota al pintarse no se lleva
                 // por delante al resto de la flota.
-                lista.filter(v => b.contains([v.lat, v.lon])).forEach(v => {
+                lista.filter(v => b.contains([v.lat, v.lon]) ||
+                    (tren && v.red === 'renfe' && v.id.replace(/^renfe:0*/, '') === tren)).forEach(v => {
                     try { coloca(v); } catch (e) { console.warn('[en marcha] coloca', v.id, e.message); }
                 });
                 barreLosIdos();
@@ -1521,7 +1537,7 @@
             const llego = await Promise.race([
                 Promise.all([
                     pedirFgc ? fuente('FGC', () => deFgc()) : Promise.resolve(),
-                    pedirRenfe ? fuente('Renfe', () => deRenfe(bbox)) : Promise.resolve()
+                    pedirRenfe ? fuente('Renfe', () => deRenfe(tren ? null : bbox)) : Promise.resolve()
                 ]).then(() => true),
                 new Promise(r => { temporizador = setTimeout(() => r(false), plazo); })
             ]);
@@ -1711,7 +1727,7 @@
             eSig ? distM(v.lat, v.lon, eSig.lat, eSig.lon) : null);
         return {
             siguiente: (v.siguiente && !mismoNombre(v.siguiente, v.parado)) ? v.siguiente : '',
-            llegaEn, paradoEn: v.parado || '', linea: v.linea || '',
+            llegaEn, obsoleto: !!v.obsoleto, paradoEn: v.parado || '', linea: v.linea || '',
             // v226: dónde está AHORA. La pantalla del trayecto lo necesita
             // para poder dibujarlo sobre la línea mientras esperas.
             lat: v.lat, lon: v.lon
@@ -1741,7 +1757,8 @@
     // parada: no hay recorrido estimado detrás. Si la tuya no es esa, se
     // devuelve null, que es la verdad, en vez de un número inventado.
     function etaEnParada(clave, parada) {
-        const v = vivos.get(String(clave || '').replace(/^v:/, ''));
+        const vivo = vivos.get(String(clave || '').replace(/^v:/, ''));
+        const v = vivo && vivo.datos;
         if (!v) return null;
         const P = String(parada || '').toLowerCase().trim();
         const sig = String(v.siguiente || '').toLowerCase().trim();

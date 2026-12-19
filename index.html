@@ -59,14 +59,14 @@
 
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
-    <script src="assets/leaflet.polylineoffset.js?v=256"></script>
+    <script src="assets/leaflet.polylineoffset.js?v=257"></script>
 
     <!-- Teselas vectoriales de OpenFreeMap (gratis y sin API key) sobre Leaflet -->
     <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" integrity="sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V" crossorigin="anonymous" />
     <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" integrity="sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj" crossorigin="anonymous"></script>
     <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js" integrity="sha384-4CB9Vtol9LN6lGgBCvmPLbUEZwilrqIvPieSRurgAXAB7FVJaLS9n8WyAIA5wjQ+" crossorigin="anonymous"></script>
 
-    <link rel="stylesheet" href="styles.css?v=256">
+    <link rel="stylesheet" href="styles.css?v=257">
 </head>
 <body>
 
@@ -172,7 +172,7 @@
                  donde el lema se esconde y ella se queda. -->
             <div class="topbar-sub-row">
                 <span class="subtitle" data-i18n="en transporte público">amb transport públic</span>
-                <span class="app-ver" id="appVer">v256</span>
+                <span class="app-ver" id="appVer">v257</span>
             </div>
         </div>
         <!-- v229: «a dónde vas» es LA pregunta de una app de transporte, y
@@ -363,8 +363,31 @@
     <!-- Overlay de realidad aumentada -->
     <div id="arOverlay" role="dialog" aria-modal="true" aria-label="Paradas alrededor" data-i18n-label="Paradas alrededor">
         <video id="arVideo" autoplay playsinline muted></video>
-        <div id="arScene"></div>
-        <div class="ar-reticle" id="arReticle"></div>
+        <div class="ar-topbar">
+            <div class="ar-title" data-i18n="Paradas alrededor">Paradas alrededor</div>
+            <button type="button" class="ar-close" onclick="closeAR()" data-i18n-label="Cerrar realidad aumentada">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18L18 6"/></svg>
+                <span data-i18n="Salir">Salir</span>
+            </button>
+        </div>
+        <div class="ar-tools" id="arTools" hidden>
+            <div class="ar-switch">
+                <button type="button" id="arCameraBtn" onclick="setArView(false)">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h4l2-3h6l2 3h4q1 0 1 1v12q0 1-1 1H3q-1 0-1-1V7q0-1 1-1Z"/><circle cx="12" cy="13" r="4"/></svg>
+                    <span data-i18n="Cámara">Cámara</span>
+                </button>
+                <button type="button" id="arListBtn" onclick="setArView(true)">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h1m4 0h13M3 12h1m4 0h13M3 19h1m4 0h13"/></svg>
+                    <span data-i18n="Lista">Lista</span>
+                </button>
+            </div>
+            <div id="arCompass" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1l5 11H7Z" fill="#ff606e"/><path d="M12 23l5-11H7Z" fill="#fff"/></svg>
+                <span id="arTier"></span>
+            </div>
+        </div>
+        <div class="ar-fallback" id="arFallback" hidden></div>
+        <div id="arScene" hidden><div class="ar-reticle" id="arReticle"></div></div>
         <div class="ar-guide" id="arGuide">
             <div class="ar-guide-arrow" id="arGuideArrow">
                 <!-- v227: una sola flecha, no tres galones parpadeando. Tres
@@ -412,23 +435,18 @@
             </div>
             <div class="ar-guide-text" id="arGuideText"></div>
         </div>
-        <div class="ar-fallback" id="arFallback"></div>
-        <div class="ar-topbar">
-            <div class="ar-title" data-i18n="Paradas alrededor">Paradas alrededor</div>
-            <span class="ar-tier" id="arTier">…</span>
-            <button type="button" class="ar-close" onclick="closeAR()" data-i18n-label="Cerrar realidad aumentada">✕ <span data-i18n="Salir">Salir</span></button>
-        </div>
-        <div class="ar-hint" id="arHint" data-i18n="Mueve el móvil para calibrar la brújula 🔄">Mueve el móvil para calibrar la brújula 🔄</div>
+        <div class="ar-hint" id="arHint" role="status"></div>
+        <div id="arDock" hidden></div>
     </div>
 
-    <script src="./logos.js?v=256"></script>
-    <script src="db.js?v=256"></script>
-    <script src="fichas.js?v=256"></script>
-    <script src="viaje.js?v=256"></script>
-    <script src="trayecto.js?v=256"></script>
-    <script src="intro.js?v=256"></script>
-    <script src="./pwa.js?v=256"></script>
-    <script src="app.js?v=256"></script>
+    <script src="./logos.js?v=257"></script>
+    <script src="db.js?v=257"></script>
+    <script src="fichas.js?v=257"></script>
+    <script src="viaje.js?v=257"></script>
+    <script src="trayecto.js?v=257"></script>
+    <script src="intro.js?v=257"></script>
+    <script src="./pwa.js?v=257"></script>
+    <script src="app.js?v=257"></script>
 <!-- ===== dOnuT badge · mr_d0nuT ===== -->
 <script>
 /* Distintivo de autoría de mr_d0nuT: botón flotante con el dónut que abre
@@ -533,18 +551,18 @@
 })();
 </script>
 <!-- ===== /dOnuT badge ===== -->
-<script src="./bottom_sheet.js?v=256"></script>
-<script src="./capas.js?v=256"></script>
-<script src="./linea.js?v=256"></script>
-    <script src="./network.js?v=256"></script>
-<script src="./nap.js?v=256"></script>
-<script src="./paradas.js?v=256"></script>
-<script src="./nap-rt.js?v=256"></script>
-<script src="./vehicles.js?v=256"></script>
-<script src="./estimados.js?v=256"></script>
-<script src="./bicing.js?v=256"></script>
-<script src="./taxi.js?v=256"></script>
-    <script src="./encuadre.js?v=256"></script>
-    <script src="./timeline.js?v=256"></script>
+<script src="./bottom_sheet.js?v=257"></script>
+<script src="./capas.js?v=257"></script>
+<script src="./linea.js?v=257"></script>
+    <script src="./network.js?v=257"></script>
+<script src="./nap.js?v=257"></script>
+<script src="./paradas.js?v=257"></script>
+<script src="./nap-rt.js?v=257"></script>
+<script src="./vehicles.js?v=257"></script>
+<script src="./estimados.js?v=257"></script>
+<script src="./bicing.js?v=257"></script>
+<script src="./taxi.js?v=257"></script>
+    <script src="./encuadre.js?v=257"></script>
+    <script src="./timeline.js?v=257"></script>
 </body>
 </html>

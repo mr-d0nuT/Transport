@@ -101,6 +101,54 @@
             'Buscar parada o destino': 'Find a stop or destination'
         });
 
+        Object.assign(I18N.en, {
+            'Espera en {x}': 'Wait at {x}',
+            'Sin posición en directo': 'Live position unavailable',
+            'Cámara no disponible': 'Camera unavailable',
+            'Brújula no disponible': 'Compass unavailable',
+            'No se han encontrado paradas a 300 m.': 'No stops found within 300 m.',
+            'No se pudieron consultar las paradas.': 'Could not load stops.',
+            '{n} min a pie': '{n} min walk',
+            'Llegadas': 'Arrivals',
+            'Reintentar': 'Retry',
+            'Consultando llegadas…': 'Loading arrivals…',
+            'No se pudieron consultar todas las llegadas.': 'Some arrivals are unavailable.',
+            'Gira a la izquierda hacia {s}': 'Turn left towards {s}',
+            'Gira a la derecha hacia {s}': 'Turn right towards {s}',
+            'A menos de 300 m': 'Within 300 m'
+        });
+        Object.assign(I18N.ca, {
+            'Espera en {x}': 'Espera a {x}',
+            'Sin posición en directo': 'Sense posició en directe',
+            'Cámara no disponible': 'Càmera no disponible',
+            'Brújula no disponible': 'Brúixola no disponible',
+            'No se han encontrado paradas a 300 m.': 'No s’han trobat parades a 300 m.',
+            'No se pudieron consultar las paradas.': 'No s’han pogut consultar les parades.',
+            '{n} min a pie': '{n} min a peu',
+            'Llegadas': 'Arribades',
+            'Reintentar': 'Torna-ho a provar',
+            'Consultando llegadas…': 'Consultant arribades…',
+            'No se pudieron consultar todas las llegadas.': 'No s’han pogut consultar totes les arribades.',
+            'Gira a la izquierda hacia {s}': 'Gira a l’esquerra cap a {s}',
+            'Gira a la derecha hacia {s}': 'Gira a la dreta cap a {s}',
+            'A menos de 300 m': 'A menys de 300 m'
+        });
+        Object.assign(I18N.en, {
+            'Camina {d} m ({m} min) hasta {s}.': 'Walk {d} m ({m} min) to {s}.',
+            'Puedes llegar {n} min antes': 'Arrive {n} min earlier',
+            'Llegada prevista': 'Expected arrival',
+            '{d} m a pie en total': '{d} m walking in total',
+            'Ver alternativa a pie': 'View walking option',
+            'Volver a la ruta con menos caminata': 'Back to the route with less walking'
+        });
+        Object.assign(I18N.ca, {
+            'Camina {d} m ({m} min) hasta {s}.': 'Camina {d} m ({m} min) fins a {s}.',
+            'Puedes llegar {n} min antes': 'Pots arribar {n} min abans',
+            'Llegada prevista': 'Arribada prevista',
+            '{d} m a pie en total': '{d} m a peu en total',
+            'Ver alternativa a pie': 'Mostra l’alternativa a peu',
+            'Volver a la ruta con menos caminata': 'Torna a la ruta amb menys trajecte a peu'
+        });
         // t('texto en castellano', { clave: valor }) -> texto en el idioma activo
         function t(str, vars) {
             let out = (lang === 'es' ? null : (I18N[lang] || {})[str]) || str;
@@ -1524,8 +1572,8 @@
             // si se han ido TODAS, la lista entera es mentira: se vuelve a buscar
             if (!vivas.length) { if (!document.hidden) replanJourney(); return; }
             if (vivas.length !== journeyItins.length) {
-                journeyItins = vivas;
-                pintaRutas(journeyItins, false, false);
+                const actuales = vivas.map(({ _ahorroPie, ...it }) => it);
+                pintaRutas(actuales, false, false);
             }
         }, 20000);
 
@@ -1692,12 +1740,14 @@
             let html = '';
             departures.forEach((d, i) => {
                 const isExpanded = activeRoute && activeRoute.key === d.itinKey;
+                const tren = d.numeroTren ? esc(t('Tren {n}', { n: d.numeroTren })) : '';
                 const tight = wSecs && !d.enMarcha && d.arriveAt > Date.now() && (d.arriveAt - Date.now()) / 1000 < wSecs;
                 html += `
                     <div class="bus-card ${isExpanded ? 'open' : ''}${i === iProxima ? ' proxima' : ''}"${i === iProxima ? ' data-proxima="1"' : ''} style="--line:${d.color}; --i:${i}">
-                        <div class="bus-card-content ${isSilent ? 'blink' : ''}" role="button" tabindex="0" aria-label="${esc(d.line)} ${esc(t('hacia'))} ${esc(d.dest)}${i === iProxima ? ' · ' + esc(t('Siguiente')) : ''}" onclick="toggleItinerary(${i}, this.parentElement)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleItinerary(${i}, this.parentElement)}">
+                        <div class="bus-card-content ${isSilent ? 'blink' : ''}" role="button" tabindex="0" aria-label="${esc(d.line)} ${tren ? tren + ' · ' : ''}${esc(t('hacia'))} ${esc(d.dest)}${i === iProxima ? ' · ' + esc(t('Siguiente')) : ''}" onclick="toggleItinerary(${i}, this.parentElement)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleItinerary(${i}, this.parentElement)}">
                             <div class="bus-line" style="background:${d.color}${d.textColor ? ';color:' + d.textColor : ''}">${esc(d.line)}</div>
                             <div class="bus-info">
+                                ${tren ? `<div class="bus-numero-tren">${tren}</div>` : ''}
                                 <div class="bus-dest-label">${t('hacia')}${
                                     d.op && diOperador ? `<span class="bus-op" title="${esc(d.op)}">${esc(nombreOperador(d.op))}</span>` : ''}</div>
                                 <div class="bus-dest">${esc(d.dest)}</div>
@@ -2039,7 +2089,9 @@
                             occ: null, idBus: buses[0].id_bus, obsoleto: frescura.obsoleto,
                             alert: (rampa && rampa !== 'SENSE_INCIDENCIA' && sinEscaleras()) ? t('rampa con incidencia') : undefined,
                             itinKey: `bus:${l.codi_linia}${l.id_sentit}`,
-                            itin: { mode: 'bus', routeId: `${l.codi_linia}${l.id_sentit}`, stopCode: stop.code, idBus: buses[0].id_bus }
+                            itin: { mode: 'bus', routeId: `${l.codi_linia}${l.id_sentit}`, stopCode: stop.code, idBus: buses[0].id_bus,
+                                claveMapa: /^[1-9]\d{1,6}$/.test(String(buses[0].id_bus).trim())
+                                    ? `e:B${l.nom_linia}:${l.id_sentit || l.desti_trajecte || ''}:${String(buses[0].id_bus).trim()}` : null }
                         });
                     });
                     if (out.length) return out;
@@ -2842,6 +2894,8 @@
                     itinKey: `metro:${via.codi_linia}:${via.codi_via}`,
                     itin: { mode: 'metro', lineCode: via.codi_linia, line: trens[0].nom_linia,
                             stationId: via._stationId || stop.id, stationIds: stop.id,
+                            claveMapa: trens[0].codi_servei && String(trens[0].codi_servei).trim() !== '0'
+                                ? `e:M${trens[0].nom_linia}:${trens[0].codi_trajecte || ''}:${String(trens[0].codi_servei).trim()}` : null,
                             codiVia: via.codi_via, dest: trens[0].desti_trajecte, stopName: stop.name }
                 };
             });
@@ -3176,8 +3230,8 @@
                 }
                 const lejos = (rx ? rx.length : 0) >= (ry ? ry.length : 0) ? x : y;
                 const cerca = lejos === x ? y : x;
-                porTren.set(k, esR(cerca.line) && !esR(lejos.line)
-                    ? { ...lejos, line: cerca.line } : lejos);
+                const line = esR(cerca.line) && !esR(lejos.line) ? cerca.line : lejos.line;
+                porTren.set(k, { ...lejos, line, numeroTren: lejos.numeroTren || cerca.numeroTren });
             });
             // v197: cada tren, su tarjeta. Antes se quedaba una por línea
             // y destino y Altafulla escondía el R15 de las 10:05, 11:05 y
@@ -3185,6 +3239,34 @@
             return [...porTren.values()]
                 .sort((a, b) => a.arriveAt - b.arriveAt)
                 .map(x => ({ ...x, color: renfeColor(x.line) }));
+        }
+
+        // Hay regionales que Rodalies parte en dos servicios con otro
+        // número de circulación. Para nombrar la línea exigimos la vuelta
+        // completa y, en la ida, el mismo tramo hasta la terminal con los
+        // mismos tiempos entre estaciones. Nunca usar el bloque como tren.
+        function lineaRegional(d, pi, activos) {
+            const p = d.pats[pi];
+            const ids = p[2].map(i => String(d.stops[i][0]));
+            if (ids.length < 6 || !ids.every(id => id.startsWith('RNF:'))) return null;
+            const ruta = ids.map(id => id.replace(/^RNF:/, 'RCE:'));
+            const ida = new Set(), vuelta = new Set();
+            for (const q of d.pats) {
+                const nombre = d.lines[q[0]][0];
+                if (!/^R[A-Z]?\d/.test(nombre)) continue;
+                const inicio = ruta.length - q[2].length;
+                if (inicio < 0 || inicio > 2 || q[2].length < 5) continue;
+                const primera = d.stops[q[2][0]][0];
+                if (primera !== ruta[inicio] && primera !== ruta[ruta.length - 1]) continue;
+                if (!q[4].some((svc, i) => i % 2 === 0 && activos.has(svc))) continue;
+                if (!inicio && q[2].every((v, i) => d.stops[v][0] === ruta[ruta.length - 1 - i]))
+                    vuelta.add(nombre);
+                if (q[2].every((v, i) => d.stops[v][0] === ruta[inicio + i])
+                    && q[3].every((min, i) => min === p[3][inicio + i])) ida.add(nombre);
+            }
+            if (ida.size !== 1) return null;
+            const [linea] = ida;
+            return vuelta.has(linea) ? linea : null;
         }
 
         // Cortacircuitos del directo de Renfe: si no contesta, cinco minutos sin
@@ -3241,7 +3323,7 @@
                 const pasados = items.filter(f => f.dep < now - 30000);
                 const elegidos = [...pasados.slice(-1), ...items.filter(f => f.dep >= now - 30000)];
                 elegidos.forEach(f => departures.push({
-                    line: f.line, color: renfeColor(f.line), dest: f.destName,
+                    line: f.line, color: renfeColor(f.line), dest: f.destName, numeroTren: f.tren || null,
                     mins: Math.round((f.dep - now) / 60000),
                     enMarcha: f.dep < now - 30000,
                     arriveAt: f.dep,
@@ -3249,7 +3331,7 @@
                     occ: f.delayMin >= 2 ? { label: `Retraso +${f.delayMin} min`, high: true }
                         : (f.real ? { label: t('En hora ✓'), high: false } : null),
                     itinKey: `train:${f.line}:${f.termCode}:${f.tren || f.dep}`,
-                    itin: { mode: 'train', line: f.line, termCode: f.termCode, stopCode: stop.code }
+                    itin: { mode: 'train', claveMapa: f.tren ? 'v:renfe:' + f.tren : null, line: f.line, termCode: f.termCode, stopCode: stop.code }
                 }));
             });
             return departures.sort((a, b) => a.arriveAt - b.arriveAt);
@@ -3613,6 +3695,8 @@
                 }
             }
             const opciones = candidatas.size ? candidatas : porRecorrido;
+            if (!opciones.size && !esRCE && p[2].length >= 6)
+                datos.routeShortName = lineaRegional(d, pi, activos) || routeShortName;
             if (opciones.size === 1) datos[esRCE ? 'numeroTren' : 'routeShortName'] = [...opciones][0];
             return datos;
         }
@@ -3643,9 +3727,11 @@
                         if (!day.active.has(svc)) continue;
                         const rel = dep - day.off;      // minutos desde la medianoche de hoy
                         if (rel < nowMin - recientesMin || rel > nowMin + horizon) continue;
+                        const regional = mode === 'rsched' && /^reg/i.test(d.lines[p[0]][0])
+                            ? lineaRegional(d, pi, day.active) : null;
                         const clave = p[0] + '|' + p[1];
                         (groups.get(clave) || groups.set(clave, []).get(clave))
-                            .push({ dep, rel, arrEnd: sal[e + 1] + hastaFinal, numeroTren: d.trenes && String(d.stops[idx][0]).startsWith('RNF:') ? d.trenes[pi]?.[e / 2] : null, li: p[0], hi: p[1], pi, k,
+                            .push({ dep, rel, regional, arrEnd: sal[e + 1] + hastaFinal, numeroTren: d.trenes && String(d.stops[idx][0]).startsWith('RNF:') ? d.trenes[pi]?.[e / 2] : null, li: p[0], hi: p[1], pi, k,
                                     at: day.start.getTime() + dep * 60000 });
                     }
                 }
@@ -3664,7 +3750,7 @@
                     : futuros.slice(0, 1);
                 elegidos.forEach((f, fi) => {
                 departures.push({
-                    numeroTren: f.numeroTren, line: lineFmt(d.lines[f.li][0]), color, dest: d.heads[f.hi],
+                    numeroTren: f.numeroTren, line: f.regional || lineFmt(d.lines[f.li][0]), color, dest: d.heads[f.hi],
                     // Quién lleva la línea. Fuera de Barcelona nadie dice «L268»:
                     // dicen «la Hispano Igualadina». Viene en los horarios
                     // compilados (lines[2]) de FGC, Renfe y el bus de Catalunya.
@@ -4636,6 +4722,150 @@
         }
 
         // --- 11B. ITINERARIOS DESPLEGABLES ---
+        // La vista previa pertenece al trazo. Se retira también al limpiar la
+        // capa desde el buscador, la guía o una segunda parada.
+        function eligeSalidaMapa(sel, vivos) {
+            const { d, parada, red } = sel;
+            const normaliza = s => String(s || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+            const linea = normaliza(d.line), destino = normaliza(d.dest);
+            const directo = d.itin.vehClave || d.itin.claveMapa || (red === 'renfe' && d.numeroTren ? 'v:renfe:' + d.numeroTren : null);
+            const codigo = clave => String(clave).replace(/^v:renfe:0+(?=\d)/, 'v:renfe:');
+            let mejor = null, error = Infinity, empate = false;
+            for (const [id, x] of vivos) {
+                const v = x.datos;
+                if (!v || (!directo && normaliza(v.linea) !== linea) || v.obsoletoRele || v.obsoleto) continue;
+                if (red === 'bus' || red === 'metro') {
+                    const amb = d.itin.mode === 'amb';
+                    if (v.modo !== (amb ? 'amb' : red) || v.red !== (amb ? 'amb' : 'tmb')) continue;
+                } else if (v.red !== red) continue;
+                if (directo) {
+                    if (codigo(sel.prefijo + id) === codigo(directo)) return id;
+                    continue;
+                }
+                // Sin matrícula hacen falta sentido, parada y hora. No saltar
+                // al siguiente de la línea al pasar el nuestro por la parada.
+                if (!destino || normaliza(v.destino) !== destino) continue;
+                if (sel.id != null) {
+                    if (id === sel.id) return id;
+                    continue;
+                }
+                if (!Number.isFinite(d.arriveAt) || d.arriveAt < Date.now() - 30000) continue;
+                const cuando = sel.fuente.etaEnParada(sel.prefijo + id, parada.name);
+                if (!Number.isFinite(cuando)) continue;
+                const delta = Math.abs(cuando - d.arriveAt);
+                if (delta > 90000) continue;
+                if (delta === error) empate = true;
+                if (delta < error) { mejor = id; error = delta; empate = false; }
+            }
+            return empate ? null : mejor;
+        }
+
+        // Se parte del itinerario completo. Solo cerramos el encuadre cuando
+        // la distancia ha disminuido y cabe un nivel más con ambos puntos.
+        function sigueAcercamiento(sel, espera) {
+            const nodo = map.getContainer();
+            const cancelar = () => {
+                clearInterval(reloj);
+                map.off('dragstart boxzoomstart', cancelar);
+                for (const evento of eventos) nodo.removeEventListener(evento, cancelar, true);
+            };
+            const eventos = ['wheel', 'touchstart', 'dblclick', 'keydown', 'pointerdown'];
+            let anterior = null, zoom = null;
+            const esperaDato = !sel.marca;
+            const paso = () => {
+                if (window.salidaMapa !== sel) { cancelar(); return; }
+                if (!sel.marca || document.hidden) return;
+                const p = L.latLng(sel.parada.lat, sel.parada.lon);
+                const v = sel.marca.getLatLng();
+                const distancia = p.distanceTo(v);
+                if (anterior != null && distancia >= anterior - 2 && zoom == null) return;
+                if (anterior != null && distancia > anterior + 12) return;
+                const tam = map.getSize();
+                const cx = window.Sheet && window.Sheet.centro ? window.Sheet.centro().x : tam.x / 2;
+                const margen = Math.max(-tam.x * .7, Math.min(tam.x * .7, tam.x - 2 * cx));
+                const sup = L.point(34 + Math.max(0, -margen), Math.min(tam.y * .32, 125));
+                const inf = L.point(34 + Math.max(0, margen), Math.min(tam.y * .29, espera ? 152 : 44));
+                const bounds = L.latLngBounds([p, v]);
+                const cabe = Math.min(18, map.getBoundsZoom(bounds, false, sup.add(inf)));
+                if (anterior == null) {
+                    anterior = distancia;
+                    if (!espera) {
+                        if (esperaDato && !map.getBounds().contains(v)) sel.encuadra();
+                        return;
+                    }
+                }
+                const actual = map.getZoom();
+                if (zoom != null && actual !== zoom) { cancelar(); return; }
+                if (!espera && (distancia > 2500 || (cabe <= actual && zoom == null))) return;
+                if (zoom != null && cabe < actual) return;
+                // En el último tramo se centra suavemente sin oscilar por ruido GPS.
+                const objetivo = zoom == null && espera ? cabe : Math.min(actual + 1, cabe);
+                const centro = map.project(bounds.getCenter(), objetivo).add(inf.subtract(sup).divideBy(2));
+                if (zoom === objetivo && centro.distanceTo(map.project(map.getCenter(), objetivo)) < 22) return;
+                anterior = distancia;
+                zoom = objetivo;
+                const animar = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                map.setView(map.unproject(centro, objetivo), objetivo, { animate: animar, duration: .6 });
+            };
+            const reloj = setInterval(paso, 2000);
+            sel.cancelar = cancelar;
+            map.on('dragstart boxzoomstart', cancelar);
+            for (const evento of eventos) nodo.addEventListener(evento, cancelar, true);
+            paso();
+        }
+
+        function sueltaSalidaMapa(sel) {
+            if (!sel || window.salidaMapa !== sel) return;
+            window.salidaMapa = null;
+            if (sel.cancelar) sel.cancelar();
+            sel.fuente.aplicaCapas();
+            if (sel.prefijo === 'e:') sel.fuente.refresca();
+        }
+
+
+        function encuadraSalida(d, parada, trazo) {
+            const red = parada.type === 'train' ? 'renfe' : parada.type;
+            const estimado = red === 'bus' || red === 'metro';
+            const fuente = estimado ? window.Estimados : window.Vehiculos;
+            const sel = { d, parada, red, fuente, prefijo: estimado ? 'e:' : 'v:', id: null };
+            // El tren puede seguir antes del inicio del tramo dibujado.
+            if (red === 'renfe') {
+                const num = String(d.numeroTren || d.itin.claveMapa || d.itin.vehClave || '').replace(/^v:renfe:/, '');
+                if (num) sel.tren = num.replace(/^0+(?=\d)/, '');
+            }
+            const encuadra = () => {
+                const limites = routeLayer.getBounds();
+                if (sel.marca) limites.extend(sel.marca.getLatLng());
+                const ancho = map.getSize().x;
+                const centro = window.Sheet && window.Sheet.centro ? window.Sheet.centro().x : ancho / 2;
+                const lateral = Math.max(-ancho * .7, Math.min(ancho * .7, ancho - centro * 2));
+                map.fitBounds(limites, { paddingTopLeft: [32 + Math.max(0, -lateral), 90],
+                    paddingBottomRight: [32 + Math.max(0, lateral), 35], animate: false });
+            };
+            if (!fuente || d.obsoleto || d.caducado || !['bus', 'metro', 'renfe', 'fgc'].includes(red)) {
+                encuadra();
+                return;
+            }
+            sel.actualiza = vivos => {
+                const id = eligeSalidaMapa(sel, vivos);
+                if (id == null) { sel.marca = null; return null; }
+                sel.id = id;
+                if (sel.viaje && sel.viaje._vehClave !== sel.prefijo + id) {
+                    sel.viaje._vehClave = sel.prefijo + id;
+                    window.Espera = { clave: sel.viaje._vehClave, parada: parada.name, hasta: d.arriveAt };
+                }
+                sel.marca = vivos.get(id).marker;
+                return id;
+            };
+            sel.encuadra = encuadra;
+            window.salidaMapa = sel;
+            trazo.once('remove', () => sueltaSalidaMapa(sel));
+            fuente.aplicaCapas();
+            encuadra();
+            sigueAcercamiento(sel, false);
+            if (!sel.marca) fuente.refresca();
+        }
+
         async function toggleItinerary(index, cardElement) {
             const d = (window._departures || [])[index];
             if (!d || !d.itin) return;
@@ -4654,7 +4884,9 @@
             document.querySelectorAll('.bus-card').forEach(el => el.classList.remove('open'));
             routeLayer.clearLayers();
 
-            activeRoute = { key: d.itinKey };
+            const seleccion = activeRoute = { key: d.itinKey };
+            const parada = currentStop;
+            activeRouteHTML = "";
             cardElement.classList.add('open');
             itineraryDiv.style.display = 'block';
             requestAnimationFrame(() => {
@@ -4679,9 +4911,9 @@
                 else if (d.itin.mode === 'tram') nodes = await tramItinerary(d.itin);
                 else throw new Error(t('No encuentro el recorrido de esta línea.'));
 
-                if (!activeRoute || activeRoute.key !== d.itinKey) return;
+                if (activeRoute !== seleccion || currentStop !== parada) return;
                 await ensureCorresp();
-                if (!activeRoute || activeRoute.key !== d.itinKey) return;
+                if (activeRoute !== seleccion || currentStop !== parada) return;
 
                 // ¿DESDE QUÉ PARADA DEL RECORRIDO SE PUEDE BAJAR? Las que están
                 // por delante de donde estás. Si el recorrido no sabe marcar tu
@@ -4749,7 +4981,7 @@
                     ? { color: d.color, weight: 4, opacity: .45, dashArray: '3,9' }
                     : { color: d.color, weight: 5, opacity: .75 }).addTo(routeLayer);
                 if (sinTrazoItin) capaItin.bindPopup(`<b>${esc(d.line || '')}</b><br><small>${esc(t('Sin trazado en los datos: recorrido aproximado entre paradas'))}</small>`);
-                map.fitBounds(routeLayer.getBounds(), { padding: [25, 25] });
+                encuadraSalida(d, parada, capaItin);
 
                 itineraryDiv.innerHTML = html;
                 activeRouteHTML = html;
@@ -4766,10 +4998,12 @@
                             modo: d.itin.mode, vehiculo: d.itin.vehiculo,
                             arriveAt: d.arriveAt, caducado: !!d.caducado,
                             enMarcha: !!d.enMarcha, desdeParada: true,
+                            seguimiento: window.salidaMapa || null,
                             clave: (d.itin && d.itin.vehClave) || null },
                     nodes, sube: iSube
                 }, true);
             } catch (err) {
+                if (activeRoute !== seleccion) return;
                 itineraryDiv.innerHTML = `<div style="color:var(--primary); text-align:center; padding:10px; font-weight:600;">❌ ${esc(err.message)}</div>`;
                 activeRouteHTML = itineraryDiv.innerHTML;
             }
@@ -5152,9 +5386,10 @@
             // se busca cuál de los de esa línea viene a TU parada. Sin esto,
             // ni foco, ni cuenta en vivo, ni icono único al subir.
             const nSube0 = sel.nodes[sel.sube] || {};
+            const seguimiento = sel.info && sel.info.seguimiento;
             directo._vehClave = (sel.info && sel.info.clave)
-                || claveDelQueEsperas(sel.info && sel.info.linea, nSube0.name,
-                    horaSubida)
+                || (seguimiento ? (seguimiento.marca ? seguimiento.prefijo + seguimiento.id : null)
+                    : claveDelQueEsperas(sel.info && sel.info.linea, nSube0.name, horaSubida))
                 || null;
             // Si has dicho que ya vas dentro, no se te pide ningún OK: el
             // viaje arranca a bordo.
@@ -5172,7 +5407,16 @@
             if (!dentro) {
                 const dondeSubes = nSube0.name || (sel.info && sel.info.parada) || '';
                 const cuando = horaSubida;
-                if (directo._vehClave) enfocaElQueEsperas(directo._vehClave, dondeSubes, cuando);
+                if (seguimiento) {
+                    if (!activeTrip || activeTrip.it !== directo || !enEspera()) return;
+                    seguimiento.viaje = directo;
+                    window.salidaMapa = seguimiento;
+                    window.Espera = { clave: directo._vehClave, parada: dondeSubes, hasta: cuando };
+                    seguimiento.fuente.aplicaCapas();
+                    sigueAcercamiento(seguimiento, true);
+                    seguimiento.fuente.refresca();
+                    pintaInterior();
+                } else if (directo._vehClave) enfocaElQueEsperas(directo._vehClave, dondeSubes, cuando);
                 else enganchaCuandoAparezca(directo, sel.info && sel.info.linea, dondeSubes, cuando);
             } else limpiaEspera();
         }
@@ -6660,14 +6904,16 @@
             const firmaAbierta = !primera && iAbierta >= 0 && journeyItins[iAbierta] ? firmaRuta(journeyItins[iAbierta]) : null;
             if (aPie.length) {
                 pendingWalkItins = [];
-                journeyItins = aPie.slice(0, 6);
+                journeyItins = parcial ? aPie.slice(0, 6) : conOpcionAndando(aPie.slice(0, 6), its);
                 renderJourneys(parcial);
                 let k = firmaAbierta ? journeyItins.findIndex(x => firmaRuta(x) === firmaAbierta) : -1;
                 if (k < 0 && (primera || firmaAbierta)) k = 0;
                 if (k >= 0) toggleJourneyDetail(k, document.querySelectorAll('#journeyResults .jcard')[k], true);
             } else if (!parcial) {
                 // no hay ninguna sin caminata larga: preguntamos antes de enseñarlas
-                pendingWalkItins = its.slice(0, 6);
+                const minima = [...its].sort((a, b) => journeyWalkDist(a) - journeyWalkDist(b)
+                    || longestWalkMin(a) - longestWalkMin(b) || ordenaRutas(a, b))[0];
+                pendingWalkItins = conOpcionAndando([minima], its);
                 journeyItins = [];
                 renderWalkWarning();
             }
@@ -6815,25 +7061,68 @@
             .filter(l => !l.transitLeg)
             .reduce((max, l) => Math.max(max, Math.round((l.duration || 0) / 60)), 0);
 
-        // Una caminata larga solo es absurda si se puede evitar barato: si hay otra
-        // ruta que te ahorra al menos 5 min a pie y llega como mucho 10 min más
-        // tarde (o un 20 % más en viajes largos). El planner de TMB propone 3 km
-        // andando desde Sant Feliu por llegar dos minutos antes que el tren: esa
-        // cae. Pero un listón fijo escondía rutas mucho mejores: a Park Güell la de
-        // 32 min en L7 con 19' a pie caía y quedaba la de 94 min en tres buses con
-        // 15'; a Santa Coloma de Cervelló la de 51 min en FGC caía por 17' a pie y
-        // quedaban las de 114 min en bus… con los mismos 17'.
+        // Una llegada más temprana no justifica andar un kilómetro si
+        // hay otra combinación viable. El aviso conserva la última opción.
+        const caminataLarga = it => it.legs.some(l => !l.transitLeg &&
+            (l.distance > 500 || l.duration > MAX_WALK_MIN * 60));
         function descartaCaminatasEvitables(its) {
-            return its.filter(r => {
-                const pie = longestWalkMin(r);
-                if (pie <= MAX_WALK_MIN) return true;
-                const dur = (r.duration || (r.endTime - r.startTime) / 1000) / 60;
-                const holgura = Math.max(10, dur * 0.2) * 60000;
-                return !its.some(s => s !== r &&
-                    longestWalkMin(s) <= Math.max(MAX_WALK_MIN, pie - 5) &&
-                    s.endTime <= r.endTime + holgura);
-            });
+            const cortas = its.filter(it => !caminataLarga(it));
+            if (!cortas.length) return [];
+            const minimo = Math.min(...cortas.map(journeyWalkDist));
+            return cortas.filter(it => journeyWalkDist(it) <= Math.max(500, minimo + 250));
         }
+
+        // El ahorro se mide de puerta a puerta. Un atajo que obliga a
+        // correr al siguiente andén no cuenta aunque llegue antes en papel.
+        function opcionAndando(base, candidatas) {
+            const minutos = it => it.legs.reduce((s, l) => s + (l.transitLeg ? 0 : (l.duration || 0) / 60), 0);
+            const pieBase = minutos(base);
+            const metrosBase = journeyWalkDist(base);
+            const viajeMin = (base.endTime - base.startTime) / 60000;
+            let mejor = null;
+            for (const it of candidatas) {
+                if (it === base || it._corte || it.caducado || penaSinEscaleras(it) > penaSinEscaleras(base)) continue;
+                const extra = minutos(it) - pieBase;
+                const ahorro = Math.floor((base.endTime - it.endTime) / 60000);
+                // Mínimo 6 min, un 10 % del viaje (hasta 15 min) y al
+                // menos 1,25 min ganados por minuto adicional caminando.
+                const umbral = Math.max(6, Math.min(15, viajeMin * .1), extra * 1.25);
+                if (extra <= 0 || journeyWalkDist(it) <= metrosBase || ahorro < umbral) continue;
+                let llegada = null, aPie = 0, tramo = null, justo = false;
+                for (const l of it.legs) {
+                    if (l.transitLeg) {
+                        if (llegada != null && l.startTime - llegada - aPie < 120000) justo = true;
+                        llegada = l.endTime;
+                        aPie = 0;
+                    } else {
+                        if (!(l.distance >= 0 && l.duration >= 0)) justo = true;
+                        aPie += l.duration * 1000;
+                        if (!tramo || l.distance > tramo.distance) tramo = l;
+                    }
+                }
+                if (justo || !tramo || !tramo.distance || !tramo.duration) continue;
+                const valor = ahorro - extra;
+                if (!mejor || valor > mejor.valor) mejor = { it, tramo, ahorro, valor };
+            }
+            return mejor;
+        }
+
+        function conOpcionAndando(principales, todas) {
+            const oferta = opcionAndando(principales[0], todas.filter(it => !principales.includes(it)));
+            if (!oferta) return principales;
+            return [...principales, { ...oferta.it, _ahorroPie: { tramo: oferta.tramo, ahorro: oferta.ahorro } }];
+        }
+
+        function verOpcionAndando(i) {
+            const card = document.getElementById('walkOption');
+            if (!card || !journeyItins[i] || !journeyItins[i]._ahorroPie) return;
+            if (journeyItins[i].startTime < Date.now() - 60000) { replanJourney(); return; }
+            const volver = card.classList.contains('abierta');
+            const destino = volver ? document.querySelector('#journeyResults .jcard') : card;
+            toggleJourneyDetail(volver ? 0 : i, destino, true);
+            destino.querySelector('.jcard-main').focus({ preventScroll: true });
+        }
+
 
         // Peso de un itinerario para ordenar: llegar antes manda, pero andar
         // cuesta. Cada metro a pie por encima de 400 m pesa un segundo extra
@@ -6965,7 +7254,8 @@ window.PENA_CLIMA = function(it) {
             // entre variantes del mismo vehículo manda la comodidad: llegar antes,
             // pero cada metro a pie cuesta un segundo
             const coste = it => it.endTime + journeyWalkDist(it) * 1000;
-            const orden = [...its].sort((a, b) => coste(a) - coste(b) || sinR(a) - sinR(b));
+            const orden = [...its].sort((a, b) => Number(caminataLarga(a)) - Number(caminataLarga(b))
+                || (caminataLarga(a) && journeyWalkDist(a) - journeyWalkDist(b)) || coste(a) - coste(b) || sinR(a) - sinR(b));
             const quedan = [];
             for (const it of orden) {
                 const l = primero(it);
@@ -7002,7 +7292,7 @@ window.PENA_CLIMA = function(it) {
             let fin = null;
             for (const l of it.legs) {
                 if (l.startTime && l.endTime && l.endTime < l.startTime) return false;
-                if (l.startTime && fin != null && l.startTime < fin - 60000) return false;
+                if (l.startTime && fin != null && l.startTime < fin) return false;
                 if (l.endTime) fin = l.endTime;
             }
             return true;
@@ -7061,7 +7351,7 @@ window.PENA_CLIMA = function(it) {
                 if (!it._salto) return true;
                 const l = primerTramo(it), p = l && puntoSubida(l);
                 return !lista.some(o => {
-                    if (o._salto || tramos(o) !== 1) return false;
+                    if (o._salto || tramos(o) !== 1 || o.endTime > it.endTime || journeyWalkDist(o) > journeyWalkDist(it)) return false;
                     const m = primerTramo(o), q = m && puntoSubida(m);
                     return m && m.routeShortName === l.routeShortName && p && q && getDistance(p[0], p[1], q[0], q[1]) < 150;
                 });
@@ -7069,14 +7359,14 @@ window.PENA_CLIMA = function(it) {
             // sin duplicados (misma secuencia de líneas y paradas de subida)
             const sinDuplicados = lista => {
                 const seen = new Set();
-                return lista.filter(it => {
-                    const sig = it.legs.filter(l => l.transitLeg).map(l => (l.routeShortName || '') + '@' + (l.from ? (l.from.stopId || l.from.name || '') : '')).join('>');
+                return [...lista].sort((a, b) => journeyWalkDist(a) - journeyWalkDist(b)).filter(it => {
+                    const sig = it.endTime + '|' + it.legs.filter(l => l.transitLeg).map(l => (l.routeShortName || '') + '@' + (l.from ? (l.from.stopId || l.from.name || '') : '')).join('>');
                     if (seen.has(sig)) return false;
                     seen.add(sig);
                     return true;
                 });
             };
-            const remata = async lista => {
+            const remata = async (lista, parcial = false) => {
                 // lo que TMB tiene anulado hoy no sirve de ruta (y si no queda otra,
                 // al menos sale avisado en la tarjeta)
                 await Promise.race([tmbAvisos(), new Promise(r => setTimeout(r, 1200))]);
@@ -7094,8 +7384,17 @@ window.PENA_CLIMA = function(it) {
                 lista = await acercaFinales(dest, lista);
                 // lo que se anda, medido por la calle; con las horas rehechas, lo
                 // que ya no da tiempo cae
-                lista = (await caminatasReales(lista)).filter(it => itinCoherente(it, whenMs || Date.now()));
-                return unaPorVehiculo(lista);
+                const desde = whenMs || Date.now();
+                lista = await caminatasReales(lista);
+                if (!parcial && !lista.some(it => !caminataLarga(it) && itinCoherente(it, desde)))
+                    lista = await acortaCaminatas(lista, desde);
+                lista = lista.filter(it => itinCoherente(it, desde));
+                const cortas = descartaCaminatasEvitables(lista);
+                if (!cortas.length) return lista;
+                const principales = unaPorVehiculo(cortas).sort(ordenaRutas);
+                // No perder la alternativa antes de comparar ambas llegadas.
+                const ahorro = opcionAndando(principales[0], lista.filter(it => !cortas.includes(it)));
+                return ahorro ? [...principales, ahorro.it] : principales;
             };
 
             // El planner de TMB tarda de 3 a 5 s y lo demás va antes. Quien pida
@@ -7109,10 +7408,10 @@ window.PENA_CLIMA = function(it) {
                 const avanza = async () => {
                     if (dado || terminado) return;
                     const ya = hechos.flat().filter(it => it && it.legs && it.legs.some(l => l.transitLeg));
-                    if (!ya.length) return;
+                    if (!ya.length || ya.every(caminataLarga)) return;
                     dado = true;
-                    const lista = await remata(sinDuplicados(sinSaltosRepetidos(ya))).catch(() => []);
-                    if (!terminado && lista.length) alAvanzar(lista);
+                    const lista = await remata(sinDuplicados(sinSaltosRepetidos(ya)), true).catch(() => []);
+                    if (!terminado && lista.some(it => !caminataLarga(it))) alAvanzar(lista);
                 };
                 fuentes.forEach((p, i) => p.then(v => { hechos[i] = v || []; if (i === 0) avanza(); }));
                 setTimeout(avanza, 1500);
@@ -7161,53 +7460,77 @@ window.PENA_CLIMA = function(it) {
                 const relevos = await relayJourneys(origin, dest).catch(() => []);
                 its = [...its, ...relevos];
             }
-            // Intenta parchear caminatas largas (ej. Sants -> Maria Cristina) usando TMB
-            its = await (async (rutas) => {
-                for (const it of rutas) {
-                    if (!it._red) continue; // solo afecta a rutas ensambladas por RAPTOR (que no tienen metro)
-                    
-                    let i = 0;
-                    while (i < it.legs.length) {
-                        const leg = it.legs[i];
-                        if (leg.mode === 'WALK' && leg.distance > 800) {
-                            const pt1 = leg._pts[0];
-                            const pt2 = leg._pts[leg._pts.length - 1];
-                            if (!pt1 || !pt2) { i++; continue; }
-                            
-                            const d = new Date(leg.startTime);
-                            const p2 = n => String(n).padStart(2, '0');
-                            let url = `${RELAY}/tmb/v1/planner/plan` +
-                                `?fromPlace=${pt1[0]},${pt1[1]}&toPlace=${pt2[0]},${pt2[1]}` +
-                                `&mode=TRANSIT,WALK&numItineraries=1&locale=es` +
-                                `&date=${p2(d.getMonth()+1)}-${p2(d.getDate())}-${d.getFullYear()}&time=${p2(d.getHours())}:${p2(d.getMinutes())}`;
-                            
-                            try {
-                                const r = await fetch(url).then(x => x.json());
-                                if (r && r.plan && r.plan.itineraries && r.plan.itineraries[0]) {
-                                    const subIt = r.plan.itineraries[0];
-                                    if (subIt.legs.some(l => l.transitLeg)) {
-                                        // Verificar si no llegamos muy tarde para el siguiente vehículo
-                                        const sig = it.legs[i + 1];
-                                        if (!sig || subIt.endTime <= sig.startTime) {
-                                            // ¡Encaja! Insertar los sub-legs
-                                            it.legs.splice(i, 1, ...subIt.legs);
-                                            i += subIt.legs.length - 1;
-                                        }
-                                    }
-                                }
-                            } catch(e) {}
-                        }
-                        i++;
-                    }
-                }
-                return rutas;
-            })(its);
-
             return await remata(its);
             } finally { terminado = true; }
         }
 
         // Lo que se anda, por la calle de verdad: el servidor de rutas a pie de
+        // El enlace a pie puede no ser el mejor sitio para subir. Buscamos
+        // también en las siguientes paradas del MISMO viaje, con sus horas
+        // de paso. No extrapolar una frecuencia ni cambiar la salida elegida.
+        async function acortaEnlace(pie, anterior, siguiente, desde) {
+            const punto = (lugar, par) => lugar && Number.isFinite(lugar.lat) && Number.isFinite(lugar.lon)
+                ? lugar : par && { name: lugar && lugar.name, lat: par[0], lon: par[1] };
+            const inicio = punto(pie.from, pie._pts && pie._pts[0]);
+            const fin = punto(pie.to, pie._pts && pie._pts[pie._pts.length - 1]);
+            if (!inicio || !fin || !siguiente || !siguiente.transitLeg) return null;
+            const salida = anterior ? anterior.endTime : desde;
+            const destinos = [{ fin, tramo: siguiente }];
+            const paradas = siguiente._stops || [];
+            for (let i = 1; i < Math.min(4, paradas.length - 1); i++) {
+                const p = paradas[i];
+                if (!Number.isFinite(p.arrival) || p.arrival <= siguiente.startTime || p.arrival >= siguiente.endTime) continue;
+                if (getDistance(inicio.lat, inicio.lon, p.lat, p.lon) > 3500) continue;
+                const resto = paradas.slice(i);
+                destinos.push({ fin: p, tramo: { ...siguiente, from: { ...p }, startTime: p.arrival,
+                    duration: (siguiente.endTime - p.arrival) / 1000, _stops: resto,
+                    _pts: resto.map(s => [s.lat, s.lon]), intermediateStops: null, legGeometry: null } });
+            }
+            // Dejar margen para salir del andén y subir al siguiente transporte.
+            const margen = 60000;
+            const inicioBusqueda = salida + (anterior ? margen : 0);
+            const elige = async grupos => {
+                const opciones = grupos.flatMap((grupo, i) => grupo.filter(it =>
+                    it.legs.some(l => l.transitLeg) && it.endTime + margen <= destinos[i].tramo.startTime
+                    && journeyWalkDist(it) < pie.distance && !rutaCortada(it))
+                    .map(it => ({ ...it, siguiente: destinos[i].tramo })));
+                const medidas = await caminatasReales(opciones);
+                return medidas.filter(it => it.startTime >= salida && itinCoherente(it, salida)
+                    && it.endTime + margen <= it.siguiente.startTime && journeyWalkDist(it) < pie.distance
+                    && (!sinEscaleras() || !penaSinEscaleras(it)))
+                    .sort((a, b) => Number(caminataLarga(a)) - Number(caminataLarga(b))
+                        || journeyWalkDist(a) - journeyWalkDist(b) || a.endTime - b.endTime)[0];
+            };
+            const directos = await Promise.all(destinos.map(d => saltosTmb(inicio, d.fin, inicioBusqueda).catch(() => [])));
+            const corto = await elige(directos);
+            if (corto && !caminataLarga(corto)) return corto;
+            const plan = await planAt(inicio, fin, inicioBusqueda).catch(() => []);
+            return (await elige([directos[0].concat(plan), ...directos.slice(1)])) || corto;
+        }
+
+        async function acortaCaminatas(its, desde) {
+            const pedidos = new Map();
+            return Promise.all(its.map(async it => {
+                if (!caminataLarga(it)) return it;
+                const legs = it.legs.slice();
+                let cambio = false;
+                for (let i = legs.length - 2; i >= 0; i--) {
+                    const pie = legs[i], sig = legs[i + 1], ant = legs[i - 1];
+                    if (pie.transitLeg || !sig.transitLeg || !caminataLarga({ legs: [pie] })) continue;
+                    const key = JSON.stringify([pie.from, pie.to, pie._pts, ant && ant.endTime, sig.routeShortName, sig.startTime, sig.to, sig.endTime]);
+                    if (!pedidos.has(key)) pedidos.set(key, acortaEnlace(pie, ant, sig, desde).catch(() => null));
+                    const enlace = await pedidos.get(key);
+                    if (!enlace) continue;
+                    legs.splice(i, 2, ...enlace.legs, enlace.siguiente);
+                    cambio = true;
+                }
+                if (!cambio) return it;
+                const startTime = legs[0].startTime;
+                return { ...it, legs: fusionaCaminatas(legs), startTime, duration: (it.endTime - startTime) / 1000 };
+            }));
+        }
+
+
         // OpenStreetMap (Valhalla de FOSSGIS, con CORS) mide todas las caminatas
         // de las rutas compuestas en una sola petición (matriz de orígenes y
         // destinos). El OSRM de FOSSGIS se descartó: a la segunda petición
@@ -7681,7 +8004,7 @@ window.PENA_CLIMA = function(it) {
                 // sin transporte hasta la parada y a más de 2,5 km, no hay ruta:
                 // nadie se va andando media hora a coger el bus
                 if (!ups.length) return o.dist > 2500 ? [] : [it];
-                if (o.dist > 1200) return ups;
+                if (o.dist > 2500) return ups;
                 return [it, ...ups];
             }));
             const out = grupos.flat();
@@ -7895,23 +8218,17 @@ window.PENA_CLIMA = function(it) {
                 if (!d || d.dist <= 450 || lastTransit < 0) return [it];
                 const llegada = it.legs[lastTransit].endTime;
                 const directos = await saltosTmb({ ...d, name: d.name }, dest, llegada).catch(() => []);
-                const aPie = it.endTime;
                 const aPieMetros = it.legs.slice(lastTransit + 1).reduce((m, l) => m + (l.distance || 0), 0);
-                const aPieMin = Math.max(0, (aPie - llegada) / 60000);
                 // En Barcelona hay bus o metro para casi todo: acabar con 750 m a
                 // pie teniendo un bus que te deja a 200 m no es una ruta que
                 // ofrecer, y a quien le cuesta andar no le sirve. Vale lo que corta
                 // de verdad la caminata (250 m menos en total, o la tirada más
                 // larga en poco más de la mitad y un 15 % menos en total: un bus de
-                // una parada con 680 m a pie no arregla nada) sin llegar más tarde
-                // de lo que habrías tardado andando (seis minutos como poco). Y
-                // entre las que valen, cada metro a pie pesa: gana la de menos pasos
-                // si llega casi a la vez.
+                // una parada con 680 m a pie no arregla nada) aunque se llegue más tarde.
                 const pesoPie = x => x.endTime + journeyWalkDist(x) * 1000;
                 const vale = sal => (journeyWalkDist(sal) <= aPieMetros - 250 ||
                         (tiradaMaxMetros(sal) <= aPieMetros * 0.6 && journeyWalkDist(sal) <= aPieMetros * 0.85)) &&
-                    sal.endTime <= aPie + Math.max(6, aPieMin) * 60000 &&
-                    longestWalkMin(sal) <= MAX_WALK_MIN;
+                    !caminataLarga(sal);
                 let candidatos = [...directos];
                 // El planner tarda de 3 a 7 s por pregunta (desde las estaciones de
                 // FGC de Park Güell, siete): solo se le pregunta si los saltos
@@ -7936,8 +8253,8 @@ window.PENA_CLIMA = function(it) {
                             _egreso: true
                         };
                     });
-                // si algo te acerca, la caminata larga ya no se ofrece
-                return mejores.length ? mejores : [it];
+                // La alternativa original puede evitar una espera larga.
+                return [...mejores, it];
             }));
             const out = grupos.flat();
             out.sort((a, b) => a.endTime - b.endTime);
@@ -8618,8 +8935,8 @@ window.PENA_CLIMA = function(it) {
             // pesa, y la etiqueta tiene que decir la verdad
             const primeraLlegada = Math.min(...journeyItins.map(x => x.endTime));
             const etiquetaMejor = it => it.endTime <= primeraLlegada + 30000 ? t('⚡ Llega antes') : t('🚶 Menos a pie');
-            document.getElementById('journeyResults').innerHTML = journeyItins.map((it, i) => `
-                <div class="jcard ${i === 0 ? 'best' : ''}" style="--i:${i}">
+            document.getElementById('journeyResults').innerHTML = avisoAndandoHTML() + journeyItins.map((it, i) => `
+                <div ${it._ahorroPie ? 'id="walkOption"' : ''} class="jcard ${i === 0 ? 'best' : ''}" style="--i:${i}">
                     <div class="jcard-main" role="button" tabindex="0" aria-expanded="false" aria-controls="journey-detail-${i}"
                          onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}" onclick="toggleJourneyDetail(${i}, this.parentElement)">
                         <div class="jcard-top">
@@ -8657,6 +8974,29 @@ window.PENA_CLIMA = function(it) {
                 </div>`).join('') +
                 (parcial ? `<div class="jmas">🔄 ${esc(t('Buscando más opciones…'))}</div>` : '');
         }
+
+        function avisoAndandoHTML() {
+            const i = journeyItins.findIndex(it => it._ahorroPie);
+            if (i < 1) return '';
+            const it = journeyItins[i], base = journeyItins[0];
+            const { tramo, ahorro } = it._ahorroPie;
+            const nombre = tramo.to && tramo.to.name;
+            const hasta = nombre && !/^(destination|destino|destí)$/i.test(nombre) ? nombre : journeyDest.name;
+            const m = Math.round(tramo.distance);
+            const minutos = Math.max(1, Math.ceil(tramo.duration / 60));
+            const total = Math.round(journeyWalkDist(it));
+            const texto = t('Camina {d} m ({m} min) hasta {s}.', { d: m, m: minutos, s: hasta });
+            const suma = total > m ? t('{d} m a pie en total', { d: total }) : '';
+            return `<aside class="walk-choice">
+                <div class="walk-saving"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>
+                    ${esc(t('Puedes llegar {n} min antes', { n: ahorro }))}</div>
+                <p>${esc(tramo._aprox ? '≈ ' + texto : texto)}</p>
+                <div class="walk-times">${esc(t('Llegada prevista'))} <s>${fmtTime(base.endTime)}</s> → <b>${fmtTime(it.endTime)}</b></div>
+                ${suma ? `<small>${esc(suma)}</small>` : ''}
+                <button type="button" aria-expanded="false" aria-controls="walkOption" onclick="verOpcionAndando(${i})">${esc(t('Ver alternativa a pie'))}</button>
+            </aside>`;
+        }
+
 
         // Minutos de colchón al enlazar: lo que sobra entre bajarse del anterior
         // (andando hasta aquí) y la salida de este. Si va justo, más vale saberlo.
@@ -8754,6 +9094,12 @@ window.PENA_CLIMA = function(it) {
                 el.classList.remove('abierta');
                 el.querySelector('.jcard-main')?.setAttribute('aria-expanded', 'false');
             });
+            const btnPie = document.querySelector('.walk-choice button');
+            if (btnPie) {
+                const ver = !!it._ahorroPie && (!isOpen || forceOpen);
+                btnPie.setAttribute('aria-expanded', String(ver));
+                btnPie.textContent = t(ver ? 'Volver a la ruta con menos caminata' : 'Ver alternativa a pie');
+            }
             if (isOpen && !forceOpen) { routeLayer.clearLayers(); return; }
             cardEl.classList.add('abierta');
             cardEl.querySelector('.jcard-main')?.setAttribute('aria-expanded', 'true');
@@ -8967,8 +9313,8 @@ window.PENA_CLIMA = function(it) {
         }
 
         function renderWalkWarning() {
-            const minimo = Math.min(...pendingWalkItins.map(longestWalkMin));
-            const metros = Math.round(minimo * 80); // ~80 m/min de media
+            const minimo = longestWalkMin(pendingWalkItins[0]);
+            const metros = Math.round(tiradaMaxMetros(pendingWalkItins[0]));
             document.getElementById('journeySection').style.display = 'block';
             if (window.Sheet) window.Sheet.reveal();
             document.getElementById('journeyTitle').innerText = journeyDest.name;
@@ -9634,7 +9980,7 @@ window.PENA_CLIMA = function(it) {
             }
             
             const contextLines = stopContextCache[stopKeyStr];
-            if (currentStop && stopKey(currentStop) !== stopKeyStr) return; // cambió de parada
+            if (activeRoute || !currentStop || stopKey(currentStop) !== stopKeyStr) return; // cambió de parada
             
             contextLines.forEach(({ line, stops }) => {
                 if (!stops || stops.length < 2) return;
@@ -9876,6 +10222,15 @@ window.PENA_CLIMA = function(it) {
             const lat = pos.coords.latitude, lon = pos.coords.longitude;
             userPos = { lat, lon };
             const rt = activeTrip.rt;
+            // Solo en «voy a cogerlo»: un GPS próximo a la bajada no
+            // confirma el embarque ni da el viaje por terminado.
+            if (activeTrip.it._directoFijado && activeTrip.it._esperaOk &&
+                activeTrip.estado && activeTrip.estado.fase === 'espera') {
+                pintaMiPosicion(lat, lon, 'persona');
+                if (!activeTrip.lastProj) activeTrip.lastProj = projectOnRoute(rt, rt.pts[0][0], rt.pts[0][1]);
+                if (arState.open) updateArGuide();
+                return;
+            }
             let proj;
             if (activeTrip.maquina) {
                 const estado = Viaje.actualiza(activeTrip.maquina, {
@@ -9959,7 +10314,7 @@ window.PENA_CLIMA = function(it) {
             } else activeTrip.midePaso = null;
 
             if (aBordo) { activeTrip.follow = true; centraEnVisible(marcaPt); }
-            else if (activeTrip.follow) map.panTo(marcaPt, { animate: true, duration: .5 });
+            else if (activeTrip.follow && !window.salidaMapa) map.panTo(marcaPt, { animate: true, duration: .5 });
 
             const distToDest = getDistance(lat, lon, journeyDest.lat, journeyDest.lon);
             if (!activeTrip.arrived && (remDist < 25 || distToDest < 30)) { tripArrived(); return; }
@@ -10234,6 +10589,7 @@ window.PENA_CLIMA = function(it) {
             if (!activeTrip || !activeTrip.maquina) return;
             const li = activeTrip.it.legs.findIndex(l => l.transitLeg);
             activeTrip.estado = Viaje.confirmaEmbarque(activeTrip.maquina, li >= 0 ? li : undefined);
+            if (window.Espera) limpiaEspera();
             if (userPos) { pintaMiPosicion(userPos.lat, userPos.lon); centraEnVisible([userPos.lat, userPos.lon]); } // ya eres el tren, centrado
             if (activeTrip.lastProj) updateTripPanel(
                 Math.max(0, Math.min(1, activeTrip.lastProj.along / activeTrip.rt.total)),
@@ -10453,10 +10809,14 @@ window.PENA_CLIMA = function(it) {
             return true;
         }
         setInterval(avanzaEstimadoSinGps, 2000);
+        // En el andén el móvil puede estar inmóvil. El tren sigue avanzando.
+        setInterval(() => {
+            if (!document.hidden && activeTrip && enEspera()) pintaInterior();
+        }, 2000);
 
         // Sin GPS desde hace medio minuto: el panel avanza con el vehículo
         setInterval(async () => {
-            if (!activeTrip || !activeTrip.lastProj || activeTrip.arrived) return;
+            if (!activeTrip || !activeTrip.lastProj || activeTrip.arrived || enEspera()) return;
             const { it, rt, lastProj } = activeTrip;
             const li = rt.segLeg[lastProj.seg];
             const leg = it.legs[li];
@@ -11420,8 +11780,10 @@ window.PENA_CLIMA = function(it) {
             if (!it || !leg || !window.Fichas || !window.Vehiculos || !window.Vehiculos.etaDe) return null;
             const clave = it._vehClave;
             if (!clave) return null;
+            if (/^e:/.test(clave) && window.Estimados && window.Estimados.etaEnParada)
+                return window.Estimados.etaEnParada(clave, leg.from.name);
             const v = window.Vehiculos.etaDe(clave);
-            if (!v || !Number.isFinite(v.llegaEn) || v.llegaEn < Date.now() - 5000) return null;
+            if (!v || v.obsoleto || !Number.isFinite(v.llegaEn) || v.llegaEn < Date.now() - 5000) return null;
             const mia = String((leg.from || {}).name || '').toLowerCase().trim();
             const suya = String(v.siguiente || '').toLowerCase().trim();
             if (!mia || !suya) return null;
@@ -11476,7 +11838,10 @@ window.PENA_CLIMA = function(it) {
                 : (window.Vehiculos && window.Vehiculos.abreFicha);
             if (abre) setTimeout(() => { try { abre(clave); } catch {} }, 320);
         }
-        function limpiaEspera() { window.Espera = null; }
+        function limpiaEspera() {
+            if (window.salidaMapa && window.salidaMapa.viaje) sueltaSalidaMapa(window.salidaMapa);
+            window.Espera = null;
+        }
         // Primero la flota en vivo; si esa línea no publica posiciones (TMB y
         // AMB no lo hacen), el calculado de estimados.js.
         // Los vehículos calculados de una línea no están siempre en memoria:
@@ -11525,8 +11890,12 @@ window.PENA_CLIMA = function(it) {
             if (!it || !window.Vehiculos || !window.Vehiculos.etaDe) return null;
             const clave = it._vehClave;
             if (!clave) return null;
+            if (/^e:/.test(clave) && window.Estimados) {
+                const pos = window.Estimados.posicionDe(clave);
+                return pos && { ...pos, estimado: true };
+            }
             const v = window.Vehiculos.etaDe(clave);
-            if (!v || !Number.isFinite(v.lat) || !Number.isFinite(v.lon)) return null;
+            if (!v || v.obsoleto || !Number.isFinite(v.lat) || !Number.isFinite(v.lon)) return null;
             return v;
         }
 
@@ -11719,8 +12088,10 @@ window.PENA_CLIMA = function(it) {
             const aBordo = verdad ? verdad.aBordo
                 : fase === 'bordo' || fase === 'bajada' || (it.legs[liActual] && it.legs[liActual].transitLeg && li === liActual && fase !== 'espera' && fase !== 'pie');
             const deTramo = verdad && verdad.li === li ? verdad.paradas : [];
-            const futuras = deTramo.filter(p => p.along > proj.along + 40);
-            const pasadas = deTramo.filter(p => p.along <= proj.along + 40);
+            // Hasta subir, la referencia es el andén elegido. El GPS del
+            // teléfono, incluso si cae más adelante, no adelanta el viaje.
+            const futuras = aBordo ? deTramo.filter(p => p.along > proj.along + 40) : deTramo.slice(1);
+            const pasadas = aBordo ? deTramo.filter(p => p.along <= proj.along + 40) : deTramo.slice(0, 1);
             const n = futuras.length;
             // ventana: la actual/última pasada + próximas; la de bajada siempre visible
             let ventana = [...pasadas.slice(-1), ...futuras.slice(0, 5)];
@@ -11729,7 +12100,7 @@ window.PENA_CLIMA = function(it) {
             if (bajada && !ventana.includes(bajada) && aBordo) { ventana.push(bajada); hueco = n > 5; }
             if (!ventana.length) ventana = [{ nombre: leg.from.name, lat: leg.from.lat, lon: leg.from.lon, code: leg.from.stopCode || null, along: projectOnRoute(rt, leg.from.lat, leg.from.lon).along },
                                            { nombre: leg.to.name, lat: leg.to.lat, lon: leg.to.lon, code: leg.to.stopCode || null, ultima: true, along: projectOnRoute(rt, leg.to.lat, leg.to.lon).along }];
-            const proxima = futuras[0] || null;
+            const proxima = aBordo ? futuras[0] || null : ventana[0];
             const enlacesDe = p => {
                 const claveE = (p.code || p.nombre) + '|' + leg.routeShortName + '|' + (correspData ? 1 : 0) + (metroEstCache ? 1 : 0);
                 if (interiorEnlacesCache.has(claveE)) return interiorEnlacesCache.get(claveE);
@@ -11804,7 +12175,8 @@ window.PENA_CLIMA = function(it) {
                     // proyección está recortada al arranque de tu ruta y de
                     // verdad queda lejos, no ha llegado: ni se pinta en tu
                     // andén ni se finge que sí.
-                    const viene = !!(pv && pv.seg === 0 && pv.t <= 0 && pv.dist > topeV);
+                    const viene = !!(pv && ((pv.seg === 0 && pv.t <= 0 && pv.dist > topeV)
+                        || (etaEspera && etaEspera > Date.now() && pv.along < 40)));
                     if (viene) {
                         pctVehiculo = posicionVehiculoInterior(ventana, null, hueco,
                             { viene: true, falta: etaEspera != null ? etaEspera - Date.now() : null });
@@ -11837,9 +12209,15 @@ window.PENA_CLIMA = function(it) {
                   + `<b>${esc(vivoEspera.siguiente)}</b> · `
                   + window.Fichas.cuentaLargaHTML(etaSuya, 'pi-veh-cuenta') + '</div>'
                 : '';
+            // En espera reservamos una entrada para el tren antes del andén.
+            const persona = aBordo || (fase !== 'espera' && !it._esperaOk) ? '' : `<div class="pi-persona" role="img" aria-label="${esc(t('Espera en {x}', { x: leg.from.name }))}"
+                style="left:${50 / ventana.length}%"><svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 7 0 0 1 16 0v2Z"/></svg></div>`;
+            const sinPosicion = !aBordo && pctVehiculo == null && it._esperaOk
+                ? `<div class="pi-veh-aviso">${esc(leg.routeShortName || leg.mode)} · ${esc(t('Sin posición en directo'))}</div>` : '';
             const marcadorVehiculo = pctVehiculo == null ? '' :
                 `<div class="pi-vehiculo pi-vehiculo-${claveVeh}${activeTrip.sinGps ? ' estimado' : ''}${aBordo ? '' : ' ajeno'}" style="left:${pctVehiculo.toFixed(2)}%"${aBordo ? ' aria-hidden="true"' : ''}>${aBordo ? '<span class="pi-vehiculo-pulse"></span>' : ''}<span class="pi-vehiculo-core">${iconoVeh}</span></div>`;
-            const firma = [interiorManual ? 'manual' : 'auto', li, fase, n, proxima && proxima.nombre, ventana.map(p => p.nombre + '@' + horaDe(p)).join('|'), omitida ? horaDe(omitida) : '', llegada, banda,
+            const firma = [aBordo, pctVehiculo != null, interiorManual ? 'manual' : 'auto', li, fase, n, proxima && proxima.nombre, ventana.map(p => p.nombre + '@' + horaDe(p)).join('|'), omitida ? horaDe(omitida) : '', llegada, banda,
                 // La cuenta lleva dentro la hora de llegada: si la fuente la
                 // mueve y no repintamos, el número sigue bajando desde la
                 // vieja y se nos va de las manos.
@@ -11864,8 +12242,8 @@ window.PENA_CLIMA = function(it) {
                     <span class="pi-clock">${esc(fmtTime(Date.now()))}</span>
                     <button type="button" class="pi-close" onclick="cierraInterior()" aria-label="${esc(t('Cerrar vista interior'))}">✕</button>
                 </div>
-                <div class="pi-track" style="--pi-color:${color}"><div class="pi-rail"></div>${marcadorVehiculo}${nodos}</div>
-                ${avisoVeh}
+                <div class="pi-track${aBordo ? '' : ' esperando'}" style="--pi-color:${color}"><div class="pi-rail"></div>${persona}${marcadorVehiculo}${nodos}</div>
+                ${avisoVeh || sinPosicion}
                 <div class="pi-band${claseBanda}" role="status">${esc(banda)}${cuentaEspera}${!aBordo && it._esperaOk
                     ? ` <button type="button" class="pi-ok" onclick="confirmaEmbarqueOk()">${esc(t('OK · He subido al {l}', { l: leg.routeShortName || leg.mode }))}</button>` : ''}${aBordo && (n <= 1 || fase === 'bajada')
                     ? ` <button type="button" class="pi-ok" onclick="confirmaBajada()">${esc(t('He bajado'))}</button>` : ''}</div>`;
@@ -11873,7 +12251,7 @@ window.PENA_CLIMA = function(it) {
         }
 
         /* ===================== 16. MODO AR / CÁMARA ===================== */
-        // t("Siempre la mejor experiencia disponible"): cámara + brújula (AR) → solo cámara → lista.
+        // Cámara con rumbo absoluto o lista consultable sin sensores.
         const AR_HALF_FOV = 33; // grados visibles a cada lado del centro
         const arState = { open: false, stream: null, heading: null, stops: [], labels: new Map(),
                           watchId: null, timer: null, orientHandler: null, tier: null, destEl: null };
@@ -11890,7 +12268,7 @@ window.PENA_CLIMA = function(it) {
             const h = document.getElementById('arHint');
             if (!msg) { h.style.display = 'none'; return; }
             h.style.display = 'block';
-            if (h.innerText !== msg) h.innerText = msg; // se llama por fotograma
+            if (h.dataset.message !== msg) { h.dataset.message = msg; h.textContent = msg; } // se llama por fotograma
         }
 
         /* La AR SOLO se abre apretando su icono (orden de Josep): nada de
@@ -11901,56 +12279,87 @@ window.PENA_CLIMA = function(it) {
             arState.gen = (arState.gen || 0) + 1;
             const gen = arState.gen;
             arState.previoFoco = document.activeElement;
-            document.getElementById('arOverlay').style.display = 'block';
+            document.getElementById('arOverlay').style.display = 'flex';
             document.body.classList.add('ar-abierta');
             arState.open = true;
-            const btnCerrar = document.querySelector('.ar-close');
-            if (btnCerrar) btnCerrar.focus();
-            const fb = document.getElementById('arFallback');
-            fb.style.display = 'none'; fb.innerHTML = '';
-            document.getElementById('arTier').innerText = '…';
+            arState.timer = setInterval(() => {
+                if (document.hidden) return;
+                document.querySelectorAll('#arOverlay .ar-arrivals:not([hidden])').forEach(box => {
+                    if (box.hub) arLoadArrivals(box.hub, box);
+                });
+            }, 30000);
+            document.querySelector('.ar-close').focus();
+            arState.loading = true;
+            arState.reason = '';
+            document.getElementById('arVideo').hidden = false;
+            document.getElementById('arTools').hidden = true;
+            document.getElementById('arFallback').hidden = true;
+            document.getElementById('arScene').hidden = true;
             setArHint(t('Preparando cámara…'));
+            ensureArData();
 
-            const canCamera = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
-            const canOrient = typeof window.DeviceOrientationEvent !== 'undefined';
+            const canCamera = navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
+            const orientOk = canCamera && window.DeviceOrientationEvent && await enableOrientation(gen);
+            if (!arState.open || arState.gen !== gen) return;
 
-            ensureArData(); // en paralelo: GPS + paradas cercanas
-
-            const orientOk = canOrient ? await enableOrientation() : false;
-            if (!arState.open || gen !== arState.gen) return; // cerrado mientras pedía permiso
-
-            let cameraOk = false;
-            if (canCamera) {
+            if (orientOk) {
                 try {
-                    arState.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
-                    const v = document.getElementById('arVideo');
-                    v.srcObject = arState.stream;
-                    await v.play().catch(() => {});
-                    cameraOk = true;
-                } catch (e) { cameraOk = false; }
-                if (!arState.open || gen !== arState.gen) {
-                    if (arState.stream) { arState.stream.getTracks().forEach(tr => tr.stop()); arState.stream = null; }
+                    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+                    if (!arState.open || arState.gen !== gen) {
+                        stream.getTracks().forEach(track => track.stop());
+                        return;
+                    }
+                    arState.stream = stream;
+                    const video = document.getElementById('arVideo');
+                    video.srcObject = stream;
+                    await video.play();
+                    if (arState.gen !== gen) return;
+                    arState.tier = 'compass';
+                    stream.getVideoTracks()[0].addEventListener('ended', () => {
+                        if (arState.gen === gen) arListOnly(t('Cámara no disponible'));
+                    }, { once: true });
+                    setArView(false);
                     return;
+                } catch {
+                    if (arState.gen !== gen) return;
                 }
             }
-
-            if (cameraOk && orientOk) { arState.tier = 'compass'; document.getElementById('arTier').innerText = 'AR'; }
-            else if (cameraOk) { arState.tier = 'camera'; document.getElementById('arTier').innerText = t('Cámara'); }
-            else { arState.tier = 'list'; document.getElementById('arTier').innerText = t('Lista'); }
-
-            if (arState.tier === 'compass') {
-                setArHint(t('Apunta el móvil a tu alrededor 📡'));
-                setTimeout(() => { if (arState.open && arState.tier === 'compass') setArHint(null); }, 5000);
-            } else if (arState.tier === 'camera') {
-                setArHint(t('Sin brújula en este equipo: te muestro las paradas cercanas en lista.'));
-                arPanelFallback();
-            } else {
-                setArHint(t('Sin acceso a cámara: te muestro las paradas cercanas en lista.'));
-                arPanelFallback();
-            }
-
-            arLoop(); // bucle rAF: suaviza brújula y GPS y repinta a 60 fps
+            arListOnly(t(canCamera && !orientOk ? 'Brújula no disponible' : 'Cámara no disponible'));
         }
+
+        function arListOnly(reason) {
+            if (arState.stream) arState.stream.getTracks().forEach(track => track.stop());
+            document.getElementById('arVideo').srcObject = null;
+            arState.stream = null;
+            if (arState.orientHandler) {
+                window.removeEventListener('deviceorientationabsolute', arState.orientHandler, true);
+                window.removeEventListener('deviceorientation', arState.orientHandler, true);
+                arState.orientHandler = null;
+            }
+            arState.reason = reason;
+            arState.tier = 'list';
+            setArView(true);
+        }
+
+        function setArView(list) {
+            if (!arState.open || (!list && !arState.stream)) return;
+            arState.list = list;
+            if (arState.raf) cancelAnimationFrame(arState.raf);
+            if (arState.stream) arState.stream.getVideoTracks().forEach(track => track.enabled = !list);
+            document.getElementById('arVideo').hidden = list;
+            document.getElementById('arTools').hidden = arState.tier !== 'compass';
+            document.getElementById('arCameraBtn').setAttribute('aria-pressed', String(!list));
+            document.getElementById('arListBtn').setAttribute('aria-pressed', String(list));
+            document.getElementById('arCompass').hidden = list;
+            document.getElementById('arScene').hidden = list;
+            document.getElementById('arFallback').hidden = !list;
+            document.getElementById('arGuide').style.display = 'none';
+            arClearDock();
+            setArHint(null);
+            if (list) arPanelFallback();
+            else { document.getElementById('arFallback').replaceChildren(); arState.pos = null; arState.heading = null; arLoop(); }
+        }
+
 
         // Suavizado de sensores: media móvil circular del rumbo (adaptativa: giros
         // rápidos siguen rápido) y lerp de la posición GPS, a ritmo de fotograma
@@ -11996,10 +12405,10 @@ window.PENA_CLIMA = function(it) {
         }
 
         // Permiso + escucha de la orientación del dispositivo (brújula)
-        function enableOrientation() {
+        function enableOrientation(gen) {
             return new Promise(resolve => {
                 const attach = () => {
-                    if (!arState.open) { resolve(false); return; }
+                    if (!arState.open || arState.gen !== gen) { resolve(false); return; }
                     let done = false;
                     const handler = e => {
                         let h = null;
@@ -12007,14 +12416,11 @@ window.PENA_CLIMA = function(it) {
                             h = e.webkitCompassHeading; // iOS: ya es rumbo de brújula
                         } else if (typeof e.alpha === 'number' && e.alpha !== null) {
                             const isAbsolute = e.type === 'deviceorientationabsolute' || e.absolute === true;
-                            // En Android disparan AMBOS eventos con referencias distintas:
-                            // en cuanto llega uno absoluto (brújula real), los relativos
-                            // (giroscopio, referencia arbitraria) se ignoran para siempre
-                            if (isAbsolute) arState.hasAbsolute = true;
-                            else if (arState.hasAbsolute) return;
+                            // Un giróscopo relativo no sabe dónde está el norte.
+                            if (!isAbsolute) return;
                             h = cameraHeading(e.alpha, e.beta || 0, e.gamma || 0);
                         }
-                        if (h == null || isNaN(h)) return;
+                        if (!Number.isFinite(h) || h < 0) return;
                         arState.headingRaw = (h + 360) % 360; // el bucle rAF lo suaviza
                         if (!done) { done = true; resolve(true); }
                     };
@@ -12031,34 +12437,52 @@ window.PENA_CLIMA = function(it) {
         }
 
         async function ensureArData() {
-            let p;
-            try { p = await ensureOrigin(); }
-            catch (e) { setArHint(t('Necesito tu ubicación para situar las paradas.')); return; }
-            userPos = p;
-            if (nearbyStops && nearbyStops.length) {
-                arState.stops = arTrim(nearbyStops.map(s => ({ ...s, dist: getDistance(p.lat, p.lon, s.lat, s.lon) })));
+            const gen = arState.gen;
+            arState.loading = true;
+            arState.error = '';
+            if (arState.list) arPanelFallback();
+            try {
+                const p = await ensureOrigin();
+                if (gen !== arState.gen) return;
+                const nearby = arTrim((nearbyStops || []).map(s => ({ ...s, dist: getDistance(p.lat, p.lon, s.lat, s.lon) })));
+                const stops = nearby.length ? nearby : await gatherArStops(p.lat, p.lon);
+                if (gen !== arState.gen) return;
+                arState.stops = stops;
+                if (!stops.length) arState.error = t('No se han encontrado paradas a 300 m.');
+                if (arState.watchId == null && navigator.geolocation) {
+                    arState.watchId = navigator.geolocation.watchPosition(pos => {
+                        if (gen !== arState.gen) return;
+                        userPos = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+                        if (arState.list) arState.stops.forEach((s, i) => {
+                            const row = document.getElementById('arRow' + i);
+                            if (row) arDistance(row, s, userPos);
+                        });
+                    }, () => {}, { enableHighAccuracy: true, maximumAge: 2000 });
+                }
+            } catch {
+                if (gen !== arState.gen) return;
+                arState.error = userPos ? t('No se pudieron consultar las paradas.') : t('Necesito tu ubicación para situar las paradas.');
             }
-            if (!arState.stops.length) arState.stops = await gatherArStops(p.lat, p.lon);
-            if (arState.watchId == null && navigator.geolocation) {
-                arState.watchId = navigator.geolocation.watchPosition(
-                    pos => { userPos = { lat: pos.coords.latitude, lon: pos.coords.longitude }; },
-                    () => {}, { enableHighAccuracy: true, maximumAge: 2000 });
-            }
-            if (arState.tier === 'camera' || arState.tier === 'list') arPanelFallback();
+            if (gen !== arState.gen) return;
+            arState.loading = false;
+            if (arState.list) arPanelFallback();
         }
+
 
         async function gatherArStops(lat, lon) {
             const [busRes, metroRes] = await Promise.allSettled([findBusStops(lat, lon), getMetroStations()]);
             const bus = (busRes.status === 'fulfilled' ? busRes.value : []).map(s => ({ ...s, dist: getDistance(lat, lon, s.lat, s.lon) }));
             const metro = (metroRes.status === 'fulfilled' ? metroRes.value : []).map(s => ({ type: 'metro', id: s.id, name: s.name, lines: s.lines, lat: s.lat, lon: s.lon, dist: getDistance(lat, lon, s.lat, s.lon) }));
             const tram = TRAM_STOPS.map(([name, slat, slon, out, ret]) => ({ type: 'tram', name, out, ret, lat: slat, lon: slon, dist: getDistance(lat, lon, slat, slon) }));
-            return arTrim([...bus, ...metro, ...tram]);
+            const stops = arTrim([...bus, ...metro, ...tram]);
+            if (!stops.length && [busRes, metroRes].some(r => r.status === 'rejected')) throw new Error();
+            return stops;
         }
 
         // Menos ruido en AR: solo 300 m, sin paradas con el mismo nombre (nos quedamos
         // con la más cercana) y como mucho 7 — para no saturar la vista de la cámara
         const MODE_ORDER = { metro: 0, tram: 1, bus: 2 };
-        const MODE_RING = { bus: '#ff5a4d', metro: '#e1051e', tram: '#00a884' };
+        const MODE_RING = { bus: '#ffae65', metro: '#ff677f', tram: '#50dfb3', train: '#d8a2ff', fgc: '#ffc05c' };
 
         function arTrim(list) {
             // 1. filtra a 300 m y quita paradas con el mismo nombre (deja la más cercana)
@@ -12108,150 +12532,203 @@ window.PENA_CLIMA = function(it) {
             return [...pegadas, ...resto].slice(0, 7).sort((a, b) => a.dist - b.dist);
         }
 
+        function arSymbol(mode) {
+            const tipo = ({ train: 'tren', fgc: 'trenc', hbus: 'bus', cbus: 'bus', nap: 'bus' })[mode] || mode;
+            const glyph = (window.VehiculoDibujo || {})[tipo];
+            return `<span class="ar-symbol" aria-hidden="true" style="--ring:${MODE_RING[mode] || '#64c4ff'}">` +
+                (glyph ? `<svg viewBox="0 0 20 20">${glyph}</svg>` : esc(MODE_ICON[mode] || '•')) + '</span>';
+        }
+
+        function arDistance(row, hub, pos) {
+            const d = getDistance(pos.lat, pos.lon, hub.lat, hub.lon);
+            const text = fmtDist(d) + ' · ' + t('{n} min a pie', { n: Math.max(1, Math.ceil(d / (pasoMs() * 60))) });
+            const meta = row.querySelector('.ar-distance');
+            if (meta.textContent !== text) meta.textContent = text;
+        }
+
+        function arStopRow(hub, id) {
+            const row = document.createElement('div');
+            row.className = 'ar-stop';
+            row.id = id;
+            const modes = [...new Set(hub.modes.map(m => MODE_NAME[m]))].join(' · ');
+            row.innerHTML = `<button type="button" class="ar-summary" aria-expanded="false" aria-controls="${id}Arr">
+                ${arSymbol(hub.modes[0])}
+                <span class="ar-info"><span class="ar-modes">${esc(modes)}</span>
+                    <strong>${esc(hub.name)}</strong><span class="ar-distance"></span></span>
+                <span class="ar-action">${esc(t('Llegadas'))}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></span>
+                </button><div class="ar-arrivals" id="${id}Arr" role="status" hidden></div>`;
+            arDistance(row, hub, userPos);
+            row.querySelector('button').onclick = () => toggleArArrivals(hub, row);
+            return row;
+        }
+
+        function toggleArArrivals(hub, row) {
+            const box = row.querySelector('.ar-arrivals');
+            box.hidden = !box.hidden;
+            row.querySelector('button').setAttribute('aria-expanded', String(!box.hidden));
+            if (!arState.list) arState.pinned = box.hidden ? null : hub;
+            if (box.hidden) return;
+            box.hub = hub;
+            box.textContent = t('Consultando llegadas…');
+            if (arState.list) row.scrollIntoView({ block: 'nearest' });
+            arLoadArrivals(hub, box);
+        }
+
+        async function arLoadArrivals(hub, box) {
+            const request = box.request = {};
+            const initial = !box.children.length;
+            const results = await Promise.allSettled(hub.members.map(salidasDe));
+            if (!arState.open || !box.isConnected || box.hidden || box.request !== request) return;
+            box.innerHTML = hub.modes.map(mode => {
+                const deps = [];
+                let failed = false;
+                results.forEach((r, i) => {
+                    const stop = hub.members[i];
+                    if (stop.type !== mode) return;
+                    if (r.status !== 'fulfilled' || !Array.isArray(r.value)) { failed = true; return; }
+                    r.value.forEach(d => {
+                        if (d && Number.isFinite(d.arriveAt) && !d.enMarcha && d.arriveAt > Date.now() - 30000)
+                            deps.push({ d, stop });
+                    });
+                });
+                deps.sort((a, b) => a.d.arriveAt - b.d.arriveAt);
+                const head = `<div class="ar-grp-h">${esc(MODE_NAME[mode])}</div>`;
+                const note = failed ? t('No se pudieron consultar todas las llegadas.') : !deps.length ? t('Sin próximos pasos ahora') : '';
+                return head + deps.slice(0, 4).map(({ d, stop }) => {
+                    const color = /^#[a-f0-9]{3,8}$/i.test(d.color) ? d.color : '#56647b';
+                    const ink = /^#[a-f0-9]{3,8}$/i.test(d.textColor) ? d.textColor : '#fff';
+                    return `<div class="ar-dep"><b style="background:${color};color:${ink}">${esc(d.line)}</b>
+                        <span>${esc(d.dest || '')}${d.numeroTren ? '<small>' + esc(t('Tren {n}', { n: d.numeroTren })) + '</small>' : ''}${stop.name !== hub.name ? '<small>' + esc(stop.name) + '</small>' : ''}</span>
+                        <div class="ar-eta">${etaHTML(d.arriveAt, d.sched, d.caducado, d.enMarcha, d.obsoleto)}</div></div>`;
+                }).join('') + (note ? `<div class="ar-note">${esc(note)}</div>` : '');
+            }).join('');
+            if (arState.list && initial) box.parentElement.scrollIntoView({ block: 'nearest' });
+        }
+
+        function arClearDock() {
+            const dock = document.getElementById('arDock');
+            dock.hidden = true;
+            dock.replaceChildren();
+            arState.selected = arState.pinned = null;
+        }
+
+        function arSelect(hub) {
+            if (hub === arState.selected) return;
+            arClearDock();
+            if (!hub) return;
+            arState.selected = hub;
+            const dock = document.getElementById('arDock');
+            dock.replaceChildren(arStopRow(hub, 'arFocus'));
+            dock.hidden = false;
+        }
+
         function buildArLabel(hub) {
-            const el = document.createElement('div');
+            const el = document.createElement('button');
+            el.type = 'button';
             el.className = 'ar-label';
-            const multi = hub.modes.length > 1;
-            const badge = multi
-                ? `<div class="ar-cluster" style="border-color:${MODE_RING[hub.modes[0]] || '#fff'}">${hub.modes.map(m => `<span>${MODE_ICON[m]}</span>`).join('')}</div>`
-                : `<div class="ar-badge ${hub.modes[0]}">${MODE_ICON[hub.modes[0]] || '📍'}</div>`;
-            el.innerHTML = `${badge}
-                <div class="ar-mini"></div>
-                <div class="ar-label-card">
-                    <div class="ar-modes">${hub.modes.map(m => `<span class="ar-mchip ${m}">${MODE_ICON[m]} ${MODE_NAME[m]}</span>`).join('')}</div>
-                    <div class="ar-label-name">${esc(hub.name)}</div>
-                    <div class="ar-label-meta"></div>
-                    <div class="ar-label-arr" style="display:none"></div>
-                    <div class="ar-label-tap">${multi ? t('Toca para ver próximos transportes') : t('Toca para ver llegadas')}</div>
-                </div>`;
-            el.addEventListener('click', () => toggleArArrivals(hub, el));
+            el.setAttribute('aria-label', hub.name + ' · ' + t('Llegadas'));
+            el.innerHTML = arSymbol(hub.modes[0]) + '<span class="ar-mini"></span>';
+            el.onclick = () => {
+                arSelect(hub);
+                toggleArArrivals(hub, document.getElementById('arFocus'));
+                document.querySelector('#arFocus button').focus({ preventScroll: true });
+            };
             return el;
         }
 
-        async function toggleArArrivals(hub, el) {
-            const box = el.querySelector('.ar-label-arr');
-            if (box.dataset.open === '1') { box.style.display = 'none'; box.dataset.open = '0'; return; }
-            box.style.display = 'block'; box.dataset.open = '1'; box.innerHTML = '⏳';
-            // pide las salidas de cada parada del hub en paralelo y agrupa por modo
-            const results = await Promise.all(hub.members.map(async m => {
-                try {
-                    let deps = [];
-                    if (m.type === 'bus') deps = await fetchBusArrivals(m);
-                    else if (m.type === 'metro') deps = await fetchMetroArrivals(m);
-                    else deps = await fetchTramArrivals(m);
-                    return { type: m.type, deps };
-                } catch { return { type: m.type, deps: [] }; }
-            }));
-            const byMode = {};
-            results.forEach(({ type, deps }) => { (byMode[type] = byMode[type] || []).push(...deps); });
-            box.innerHTML = hub.modes.map(mode => {
-                const deps = (byMode[mode] || []).filter(d => d.arriveAt).sort((a, b) => a.arriveAt - b.arriveAt);
-                const head = `<div class="ar-grp-h">${MODE_ICON[mode]} ${MODE_NAME[mode]}</div>`;
-                if (!deps.length) return head + `<div class="ar-grp-e">${t('Sin próximos pasos ahora')}</div>`;
-                return head + deps.slice(0, 4).map(d =>
-                    `<div class="ar-dep"><span class="l" style="background:${d.color}">${esc(d.line)}</span>${d.mins <= 0 ? t('ahora') : d.mins + ' ' + t('min')} <small>${esc((d.dest || '').slice(0, 18))}</small></div>`).join('');
-            }).join('');
+        // Las etiquetas ocupan 98 × 46 px. Conservan la fila al girar y la
+        // parada enfocada siempre tiene hueco, incluso en apaisado.
+        function arLayout(items, width, height, focus) {
+            const rows = Math.floor(height / 56);
+            const used = [];
+            const order = Array.from({ length: rows }, (_, i) => i)
+                .sort((a, b) => Math.abs(a - (rows - 1) / 2) - Math.abs(b - (rows - 1) / 2));
+            items.sort((a, b) => Number(b.s === focus) - Number(a.s === focus) || a.dist - b.dist);
+            for (const v of items) {
+                const x = Math.max(52, Math.min(width - 52, width * (.5 + v.rel / (2 * AR_HALF_FOV))));
+                const fits = i => i >= 0 && i < rows && !used.some(p => p.i === i && Math.abs(p.x - x) < 105);
+                const i = fits(v.el._row) ? v.el._row : order.find(fits);
+                if (i == null || width < 104) { v.el.hidden = true; continue; }
+                used.push({ x, i });
+                v.el._row = i;
+                v.el.hidden = false;
+                v.el.style.transform = `translate3d(${(x - 49).toFixed(1)}px,${Math.round((i + .5) * height / rows) - 23}px,0)`;
+            }
         }
 
         function renderArScene() {
-            if (!arState.open) return;
-            const scene = document.getElementById('arScene');
-            const up = arState.pos || userPos; // posición suavizada por el bucle rAF
-            const haveCompass = up && arState.heading != null && arState.tier === 'compass';
-            document.getElementById('arReticle').style.display = haveCompass ? 'block' : 'none';
-
-            // asegura un elemento por parada y calcula cuáles caen en el campo de visión
-            const vis = [];
-            arState.stops.forEach((s, idx) => {
-                const id = 'ar_' + idx;
-                let el = arState.labels.get(id);
-                if (!el) { el = buildArLabel(s); arState.labels.set(id, el); scene.appendChild(el); }
-                if (!haveCompass) { el.style.display = 'none'; return; }
-                const rel = relAngle(bearingTo(up.lat, up.lon, s.lat, s.lon) - arState.heading);
-                // histéresis del borde: entra en el cono a ±(FOV+4)° pero no sale
-                // hasta ±(FOV+14)°, así no parpadea al oscilar justo en el límite
-                const limit = el._vis ? AR_HALF_FOV + 14 : AR_HALF_FOV + 4;
-                // v227: a bocajarro el rumbo es ruido puro -dos metros a un lado
-                // cambian el ángulo 90 grados-, así que una parada a menos de
-                // 30 m no se esconde por salirse del cono: la tienes encima.
-                const dAqui = getDistance(up.lat, up.lon, s.lat, s.lon);
-                const pegada = dAqui <= 30;
-                if (Math.abs(rel) > limit && !pegada) { el._vis = false; el.style.display = 'none'; return; }
-                el._vis = true;
-                // Si la tienes encima, su ángulo no significa nada: se coloca
-                // dentro del cono en vez de pegarse al borde de la pantalla.
-                const relUtil = pegada ? Math.max(-AR_HALF_FOV + 6, Math.min(AR_HALF_FOV - 6, rel)) : rel;
-                vis.push({ s, el, rel: relUtil, idx, dist: dAqui, pegada });
-            });
-            // borra etiquetas de paradas que ya no existen
-            const live = new Set(arState.stops.map((_, i) => 'ar_' + i));
-            arState.labels.forEach((el, id) => { if (!live.has(id)) { el.remove(); arState.labels.delete(id); } });
-
-            if (haveCompass) {
-                // Parada enfocada, con histéresis: mantiene el foco actual salvo que
-                // salga del cono o que otra lo mejore claramente (evita parpadeos)
-                let focus = null;
-                vis.forEach(v => { if (Math.abs(v.rel) <= 16 && (!focus || Math.abs(v.rel) < Math.abs(focus.rel))) focus = v; });
-                // la que pisas gana el foco: es la que vas a usar
-                const encima = vis.filter(v => v.pegada).sort((a, b) => a.dist - b.dist)[0];
-                if (encima) focus = encima;
-                const current = vis.find(v => 'ar_' + v.idx === arState.focusId);
-                if (current && Math.abs(current.rel) <= 19 && (!focus || Math.abs(focus.rel) > Math.abs(current.rel) - 5)) focus = current;
-                arState.focusId = focus ? 'ar_' + focus.idx : null;
-
-                vis.forEach(v => {
-                    const { el, rel, idx, dist } = v;
-                    const isFocus = v === focus;
-                    el.style.display = 'flex';
-                    el.classList.toggle('focus', isFocus);
-                    el.classList.toggle('compact', !isFocus);
-                    el.style.left = Math.max(7, Math.min(93, 50 + (rel / AR_HALF_FOV) * 50)) + '%';
-                    // fila estable por parada (no por orden visual): así no saltan al cruzarse
-                    el.style.top = (isFocus ? 56 : 28 + (idx % 3) * 12) + '%';
-                    el.style.opacity = String(Math.max(0.35, 1 - Math.abs(rel) / (AR_HALF_FOV + 12)));
-                    el.style.zIndex = String(isFocus ? 3000 : 1000 + Math.round(400 - dist));
-                    const distTxt = fmtDist(dist);
-                    const mini = el.querySelector('.ar-mini');
-                    if (mini.innerText !== distTxt) mini.innerText = distTxt; // sin escrituras por fotograma
-                    if (isFocus) {
-                        const meta = `a ${distTxt} · ${Math.max(1, Math.ceil(dist / (pasoMs() * 60)))} min 🚶`;
-                        const metaEl = el.querySelector('.ar-label-meta');
-                        if (metaEl.innerText !== meta) metaEl.innerText = meta;
-                    }
-                });
-                setArHint(focus ? null : t('Apunta a una parada para ver sus llegadas 🎯'));
+            const up = arState.pos || userPos;
+            const hdg = arState.heading;
+            if (hdg == null) return;
+            const degrees = Math.round(hdg) % 360;
+            if (arState.degrees !== degrees) {
+                arState.degrees = degrees;
+                const dirs = lang === 'en' ? 'N NE E SE S SW W NW' : 'N NE E SE S SO O NO';
+                document.getElementById('arTier').textContent = dirs.split(' ')[Math.round(degrees / 45) % 8] + ' ' + degrees + '°';
+                document.querySelector('#arCompass svg').style.transform = `rotate(${-degrees}deg)`;
             }
-
-            // Marcador flotante del destino
-            let de = arState.destEl;
-            if (journeyDest && haveCompass) {
-                if (!de) {
-                    de = document.createElement('div'); de.className = 'ar-label focus';
-                    de.innerHTML = `<div class="ar-badge" style="border-color:#ff375f">🎯</div>
-                        <div class="ar-label-card" style="border-color:#ff375f">
-                            <div class="ar-label-name">${esc(journeyDest.name)}</div>
-                            <div class="ar-label-meta ar-dest-dist"></div>
-                        </div>`;
-                    scene.appendChild(de); arState.destEl = de;
-                }
-                const rel = relAngle(bearingTo(up.lat, up.lon, journeyDest.lat, journeyDest.lon) - arState.heading);
-                de.querySelector('.ar-dest-dist').innerText = t('Destino · {d}', { d: fmtDist(getDistance(up.lat, up.lon, journeyDest.lat, journeyDest.lon)) });
-                if (Math.abs(rel) > AR_HALF_FOV + 6) de.style.display = 'none';
-                else { de.style.display = 'flex'; de.style.left = Math.max(7, Math.min(93, 50 + (rel / AR_HALF_FOV) * 50)) + '%'; de.style.top = '18%'; de.style.zIndex = '2500'; }
-            } else if (de) de.style.display = 'none';
-
             updateArGuide();
+            if (arState.loading || arState.error || !up) {
+                setArHint(arState.error || t('Buscando paradas cercanas…'));
+                if (arState.error) arRetry(document.getElementById('arHint'));
+                return;
+            }
+            const scene = document.getElementById('arScene');
+            const vis = [];
+            let closest = null;
+            for (const s of arState.stops) {
+                let el = arState.labels.get(s);
+                if (!el) { el = buildArLabel(s); arState.labels.set(s, el); scene.appendChild(el); }
+                const dist = getDistance(up.lat, up.lon, s.lat, s.lon);
+                const rel = relAngle(bearingTo(up.lat, up.lon, s.lat, s.lon) - hdg);
+                if (!closest || Math.abs(rel) < Math.abs(closest.rel)) closest = { rel, s };
+                // Histéresis en los bordes. A menos de 30 m el rumbo es ruido.
+                el._vis = dist <= 30 || Math.abs(rel) <= AR_HALF_FOV + (el._vis ? 14 : 4);
+                if (!el._vis) { el.hidden = true; continue; }
+                vis.push({ s, el, rel, dist });
+            }
+            const near = vis.filter(v => v.dist <= 30).sort((a, b) => a.dist - b.dist)[0];
+            const aimed = vis.sort((a, b) => Math.abs(a.rel) - Math.abs(b.rel))[0];
+            const prior = vis.find(v => v.s === arState.selected);
+            const best = near || (prior && Math.abs(prior.rel) <= Math.abs(aimed.rel) + 5 ? prior : aimed);
+            arSelect(arState.pinned || (best && best.s) || null);
+            if (arState.selected) arDistance(document.getElementById('arFocus'), arState.selected, up);
+            setArHint(arState.selected || !closest ? null :
+                t(closest.rel < 0 ? 'Gira a la izquierda hacia {s}' : 'Gira a la derecha hacia {s}', { s: closest.s.name }));
+            for (const { s, el, dist } of vis) {
+                el.classList.toggle('focus', s === arState.selected);
+                const mini = el.lastElementChild, text = fmtDist(dist);
+                if (mini.textContent !== text) mini.textContent = text;
+            }
+            let de = arState.destEl;
+            if (journeyDest) {
+                if (!de) {
+                    de = arState.destEl = document.createElement('div');
+                    de.className = 'ar-dest';
+                    scene.prepend(de);
+                }
+                const rel = relAngle(bearingTo(up.lat, up.lon, journeyDest.lat, journeyDest.lon) - hdg);
+                de.hidden = Math.abs(rel) > AR_HALF_FOV + 6;
+                const text = t('Destino · {d}', { d: fmtDist(getDistance(up.lat, up.lon, journeyDest.lat, journeyDest.lon)) }) + ' · ' + journeyDest.name;
+                if (de.textContent !== text) de.textContent = text;
+                const half = de.offsetWidth / 2;
+                de.style.left = Math.max(half, Math.min(scene.clientWidth - half, scene.clientWidth * (.5 + rel / (2 * AR_HALF_FOV)))) + 'px';
+            } else if (de) de.hidden = true;
+            scene.classList.toggle('con-destino', !!de && !de.hidden);
+            arLayout(vis, scene.clientWidth, scene.clientHeight - (de && !de.hidden ? 44 : 0), arState.selected);
         }
+
 
         // Flecha grande que apunta al siguiente punto del trayecto activo
         function updateArGuide() {
             const g = document.getElementById('arGuide');
             if (!arState.open) return;
             const up = arState.pos || userPos; // posición suavizada
-            if (!activeTrip || arState.heading == null || arState.tier !== 'compass' || !up) { g.style.display = 'none'; return; }
+            if (arState.list || !activeTrip || arState.heading == null || arState.tier !== 'compass' || !up) { g.style.display = 'none'; return; }
             const rt = activeTrip.rt;
             const proj = projectOnRoute(rt, up.lat, up.lon);
             const leg = activeTrip.it.legs[rt.segLeg[proj.seg]];
+            if (!(leg && leg.to && leg.to.lat) && !journeyDest) { g.style.display = 'none'; return; }
             let target = leg && leg.to && leg.to.lat ? [leg.to.lat, leg.to.lon] : [journeyDest.lat, journeyDest.lon];
             const rel = relAngle(bearingTo(up.lat, up.lon, target[0], target[1]) - arState.heading);
             const dist = getDistance(up.lat, up.lon, target[0], target[1]);
@@ -12262,15 +12739,39 @@ window.PENA_CLIMA = function(it) {
             if (tEl.innerText !== txt) tEl.innerText = txt;
         }
 
-        function arPanelFallback() {
-            const fb = document.getElementById('arFallback');
-            fb.innerHTML = arState.stops.length
-                ? `<h3>📍 ${esc(t('Paradas a tu alrededor'))}</h3>` + arState.stops.map(h =>
-                    `<div class="ar-fb-stop"><span style="font-size:20px; white-space:nowrap">${h.modes.map(m => MODE_ICON[m]).join(' ')}</span><div><b>${esc(h.name)}</b><br><small>${h.modes.map(m => MODE_NAME[m]).join(' · ')}</small></div><span class="d">${fmtDist(h.dist)}</span></div>`).join('')
-                : `<h3>${t('Buscando paradas cercanas…')}</h3>`;
-            fb.style.display = 'flex';
+        function arRetry(parent) {
+            if (parent.querySelector('button')) return;
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'ar-retry';
+            button.textContent = t('Reintentar');
+            button.onclick = () => ensureArData();
+            parent.appendChild(button);
         }
 
+        function arPanelFallback() {
+            const fb = document.getElementById('arFallback');
+            fb.replaceChildren();
+            const note = document.createElement('div');
+            note.className = 'ar-note';
+            note.setAttribute('role', 'status');
+            note.textContent = arState.loading ? t('Buscando paradas cercanas…') :
+                arState.error || [t('A menos de 300 m'), arState.reason].filter(Boolean).join(' · ');
+            fb.appendChild(note);
+            if (arState.error) arRetry(note);
+            if (!arState.loading) arState.stops.forEach((s, i) => fb.appendChild(arStopRow(s, 'arRow' + i)));
+            fb.scrollTop = 0;
+        }
+
+        document.addEventListener('keydown', e => {
+            if (!arState.open || e.key !== 'Tab') return;
+            const buttons = [...document.querySelectorAll('#arOverlay button')].filter(el => el.getClientRects().length);
+            const first = buttons[0], last = buttons[buttons.length - 1];
+            if (!buttons.includes(document.activeElement) || document.activeElement === (e.shiftKey ? first : last)) {
+                e.preventDefault();
+                (e.shiftKey ? last : first).focus();
+            }
+        });
         document.addEventListener('keydown', e => { if (e.key === 'Escape' && arState.open) closeAR(); });
         function closeAR() {
             // Salir no puede depender de que la limpieza salga bien: primero
@@ -12299,9 +12800,12 @@ window.PENA_CLIMA = function(it) {
             seguro(() => { document.getElementById('arVideo').srcObject = null; });
             seguro(() => arState.labels.forEach(el => el.remove())); arState.labels.clear();
             if (arState.destEl) { seguro(() => arState.destEl.remove()); arState.destEl = null; }
-            seguro(() => { document.getElementById('arScene').innerHTML = ''; });
+            seguro(() => arClearDock());
+            arState.stops = [];
+            arState.tier = arState.degrees = null;
+            arState.list = false;
             seguro(() => { document.getElementById('arGuide').style.display = 'none'; });
-            seguro(() => { document.getElementById('arFallback').style.display = 'none'; });
+            seguro(() => { document.getElementById('arFallback').replaceChildren(); });
             arState.heading = null;
             seguro(() => { if (arState.previoFoco && arState.previoFoco.focus) arState.previoFoco.focus(); });
         }
