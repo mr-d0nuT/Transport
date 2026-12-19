@@ -1015,6 +1015,21 @@
         return null;
     }
 
+    // Leaflet redondea el ancla al píxel entero. A zoom de ciudad eso
+    // deja quieto el dibujo varios fotogramas y luego lo mueve de golpe.
+    // Reponer solo el residuo de la proyección en pantalla (±0,5 px).
+    // translate no pisa el transform del zoom ni la posición de la guía.
+    function ajustaPixel(m, el, ll) {
+        if (!m || !m.project || !el || !el.style) return;
+        const p = m.project(ll);
+        el.style.translate = (p.x - Math.round(p.x)) + 'px ' + (p.y - Math.round(p.y)) + 'px';
+    }
+
+    function mueveMarcador(marker, pos) {
+        marker.setLatLng(pos);
+        ajustaPixel(elMapa(), marker.getElement && marker.getElement(), marker.getLatLng());
+    }
+
     // La coordenada sobre la vía tiene sentido incluso en curvas. Conservar
     // el sentido solo dentro del mismo trozo, línea y destino. Un retroceso
     // corto y aislado suele ser ruido, pero dos lecturas independientes
@@ -1120,18 +1135,16 @@
             // dato solo se rejuvenece si consta parado (la coordenada
             // repetida confirma la parada); en marcha, repetir coordenada
             // es caché o túnel y la ficha debe envejecer.
-            if (mismoCrudo) {
+            // Al confirmarse la parada durante el arco, rehacer solo
+            // lo que queda desde la pantalla. Cambiar m1 a mitad de
+            // curva desplazaría el icono sin haber transcurrido tiempo.
+            const frena = v.parado && !vivo.datos.parado && !vivo.llegado;
+            if (mismoCrudo && !frena) {
                 vivo.firmaDato = firma;
                 vivo.retroceso = false;
                 if (v.parado) {
                     vivo.datoDesde = ahoraMs;
                     vivo.sentido = 0;
-                    // Confirmación de parada sin cambiar coordenada. Acabar
-                    // el arco pendiente con frenada, sin reiniciar el viaje.
-                    if (!vivo.datos.parado && !vivo.llegado) {
-                        vivo.m1 = 0;
-                        vivo.velFin = 0;
-                    }
                 }
                 if (iconoCambia(vivo.datos, v)) { vivo.marker.setIcon(icono(v)); tapa(vivo.marker); }
                 registraSalida(vivo, v);
@@ -1183,7 +1196,7 @@
                 // (geometría recién registrada), se encaja ya en vez de
                 // viajar fuera y saltar en el primer frame.
                 de = [camino.pts[0][0], camino.pts[0][1]];
-                if (distM(p.lat, p.lng, de[0], de[1]) > 25) vivo.marker.setLatLng(de);
+                if (distM(p.lat, p.lng, de[0], de[1]) > 25) mueveMarcador(vivo.marker, de);
             }
             const largo = camino ? camino.largo : distIcono;
             // Directo (encajar sin deslizar) solo cuando deslizar mentiría:
@@ -1242,7 +1255,7 @@
             vivo.durAnterior = vivo.dur;
             vivo.t0 = directo ? ahora - vivo.dur : ahora;
             vivo.llegado = directo;
-            if (directo) vivo.marker.setLatLng(a);
+            if (directo) mueveMarcador(vivo.marker, a);
             else arrancaDesliza();
             if (iconoCambia(vivo.datos, v)) { vivo.marker.setIcon(icono(v)); tapa(vivo.marker); }
             registraSalida(vivo, v);
@@ -1308,11 +1321,11 @@
             const k = perfilDesliza(kBruta, v.m0, v.m1);
             if (v.camino && window.SobreLinea && window.SobreLinea.enArco) {
                 const q = window.SobreLinea.enArco(v.camino, v.camino.largo * k);
-                v.marker.setLatLng([q.lat, q.lon]);
+                mueveMarcador(v.marker, [q.lat, q.lon]);
             } else {
                 const lat = v.de[0] + (v.a[0] - v.de[0]) * k;
                 const lon = v.de[1] + (v.a[1] - v.de[1]) * k;
-                v.marker.setLatLng([lat, lon]);
+                mueveMarcador(v.marker, [lat, lon]);
             }
             if (kBruta >= 1) v.llegado = true;
             else moviendo = true;
@@ -1637,7 +1650,10 @@
         const estaciones = (window.Paradas && window.Paradas.puntosPantalla)
             ? window.Paradas.puntosPantalla() : [];
         const pts = todos.map(item => {
-            const p = m.latLngToContainerPoint(item.marker.getLatLng());
+            const ll = item.marker.getLatLng();
+            // También se reparten al cambiar el zoom y al recrear iconos.
+            ajustaPixel(m, item.el, ll);
+            const p = m.latLngToContainerPoint(ll);
             return { ...item, x: p.x, y: p.y };
         });
         const RADIO = 42;
@@ -1772,7 +1788,7 @@
     }
 
     window.Vehiculos = {
-        enciende,
+        enciende, mueveMarcador,
         claveParaParada, etaEnParada,
         aplicaCapas,
         refresca: tira,

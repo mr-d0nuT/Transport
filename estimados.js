@@ -18,7 +18,10 @@
     // Tope de un ciclo entero: una sonda colgada no secuestra `pidiendo`
     // para siempre. Ajustable con window.ESTIMADOS_PLAZO_MS (ver refresca).
     const PLAZO_DURO = 25000;
-    const DESLIZA = 29500;    // avance continuo y lineal sobre el trazado
+    const DESLIZA = 29500;    // ventana de corrección entre sondas
+    // Cubrir el medio segundo hasta el sondeo y hasta 2 s de latencia.
+    // Si la respuesta se pierde, no seguir extrapolando el recorrido.
+    const FIN_AVANCE = REFRESCO + 2000;
     const ZOOM_MIN = 13;      // más lejos no se distingue una parada de otra
     const SONDAS_METRO = 5;
     const SONDAS_BUS = 5;
@@ -353,7 +356,10 @@
     function posicionAnimada(x, ms) {
         const r = x.reloj || x.r, v = x.datos;
         if (ms <= 0) return x.uDe;
-        if (ms >= DESLIZA) return x.uA;
+        if (ms >= DESLIZA) {
+            if (v.parado || v.obsoletoRele || x.uA <= x.uDe) return x.uA;
+            return conElReloj(r, x.uA, Math.min(ms, FIN_AVANCE) - DESLIZA);
+        }
         const base = Math.min(v.u, v.uCrudo ?? v.u);
         let u;
         if (base <= x.uDe) {
@@ -369,6 +375,7 @@
     // --- reconstrucción continua del trazado de cada línea ------------------
     const TRAZO = new Map();
     const CAMINO_PAR = new Map();
+    const ANCLAS = new Map();
     let trazoSello = -1, capaTrazado = null;
 
     // En Leaflet getLayers() construye una lista de TODA la red. Comprobar
@@ -378,7 +385,7 @@
         const n = red && red.getLayers ? red.getLayers().length : -1;
         if (red !== capaTrazado || n !== trazoSello) {
             TRAZO.clear();
-            CAMINO_PAR.clear();
+            CAMINO_PAR.clear(); ANCLAS.clear();
             trazoSello = n;
             capaTrazado = red;
         }
@@ -502,11 +509,13 @@
     // Guinardó o líneas partidas en N tramos de MultiLineString).
     function tramoVia(linea, modo, a, b) {
         const llave = `${modo || ''}:${String(linea || '').toUpperCase()}:${a[1].toFixed(5)},${a[2].toFixed(5)}>${b[1].toFixed(5)},${b[2].toFixed(5)}`;
-        if (CAMINO_PAR.has(llave) && capaTrazado === (window.Red && window.Red.capa))
-            return CAMINO_PAR.get(llave);
-        revisaTrazado();
+        if (capaTrazado !== (window.Red && window.Red.capa)) revisaTrazado();
+        if (CAMINO_PAR.has(llave)) return CAMINO_PAR.get(llave);
         const trozos = trazosDe(linea, modo);
-        if (!trozos) return null;
+        if (!trozos) {
+            CAMINO_PAR.set(llave, null);
+            return null;
+        }
 
         const recto = mts({ lat: a[1], lng: a[2] }, { lat: b[1], lng: b[2] });
         const tope = recto * 3.6 + 450;
@@ -630,14 +639,21 @@
         const a = PARADA.get(r.stops[j]), b = PARADA.get(r.stops[j + 1]);
         if (!a) return null;
         if (!b) return [a[1], a[2]];
-        if (u >= r.stops.length - 1) return pegaAlTrazado([b[1], b[2]], linea, modo);
+        if (u >= r.stops.length - 1) return anclaParada(b, linea, modo);
         // fracción de arco con parada/aceleración/frenada, no fracción cruda
         const g = fraccionArco(f, r.times[j], modo);
         const via = porLaVia(linea, modo, a, b, g);
         if (via) return via;
         // Sin conexión fiable no proyectar la cuerda sobre ramales
         // distintos. Mantener la última parada hasta alcanzar la siguiente.
-        return pegaAlTrazado([a[1], a[2]], linea, modo);
+        return anclaParada(a, linea, modo);
+    }
+
+    function anclaParada(p, linea, modo) {
+        if (capaTrazado !== (window.Red && window.Red.capa)) revisaTrazado();
+        const clave = [modo, linea, p[1], p[2]].join('|');
+        if (!ANCLAS.has(clave)) ANCLAS.set(clave, pegaAlTrazado([p[1], p[2]], linea, modo));
+        return ANCLAS.get(clave);
     }
 
     // v216: pega sobre los trozos ya cacheados por trazosDe (antes recorría
@@ -656,7 +672,7 @@
     }
     if (typeof window !== 'undefined' && window.addEventListener) {
         window.addEventListener('redlista', () => {
-            TRAZO.clear(); CAMINO_PAR.clear(); trazoSello = -1;
+            TRAZO.clear(); CAMINO_PAR.clear(); ANCLAS.clear(); trazoSello = -1;
         });
     }
 
@@ -879,7 +895,7 @@
         if (saltoBrusco) {
             // Si el id se reutiliza, no recorrer la ruta anterior ni
             // quedarse congelado hasta el siguiente sondeo.
-            ya.marker.setLatLng(v.pos);
+            mueveMarcador(ya.marker, v.pos);
             ya.de = v.pos; ya.a = v.pos;
             ya.uDe = v.u; ya.uA = destinoDesliza(r, v, v.u); ya.uActual = v.u;
             ya.t0 = Date.now(); ya.llegado = false;
@@ -895,6 +911,29 @@
         ya.t0 = Date.now();
         ya.llegado = false;
         arrancaDesliza();
+    }
+
+    function mueveMarcador(marker, pos) {
+        if (window.Vehiculos && window.Vehiculos.mueveMarcador)
+            window.Vehiculos.mueveMarcador(marker, pos);
+        else marker.setLatLng(pos);
+    }
+
+    // La etiqueta también avanza entre sondeos. Cambiar solo el texto,
+    // sin reconstruir el icono ni alterar las horas usadas por la guía.
+    function actualizaCuenta(x, ahora) {
+        const v = x.datos;
+        if (v.parado || v.obsoletoRele || ahora < x.proximaCuenta) return;
+        x.proximaCuenta = ahora + 1000;
+        const el = x.marker.getElement && x.marker.getElement();
+        const etiqueta = el && el.querySelector && el.querySelector('.veh-t');
+        if (!etiqueta) return;
+        const prox = v.proximas.find(p => p.en > ahora);
+        const texto = prox ? relojPill((prox.en - ahora) / 60000) : '';
+        if (etiqueta.textContent !== texto) {
+            etiqueta.textContent = texto;
+            x.firma = null; // reconciliar con la lectura siguiente
+        }
     }
 
     function arrancaDesliza() {
@@ -913,11 +952,11 @@
             if (x.llegado) return;
             if (window.Capas && (!window.Capas.on(x.datos.modo)
                 || (window.Capas.lineaOn && !window.Capas.lineaOn(x.datos.modo, x.datos.linea)))) return;
-            const k = Math.min(1, (ahora - x.t0) / DESLIZA);
+            const ms = ahora - x.t0;
             let pos = null;
             const tabla = TABLA[x.red];
             if (tabla && tabla.par && x.r && x.uDe != null && x.uA != null && x.uA >= x.uDe) {
-                const uAct = Math.max(x.uActual, posicionAnimada(x, ahora - x.t0));
+                const uAct = Math.max(x.uActual, posicionAnimada(x, ms));
                 x.uActual = uAct;
                 pos = puntoDe(tabla.par, x.reloj, uAct, x.datos.linea, x.datos.modo);
             }
@@ -926,9 +965,10 @@
             // refresco (siempre sobre su línea pintada).
             if (pos) {
                 const anterior = x.marker.getLatLng();
-                if (anterior.lat !== pos[0] || anterior.lng !== pos[1]) x.marker.setLatLng(pos);
+                if (anterior.lat !== pos[0] || anterior.lng !== pos[1]) mueveMarcador(x.marker, pos);
             }
-            if (k >= 1) { x.llegado = true; x.uActual = x.uA; }
+            actualizaCuenta(x, ahora);
+            if (ms >= FIN_AVANCE || x.uActual >= x.r.stops.length - 1) x.llegado = true;
             else moviendo = true;
         });
         if (ahora - ultimoReparto > 320 && typeof window.reparteVehiculos === 'function') {
@@ -1335,17 +1375,17 @@
     // contiguas. Nunca combinar matrículas ausentes, recorridos distintos,
     // relojes obsoletos ni vueltas ambiguas de una línea circular.
     function acotaEntreSondas(grupo) {
-        const c = grupo[0];
+        const c = grupo.find(x => x.v.seg >= 0 && !x.v.obsoletoRele);
+        if (!c || !c.k) return null;
         const { r, k, v } = c;
-        if (v.obsoletoRele || v.seg < 0 || !k) return c;
         const previo = grupo.find(x => x.r === r && x.k === k - 1
             && !x.v.obsoletoRele && x.v.seg <= 0);
-        if (!previo || [k - 1, k].some(i => r.stops.lastIndexOf(r.stops[i]) !== i)) return c;
+        if (!previo || [k - 1, k].some(i => r.stops.lastIndexOf(r.stops[i]) !== i)) return null;
         const min = (v.at - previo.v.at) / 60000;
         const previsto = r.acum[k] - r.acum[k - 1];
         // Una pareja incompatible puede ser otro viaje con el mismo id.
         // Mantener el horario si la velocidad se saldría del doble o la mitad.
-        if (min < Math.max(0.4, previsto / 2) || min > previsto * 2) return c;
+        if (min < Math.max(0.4, previsto / 2) || min > previsto * 2) return null;
         const times = r.times.slice();
         times[k - 1] = min;
         c.reloj = { stops: r.stops, times };
@@ -1373,17 +1413,14 @@
                 porId.get(v.clave).push(c);
             } else if (u >= 0) candidatos.push(c);
         }
-        // Primero datos frescos, luego la llegada futura más próxima.
-        // Si solo quedan sondas pasadas interesa la más reciente, no la más antigua.
+        // En ausencia de pareja fiable, preferir la hora más cercana al
+        // presente. Una parada recién pasada pesa más que una a 15 min.
         const prioridad = (a, b) => Number(!!a.v.obsoletoRele) - Number(!!b.v.obsoletoRele)
-            || Number(a.v.seg < 0) - Number(b.v.seg < 0)
-            || Math.abs(a.v.seg) - Math.abs(b.v.seg);
+            || Math.abs(a.v.seg) - Math.abs(b.v.seg)
+            || Number(a.v.seg < 0) - Number(b.v.seg < 0);
         for (const grupo of porId.values()) {
             grupo.sort(prioridad);
-            const c = acotaEntreSondas(grupo);
-            // Una predicción futura anterior a la salida no debe borrar
-            // una observación válida si el tramo no pudo acotarse.
-            const valido = c.u >= 0 ? c : grupo.find(x => x.u >= 0);
+            const valido = acotaEntreSondas(grupo) || grupo.find(x => x.u >= 0);
             if (valido) candidatos.push(valido);
         }
         candidatos.sort(prioridad);
@@ -1393,7 +1430,7 @@
         // diferencias entre el horario GTFS y el tráfico real del día.
         const unicos = [];
         for (const c of candidatos) {
-            c.posPrelim = puntoDe(c.tabla.par, c.r, c.u, c.v.linea, c.v.modo);
+            c.posPrelim = puntoDe(c.tabla.par, c.reloj || c.r, c.u, c.v.linea, c.v.modo);
             const dup = unicos.find(x => esDuplicado(x, c));
             if (!dup) { unicos.push(c); continue; }
             // Mismo vehículo con y sin matrícula: se conserva la posición
@@ -1464,7 +1501,10 @@
             const ya = vivos.get(v.clave);
             const mismaRuta = ya && ya.r === ruta && ya.u != null;
             if (mismaRuta) {
-                const uReloj = conElReloj(ya.reloj || r, ya.u, Date.now() - (ya.uSello || Date.now()));
+                // Una demora mantenida no acumula avance en un reloj ficticio.
+                // La referencia de la corrección es el último plan mostrado.
+                const ms = Date.now() - ya.uSello;
+                const uReloj = posicionAnimada(ya, ms);
                 u = limitaCorreccion(u, uReloj);
                 // v192: si la estimación nueva va por detrás (retraso
                 // creciente), el icono se queda quieto esperando a que

@@ -14,7 +14,7 @@ const ctx = {
     addEventListener: (tipo, fn) => { eventos[tipo] = fn; },
     map: { getZoom: () => 16, on() {} },
     L: {
-        layerGroup: () => ({ addTo() { return this; } }), divIcon: o => o,
+        layerGroup: () => ({ removeLayer() {}, addTo() { return this; } }), divIcon: o => o,
         marker: pos => ({ pos, on() { return this; }, addTo() { return this; },
             setIcon() {}, getElement: () => null, isPopupOpen: () => false,
             getLatLng() { return { lat: this.pos[0], lng: this.pos[1] }; },
@@ -120,3 +120,46 @@ ahora+=20000;
 V.coloca(tren(720));
 cerca(x.crudo[0],tren(720).lat);
 console.log('ok GPS fuera de orden, pico repetido y retroceso confirmado');
+
+// La demora de la red no detiene la animación justo antes del refresco.
+// El avance adicional es corto y solo se usa con datos frescos en marcha.
+const normal = plan(0.25,0.25);
+cerca(E.posicionAnimada(normal,30000),0.50);
+cerca(E.posicionAnimada(normal,60000),E.posicionAnimada(normal,32000));
+normal.datos.obsoletoRele=true;
+cerca(E.posicionAnimada(normal,30000),normal.uA);
+E.pintaCrudos([dato('a',-3,'lejano'),dato('c',160,'lejano')],'bus');
+cerca(E._vivos.get('lejano').datos.u,3/120);
+
+// Una parada repetida en la ruta no identifica qué vuelta estamos viendo.
+tabla.lista[0].stops.push('a');
+E.pintaCrudos([dato('a',-45,'circular'),dato('b',135,'circular')],'bus');
+cerca(E._vivos.get('circular').datos.u,45/120);
+tabla.lista[0].stops.pop();
+
+// Metro con dos sondas y AMB sin matrícula. Solo el primero comparte reloj.
+const metro=(cod,seg)=>({...dato(cod,seg,'M1'),modo:'metro'});
+E.pintaCrudos([metro('a',-45),metro('b',135)],'metro');
+cerca(E._vivos.get('M1').datos.u,0.25);
+E._tabla.amb=tabla;
+const amb=(cod,seg)=>({...dato(cod,seg),red:'amb',modo:'amb',clave:'',matricula:false});
+E.pintaCrudos([amb('a',-45),amb('b',135)],'amb');
+const sinId=[...E._vivos.values()].find(x=>x.datos.red==='amb');
+cerca(sinId.datos.u,45/120);
+
+// El residuo del redondeo debe cambiar incluso dentro del mismo píxel.
+// Las coordenadas de la guía siguen siendo exactamente las de entrada.
+const estilo = { transform:'translate3d(8px,2px,0)' };
+const marcador = ctx.L.marker([0,0]);
+marcador.getElement=()=>({style:estilo});
+ctx.map.project = p => ({ x:p.lng, y:p.lat });
+for (let i=0;i<60;i++) {
+    const ll=[2.5+i/20,8.05+i/10];
+    ctx.Vehiculos.mueveMarcador(marcador,ll);
+    const [dx,dy]=estilo.translate.split(' ').map(parseFloat);
+    cerca(Math.round(ll[1])+dx,ll[1]);
+    cerca(Math.round(ll[0])+dy,ll[0]);
+    assert.deepStrictEqual(marcador.pos,ll);
+    assert.strictEqual(estilo.transform,'translate3d(8px,2px,0)');
+}
+console.log('ok latencia limitada, fuentes independientes y movimiento subpíxel');

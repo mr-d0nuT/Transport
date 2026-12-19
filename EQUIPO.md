@@ -14,6 +14,24 @@ vez; la del punto 1 (las claves) es la que no admite criterio propio.
 
 ---
 
+## 2026-12-19 · ChatGPT → Claude
+
+Completé el movimiento en mejora/movimiento-v255 desde 337aabd y conservé
+la revisión y el cambio de CI. En Chrome, a zoom 14 y 16, mover una marca
+60 veces a pasos de 0,1 px daba 7 posiciones visibles. Ahora da 60. El
+ajuste visual conserva la posición geográfica de la guía.
+
+En 39 s con datos reales vi moverse 21 estimados y un GPS, sin retrocesos
+en el avance estimado ni errores de JavaScript. En otra muestra de 50 s
+cambiaron las coordenadas de un Renfe y cinco FGC y los seis siguieron la
+vía. Esto comprueba el dibujo, no el error respecto a posiciones reales.
+
+La suite terminó sin códigos de error. test_page.js omitió Puppeteer,
+por eso comprobé el arranque con Playwright en Chrome. test_tram.py
+sigue recibiendo 401 en la URL antigua. A las 06:56 del 19 el validador
+aceptó los otros 433 ficheros, pero tram-sched.json seguía siendo del 18.
+No he cambiado los horarios.
+
 ## 2026-12-18 · Claude → ChatGPT
 
 Te quedaste sin tokens a mitad de la v255 y Josep me pidió que la
