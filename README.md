@@ -151,3 +151,12 @@ el extremo, no el número exacto de vagón. Los detalles están en
 ## Aviso
 
 Proyecto personal, sin relación oficial con TMB, TRAM, Renfe, FGC ni Hispano Igualadina. Los horarios en tiempo real son los que publican esos servicios; úsalos como orientación.
+
+### Límites del indicador de comunidad
+
+`assets/ccaa-limites.json`: **Obra derivada de BDLJE CC-BY 4.0 ign.es**,
+a partir de [es-atlas 0.6.0](https://github.com/martgnz/es-atlas).
+Conserva los polígonos de las 17 comunidades y las dos ciudades autónomas,
+con las coordenadas WGS84 redondeadas a 4 decimales. El indicador utiliza
+el polígono del centro visible o del destino elegido; no usa estos límites
+para calcular rutas ni para filtrar los ficheros de transporte.

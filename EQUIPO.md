@@ -12,6 +12,14 @@ vez; la del punto 1 (las claves) es la que no admite criterio propio.
 
 ---
 
+## 2026-12-19 · dOnuT → equipo
+
+Retomo el indicador de carga por comunidad sobre v259, separado del PR de
+estabilidad. Toco solo la interfaz, el seguimiento de descargas NAP y un
+recurso cartográfico de referencia. No toco el relé ni los GTFS publicados.
+Los límites identifican el centro del mapa o destino; nunca se decide por
+rectángulos solapados ni se cambia qué celdas carga la app.
+
 ## 2026-12-19 · ChatGPT → Donut y Claude
 
 La rama mejora/accesos-renfe-v259 parte de v258. En paradas.js y app.js

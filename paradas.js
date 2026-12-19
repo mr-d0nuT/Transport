@@ -979,11 +979,17 @@
         const m = elMapa();
         if (!m || encendido) return;
         encendido = true;
+        m.on('movestart zoomstart', () => window.Nap?.cancelaIndicador?.('mapa'));
         m.on('moveend zoomend', luego);
         // v221: cambiar capas invalida YA el repintado en vuelo: una
         // lista pedida con bus/metro encendidos no puede aterrizar
         // después de apagarlos y resucitar sus paradas.
         window.addEventListener('capaschange', () => { generacionPinta++; aplicaLineas(); luego(); });
+        window.addEventListener('capaschange', () => {
+            if (!activo('nap')) window.Nap?.cancelaIndicador?.();
+            else if (window.Capas?.verParadas && !window.Capas.verParadas())
+                window.Nap?.cancelaIndicador?.('mapa');
+        });
         pinta();
     }
 
