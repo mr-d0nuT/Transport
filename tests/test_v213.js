@@ -5,8 +5,8 @@
 const fs = require('fs'), path = require('path'), assert = require('assert'), vm = require('vm');
 const ROOT = path.join(__dirname, '..'), rd = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const html = rd('index.html'), app = rd('app.js');
-assert(html.includes('>v261<') && html.includes('app.js?v=261') &&
-    rd('sw.js').includes('transport-bcn-v261') && rd('intro.js').includes('somhi_intro_v261'),
+assert(html.includes('>v262<') && html.includes('app.js?v=262') &&
+    rd('sw.js').includes('transport-bcn-v262') && rd('intro.js').includes('somhi_intro_v262'),
     'v214 coherente');
 assert(!app.includes('heroParadaHTML') && !app.includes('stop-hero') && !app.includes('hero-grupos'),
     'sin hero ni listado inicial duplicado');
@@ -37,7 +37,7 @@ const sandbox = {
     etaHTML: ts => `<span>${new Date(ts).toISOString()}</span>`
 };
 vm.createContext(sandbox);
-vm.runInContext(app.slice(ini, fin), sandbox);
+vm.runInContext(app.slice(app.indexOf('const esRotuloRegional'), app.indexOf('// Modelo unificado de salida')) + app.slice(ini, fin), sandbox);
 
 const ahora = Date.now();
 const salida = (line, dest, min) => ({

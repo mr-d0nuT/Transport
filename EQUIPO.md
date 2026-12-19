@@ -14,6 +14,22 @@ vez; la del punto 1 (las claves) es la que no admite criterio propio.
 
 ## 2026-12-19 · dOnuT → equipo
 
+Revisión de uso a 320/390 px: búsqueda, mapa y capas, fichas, opciones de
+ruta, favoritas, compartir, idioma y tema, falta de GPS, cámara o red.
+El buscador permite elegir origen sin perder el destino si falta el GPS.
+Los enlaces NAP nuevos abren la ficha sin haber cargado su ciudad; una
+favorita conserva el tipo de tren. La lista AR incluye Renfe, FGC y las
+paradas NAP disponibles sin depender de la cámara. No se ha probado
+cámara, brújula ni GPS físicos.
+
+En Altafulla el 18189 a Vinaròs no tiene código R confirmado: se muestra
+MD y su número, sin asignarle el R16 del 18055 a Tortosa. La ficha agrupa
+las dos fuentes del 18055 por identidad y conserva ambos trenes distintos.
+La misma regla se aplica a todas las salidas; el directo contrasta el
+número y la hora programada sin cambiar el retraso. Sin despliegue.
+
+## 2026-12-19 · dOnuT → equipo
+
 Corrijo las etiquetas Regional en la ficha y los itinerarios Renfe. El
 15021 a Reus salía como Regional en Passeig de Gràcia; Rodalies lo publica
 como R15 en el tramo posterior. Ahora la ficha usa también el identificador,

@@ -12,9 +12,9 @@ const app = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const Viaje = require(path.join(ROOT, 'viaje.js'));
 
-assert(html.includes('>v261<') && html.includes('app.js?v=261') &&
-    fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v261') &&
-    fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v261'),
+assert(html.includes('>v262<') && html.includes('app.js?v=262') &&
+    fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v262') &&
+    fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v262'),
     'v217 coherente');
 assert(app.includes('function verdadViaje(') && app.includes('window.verdadViajeFicha'),
     'una sola fuente de verdad ETA/retraso');
@@ -103,7 +103,7 @@ const ctx = vm.createContext({
 const iDesde = app.indexOf('let interiorOculta');
 const iHasta = app.indexOf('/* ===================== 16. MODO AR', iDesde);
 assert(iDesde >= 0 && iHasta > iDesde, 'trozo pantalla interior');
-vm.runInContext(app.slice(iDesde, iHasta), ctx);
+vm.runInContext(app.slice(app.indexOf('const esRotuloRegional'), app.indexOf('// Modelo unificado de salida')) + app.slice(iDesde, iHasta), ctx);
 
 const v = ctx.verdadViaje(ctx.activeTrip.lastProj, AHORA);
 assert.strictEqual(Math.round(v.frac * 100), 69, 'HUD: 69 % completado');

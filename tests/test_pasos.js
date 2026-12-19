@@ -9,7 +9,7 @@ const env = {
     textoOrigenRuta:()=>'', getHome:()=>null, origenManual:false, esc:String,
     t:key=>key, fmtTime:String, leaveText:String, duracionRuta:String, legStrip:()=>'', journeyRibbon:()=>''
 };
-require('node:vm').runInNewContext(src.slice(src.indexOf('function renderJourneys('),src.indexOf('function slackHTML(')),env);
+require('node:vm').runInNewContext(src.slice(src.indexOf('const esRotuloRegional'), src.indexOf('// Modelo unificado de salida')) + src.slice(src.indexOf('function renderJourneys('),src.indexOf('function slackHTML(')),env);
 function render(legs) {
     env.journeyItins = [{legs,startTime:100,endTime:900,duration:800}];
     env.renderJourneys();

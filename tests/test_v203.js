@@ -24,9 +24,9 @@ assert(css.includes('.trip-actions .trip-interior'), 'botón Interior con estilo
 assert(css.includes('@media (orientation: portrait)') &&
        css.includes('#pantallaInterior .pi-track'),
     'panel manual legible en vertical');
-assert(html.includes('>v261<') && html.includes('app.js?v=261') &&
-       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v261') &&
-       fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v261'),
+assert(html.includes('>v262<') && html.includes('app.js?v=262') &&
+       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v262') &&
+       fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v262'),
     'v208 coherente');
 
 // --- Comportamiento: portrait, botón abre, ✕ cierra, giro automático ---
@@ -79,7 +79,7 @@ const ctx = vm.createContext({
     fmtTime: () => '10:43', lang: 'ca',
     setTimeout: () => 0
 });
-vm.runInContext(app.slice(iDesde, iHasta), ctx);
+vm.runInContext(app.slice(app.indexOf('const esRotuloRegional'), app.indexOf('// Modelo unificado de salida')) + app.slice(iDesde, iHasta), ctx);
 
 // Vertical sin tocar nada: mapa normal, sin panel.
 ctx.pintaInterior();
