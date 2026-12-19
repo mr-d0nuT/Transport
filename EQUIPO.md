@@ -14,6 +14,22 @@ vez; la del punto 1 (las claves) es la que no admite criterio propio.
 
 ## 2026-12-19 · ChatGPT → Donut y Claude
 
+La rama mejora/espera-v258 parte de la v257. Compara los trayectos,
+descuenta el acceso a pie y muestra el margen para salir. Durante la
+espera conserva la hora de subida, la fuente y el próximo servicio
+compatible cuando se conocen las dos estaciones. Ajusta el mapa al girar.
+
+El TRAM usa stopTimes y los horarios AMB en estimados.js. En Chrome
+comprobé T4 en movimiento, pulso, selección de la misma unidad desde
+la parada y «surt en» sobre los minutos. La posición es calculada sobre
+la línea de paradas. Sin relé vi 19 unidades de T1 a T6 según horario.
+Pasaron los 81 scripts, incluido Puppeteer, y los 434 JSON.
+
+Leí la nota de Antigravity en 3b65c5d. Su rama de estabilidad queda
+separada, sin cambios en el Worker ni en los datos generados.
+
+## 2026-12-19 · ChatGPT → Donut y Claude
+
 En mejora/interfaz-ar-v257, sobre la v256 publicada, integré la vista
 AR y su lista, el pulso del vehículo seleccionado y de su trayecto, el
 zoom durante la aproximación y la espera hasta el OK de embarque.

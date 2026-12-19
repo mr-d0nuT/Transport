@@ -642,6 +642,9 @@
         if (u >= r.stops.length - 1) return anclaParada(b, linea, modo);
         // fracción de arco con parada/aceleración/frenada, no fracción cruda
         const g = fraccionArco(f, r.times[j], modo);
+        // El TRAM se dibuja uniendo estaciones (network.js). Seguir
+        // exactamente ese segmento discontinuo, sin atribuirle vía GPS.
+        if (modo === 'tram') return [a[1]+(b[1]-a[1])*g, a[2]+(b[2]-a[2])*g];
         const via = porLaVia(linea, modo, a, b, g);
         if (via) return via;
         // Sin conexión fiable no proyectar la cuerda sobre ramales
@@ -691,6 +694,7 @@
     const DIBUJO = () => window.VehiculoDibujo || {};
 
     function colorDe(v) {
+        if (v.modo === 'tram') return TRAM_COLOR;
         if (v.modo === 'metro' && typeof METRO_COLORS !== 'undefined' && METRO_COLORS[v.linea])
             return METRO_COLORS[v.linea];
         if (v.red === 'amb') return /^N/i.test(v.linea) ? '#1D3C78' : '#FFAA00';
@@ -829,14 +833,14 @@
             // v230: la pastilla de arriba ya dice «Posició calculada · actualitzat
             // fa 1 min», con la edad del dato y su explicación al tocarla. Este
             // chip de abajo repetía lo mismo con menos información.
-            chips: []
+            chips: v.modo === 'tram' ? [{ texto: T(v.horarioTram ? 'Según horario' : 'Previsión de parada') }] : []
         };
         const vivoF = vivos.get(v.clave);
         if (datos.coger && (registra || (vivoF && fichaAbierta(vivoF.marker))))
             window.registraCogible({
                 clave: datos.cogerClave,
                 linea: v.linea, destino: v.destino, color: c,
-                modo: v.modo === 'metro' ? 'SUBWAY' : 'BUS', nodes: v.cogible });
+                modo: v.modo === 'metro' ? 'SUBWAY' : v.modo === 'tram' ? 'TRAM' : 'BUS', nodes: v.cogible });
         if (window.Fichas && window.Fichas.vehiculoHTML) return window.Fichas.vehiculoHTML(datos);
         return `<div class="veh-pop" style="--c:${c};--ct:${tinta(c)};--cg:${datos.sobre}">`
             + `<div class="vp-h"><span class="vp-l">${esc(v.linea)}</span></div></div>`;
@@ -1022,7 +1026,7 @@
             // cambiado de sentido (identidad nueva); no dejar el fantasma
             // 65 s junto al que sale en sentido contrario.
             const enTerminal = x.r && x.datos && x.datos.u >= x.r.stops.length - 1 - 1e-6;
-            if (ahora - x.visto > (enTerminal ? 12000 : CADUCA)) {
+            if (modo === 'tram' || ahora - x.visto > (enTerminal ? 12000 : CADUCA)) {
                 if (window.Fichas && window.Fichas.cierraVehiculo)
                     window.Fichas.cierraVehiculo(x.marker);
                 if (capa) capa.removeLayer(x.marker);
@@ -1182,6 +1186,145 @@
     }
 
     // --- metro ---------------------------------------------------------------
+    // AMB publica minutos por estación y sentido. Usar solo secuencias
+    // contiguas del día de servicio: con obras puede haber dos T5 disjuntos.
+    const destinoTram = s => normTxt(s).replace(/ /g, '');
+    const tablasTram = new WeakMap();
+    function tablaTram(dia) {
+        if (tablasTram.has(dia)) return tablasTram.get(dia);
+        const codigos = new Map(), par = new Map(), lista = [], rec = new Map();
+        for (const [nombre, lat, lon, ida, vuelta] of TRAM_STOPS) {
+            par.set(nombre, [nombre, lat, lon]);
+            for (const code of [ida, vuelta]) if (code != null) codigos.set(String(code), nombre);
+        }
+        for (const [num, paradas] of Object.entries(TRAM_LINES)) {
+            const linea = 'T' + num, grupos = new Map();
+            paradas.forEach(([nombre, lat, lon], i) => {
+                let cerca, radio = 150;
+                for (const s of dia.s) {
+                    const d = distCoords([lat,lon], s);
+                    if (d < radio) { radio = d; cerca = s; }
+                }
+                if (!cerca) return;
+                for (const [l, dest, minutos] of cerca[3]) {
+                    if (l !== linea || !minutos.length) continue;
+                    if (!grupos.has(dest)) grupos.set(dest, []);
+                    grupos.get(dest).push({ nombre, i, amb: cerca[2], minutos });
+                }
+            });
+            for (const [destino, filas] of grupos) {
+                if (filas.length < 2 || filas.some((f,i) => f.i !== filas[0].i+i)) continue;
+                if (destinoTram(filas[0].amb) === destinoTram(destino)) filas.reverse();
+                if (destinoTram(filas.at(-1).amb) !== destinoTram(destino)) continue;
+                const times = [], acum = [0];
+                for (let i=1; i<filas.length; i++) {
+                    const prev = filas[i-1].minutos;
+                    const tramos = filas[i].minutos.map((m,k) => m-prev[k]).filter(m => m>0 && m<=10).sort((a,b)=>a-b);
+                    if (!tramos.length) break;
+                    const t = tramos[Math.floor(tramos.length/2)];
+                    times.push(t); acum.push(acum.at(-1)+t);
+                }
+                if (times.length !== filas.length-1) continue;
+                const id = linea + '|' + destino;
+                const r = { id, lineaUp: linea, destino, destNorm:normTxt(destino), filas, times, acum,
+                    stops: filas.map(f=>f.nombre) };
+                lista.push(r);
+                rec.set(id,r);
+            }
+        }
+        const tabla = { codigos, lista, par, rec };
+        tablasTram.set(dia,tabla);
+        return tabla;
+    }
+
+    // Los dos operadores reutilizan números y un mismo coche puede
+    // anunciar varias vueltas. Solo situar el paso inminente de cada uno.
+    function pasosTram(tabla, datos, ahora) {
+        const activos = new Map();
+        for (const x of datos) {
+            if (!x || x.vehicleId == null || !String(x.vehicleId).trim()) continue;
+            const linea = String(x.lineName || '').toUpperCase().replace(/^T?([1-6])$/, 'T$1');
+            const cod = tabla.codigos.get(String(x.code));
+            const r = tabla.lista.find(p => p.lineaUp === linea && destinoTram(p.destino) === destinoTram(x.destination));
+            if (!r || !cod) continue;
+            const k = r.stops.indexOf(cod);
+            if (k < 0) continue;
+            const at = tramHoraEpoch(x.arrivalTime, ahora);
+            if (!Number.isFinite(at) || at < ahora-3000 || at > ahora+600000) continue;
+            const clave = 'tram:' + (Number(linea.slice(1)) <= 3 ? 'baix:' : 'besos:') + x.vehicleId;
+            if (activos.has(clave) && activos.get(clave).at <= at) continue;
+            activos.set(clave, { clave, matricula:true, red:'tram', modo:'tram', linea, cod,
+                destino:r.destino, at, datoDesdeRele: datos.frescura?.desde, vehiculoTram:String(x.vehicleId) });
+        }
+        return [...activos.values()].filter(v => {
+            const r = tabla.rec.get(v.linea+'|'+v.destino), k = r.stops.indexOf(v.cod);
+            return k > 0 && v.at-ahora <= r.times[k-1]*60000;
+        });
+    }
+
+    function horarioTram(tabla, inicio, ahora) {
+        const pasos = [];
+        for (const r of tabla.lista) {
+            const [origen] = r.filas;
+            origen.minutos.forEach((m,i) => {
+                if (inicio + m*60000 > ahora) return;
+                const horas = r.filas.map(f=>inicio+f.minutos[i]*60000);
+                const k = horas.findIndex(h=>h>ahora);
+                if (k <= 0 || !horas.every((h,j) => Number.isFinite(h) && (!j || h>=horas[j-1] && h-horas[j-1]<=600000))) return;
+                pasos.push({ clave:'tram:plan:'+r.id+':'+horas[0], matricula:true, red:'tram', modo:'tram',
+                    linea:r.lineaUp, destino:r.destino, cod:r.stops[k], at:horas[k], horarioTram:true,
+                    tiemposTram:horas.slice(1).map((h,j)=>Math.max(.4,(h-horas[j])/60000)) });
+            });
+        }
+        return pasos;
+    }
+
+    async function horarioTramActual() {
+        const d = await ensureTramSched();
+        const ahora = Date.now();
+        const civil = Object.fromEntries(horaCivilTram.formatToParts(ahora).map(p=>[p.type,p.value]));
+        const fecha = civil.year + civil.month + civil.day;
+        const dia = [d?.hoy,d?.ayer].find(x => x && x.fecha === fecha);
+        if (!dia) return null;
+        const inicio = tramHoraEpoch(civil.year+'-'+civil.month+'-'+civil.day+'T00:00:00',ahora);
+        const anterior = [d.ayer,d.hoy].find(x => x && x.fecha === new Date(inicio-12*3600000).toISOString().slice(0,10).replace(/-/g,''));
+        return { tabla:tablaTram(dia), inicio, anterior };
+    }
+
+    async function tramoTram(lineId, origen, destino) {
+        const actual = await horarioTramActual();
+        const r = actual?.tabla.lista.find(p => p.lineaUp === 'T'+lineId && destinoTram(p.destino) === destinoTram(destino));
+        if (!r) return null;
+        const k = r.stops.findIndex(s=>destinoTram(s) === destinoTram(origen));
+        if (k < 0 || k === r.stops.length-1) return null;
+        return r.stops.slice(k).map((nombre,i) => {
+            const [name,lat,lon] = actual.tabla.par.get(nombre);
+            return { name, lat, lon, hl:i===0 || nombre===r.stops.at(-1) };
+        });
+    }
+
+    async function deTram(b, salida, gen) {
+        if (typeof TRAM_LINES === 'undefined' || typeof tramStopTimes !== 'function'
+            || !window.Capas?.on('tram') || !TRAM_STOPS.some(p=>b.contains([p[1],p[2]]))) return;
+        const [actual, datos] = await Promise.all([horarioTramActual(), tramStopTimes().catch(()=>null)]);
+        if (!actual || gen !== refrescaGen) return;
+        const { tabla, inicio, anterior } = actual;
+        TABLA.tram = tabla;
+        const ahora = Date.now();
+        if (datos?.length && !datos.frescura?.obsoleto) salida.push(...pasosTram(tabla,datos,ahora));
+        else {
+            salida.push(...horarioTram(tabla,inicio,ahora));
+            if (anterior && ahora-inicio < 4*3600000) {
+                const f = anterior.fecha;
+                const ayer = tramHoraEpoch(f.slice(0,4)+'-'+f.slice(4,6)+'-'+f.slice(6)+'T00:00:00',ahora);
+                for (const v of horarioTram(tablaTram(anterior),ayer,ahora)) {
+                    const r = tabla.rec.get(v.linea+'|'+v.destino);
+                    if (r && r.stops.join('|') === tablaTram(anterior).rec.get(r.id).stops.join('|')) salida.push(v);
+                }
+            }
+        }
+    }
+
     async function deMetro(b, salida, gen) {
         if (!window.Capas || !window.Capas.on('metro')) return;
         if (typeof getMetroStations !== 'function' || (typeof RELAY === 'undefined' || !RELAY)) return;
@@ -1414,10 +1557,11 @@
             const k = r.stops.indexOf(v.cod);
             // Todas las sondas usan el mismo instante, incluso si una tardó más.
             v.seg = (v.at - ahora) / 1000;
-            const u = avance(r, k, v.seg / 60);
+            const reloj = v.tiemposTram ? { stops:r.stops, times:v.tiemposTram } : r;
+            const u = avance(reloj, k, v.seg / 60);
             const salida0 = (v.at / 60000) - r.acum[k];
             v.salida0 = salida0;
-            const c = { v, r, tabla, u, salida0, k };
+            const c = { v, r, reloj, tabla, u, salida0, k };
             if (v.matricula && v.clave) {
                 if (!porId.has(v.clave)) porId.set(v.clave, []);
                 porId.get(v.clave).push(c);
@@ -1431,7 +1575,7 @@
         for (const grupo of porId.values()) {
             grupo.sort(prioridad);
             const valido = acotaEntreSondas(grupo) || grupo.find(x => x.u >= 0);
-            if (valido) candidatos.push(valido);
+            if (valido && valido.u >= 0) candidatos.push(valido);
         }
         candidatos.sort(prioridad);
 
@@ -1639,7 +1783,8 @@
         let plazoVencido = false, falloFuente = false;
         if (!yaPinto) pintaContador('carga');
         try {
-            if (!(await cargaHorario())) { falloFuente = true; return; }
+            const hayHorario = await cargaHorario();
+            if (!hayHorario && typeof TRAM_LINES === 'undefined') { falloFuente = true; return; }
             if (gen !== refrescaGen) return;   // relevado mientras cargaba el horario
             const b = parada ? L.latLng(parada.lat, parada.lon).toBounds(1600) : m.getBounds().pad(0.25);
             ultimaZona = b;
@@ -1667,8 +1812,9 @@
             };
             let temporizador = null;
             const llego = await Promise.race([
-                Promise.all([fuente('metro', deMetro), fuente('bus', deBus),
-                    fuente('amb', deAmb)]).then(() => true),
+                Promise.all([fuente('tram', deTram), ...(hayHorario ? [
+                    fuente('metro', deMetro), fuente('bus', deBus), fuente('amb', deAmb)
+                ] : [])]).then(() => true),
                 new Promise(r => { temporizador = setTimeout(() => r(false), plazo); })
             ]);
             clearTimeout(temporizador);
@@ -1821,7 +1967,8 @@
         const mk = vivo && vivo.marker;
         if (!mk || typeof mk.getLatLng !== 'function') return null;
         const p = mk.getLatLng();
-        return p ? { lat: p.lat, lon: p.lng } : null;
+        return p ? { lat: p.lat, lon: p.lng, desde: vivo.datos?.datoDesde,
+            obsoleto: !!vivo.datos?.obsoletoRele } : null;
     }
 
     // v232: igual que en vehicles.js, pero aquí además sirve la lista de
@@ -1893,10 +2040,10 @@
 
     window.Estimados = {
         refresca, apaga, aplicaCapas, destaca, marcadoresVisibles,
-        abreFicha, posicionDe, claveParaParada, etaEnParada,
+        abreFicha, posicionDe, claveParaParada, etaEnParada, tramoTram,
         get cuantos() { return vivos.size; },
         // para tests de invariantes (distancia a la línea, velocidad)
-        _test: { ficha, pintaCrudos, posicionAnimada, barre, pegaAlTrazado, pintaContador, _vivos: vivos, avance, conElReloj, fraccionArco, paradaFrac, minutosEntre, uEnInstante, instanteEnParada, destinoDesliza, firmaIcono, recorrido, puntoDe, indexa, reparte, sondasSeleccionada, conSeleccionada, esDuplicado, claveEstable, limitaCorreccion, _tabla: TABLA, esParadoEstimado: faltanSeg => faltanSeg <= 3 }
+        _test: { tablaTram, pasosTram, horarioTram, ficha, pintaCrudos, posicionAnimada, barre, pegaAlTrazado, pintaContador, _vivos: vivos, avance, conElReloj, fraccionArco, paradaFrac, minutosEntre, uEnInstante, instanteEnParada, destinoDesliza, firmaIcono, recorrido, puntoDe, indexa, reparte, sondasSeleccionada, conSeleccionada, esDuplicado, claveEstable, limitaCorreccion, _tabla: TABLA, esParadoEstimado: faltanSeg => faltanSeg <= 3 }
     };
 
     /* El clearInterval, DESPUÉS de encender. Antes se limpiaba primero, así

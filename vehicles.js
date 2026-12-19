@@ -1727,6 +1727,8 @@
             eSig ? distM(v.lat, v.lon, eSig.lat, eSig.lon) : null);
         return {
             siguiente: (v.siguiente && !mismoNombre(v.siguiente, v.parado)) ? v.siguiente : '',
+            desde: Math.min(vivo.datoDesde || vivo.visto || Infinity, v.datoHora || Infinity),
+            estimado: !!v.degradado,
             llegaEn, obsoleto: !!v.obsoleto, paradoEn: v.parado || '', linea: v.linea || '',
             // v226: dónde está AHORA. La pantalla del trayecto lo necesita
             // para poder dibujarlo sobre la línea mientras esperas.

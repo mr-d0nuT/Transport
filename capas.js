@@ -17,8 +17,7 @@
              que se abre su desplegable o se enciende la capa
      amb     las líneas de AMB, del NAP · minutos calculados por parada
      altres  el resto de buses de Catalunya (197 operadores)
-     tram    trazado por sus paradas · sin posiciones (la API v2 de AMB
-             lleva congelada desde junio)
+     tram    recorrido y posiciones estimadas con los pasos del TRAM y horarios AMB
 
    Renfe y FGC iban juntos en un solo botón «tren», y TMB, AMB y el resto de
    Catalunya en un solo botón «bus». Se separaron porque son redes distintas,
