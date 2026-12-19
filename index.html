@@ -180,11 +180,11 @@
              derecha. Aquí ocupa el hueco muerto entre el título y las
              banderas: no le quita ni un píxel al mapa, que era la pega que
              tenía una barra de buscar permanente. -->
-        <button type="button" class="topgo" id="topGo" onclick="abreBuscador()" data-i18n-label="A dónde vas">
+        <button type="button" class="topgo" id="topGo" aria-expanded="false" aria-controls="buscaPanel" onclick="abreBuscador()" data-i18n-label="A dónde vas">
             <span class="topgo-ico" aria-hidden="true">🔍</span>
             <span class="topgo-txt" data-i18n="¿A dónde">On vas?</span>
         </button>
-        <button type="button" class="topgo topgo-cerrar" onclick="cierraBuscador(); document.getElementById('topGo').focus()" data-i18n-label="Cerrar">
+        <button type="button" class="topgo topgo-cerrar" onclick="cierraBuscador(true)" data-i18n-label="Cerrar">
             <span class="topgo-ico" aria-hidden="true">✕</span>
             <span class="topgo-txt" data-i18n="Cerrar">Tanca</span>
         </button>
@@ -231,7 +231,7 @@
 
 
         <!-- Un solo buscador: un número es una parada (el del poste); lo demás, un destino -->
-        <div class="search-bar">
+        <div class="search-bar" id="buscaPanel">
             <div class="origen-busca-aviso" id="origenBuscaAviso" role="status" hidden></div>
             <div class="dest-wrap">
                 <input type="text" id="destInput" class="dest-input" placeholder="Parada o destino…" data-i18n-ph="Parada o destino…"

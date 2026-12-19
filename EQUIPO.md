@@ -21,6 +21,9 @@ Los enlaces NAP nuevos abren la ficha sin haber cargado su ciudad; una
 favorita conserva el tipo de tren. La lista AR incluye Renfe, FGC y las
 paradas NAP disponibles sin depender de la cámara. No se ha probado
 cámara, brújula ni GPS físicos.
+El aviso de carga de Madrid aparece con red lenta y desaparece al terminar.
+En el buscador, Escape conserva el texto, devuelve el foco a la lupa
+y permite volver a abrir con Intro. Se comprobó a 320 px.
 
 En Altafulla el 18189 a Vinaròs no tiene código R confirmado: se muestra
 MD y su número, sin asignarle el R16 del 18055 a Tortosa. La ficha agrupa

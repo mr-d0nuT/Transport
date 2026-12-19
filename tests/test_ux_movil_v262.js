@@ -98,3 +98,30 @@ async function pruebaAr() {
 (async()=>{pruebaEnlace();await pruebaRenfe();pruebaDirecto();await pruebaAr();
     console.log('UX móvil: enlaces y favoritas NAP, fuentes de Renfe y lista AR sin relé.');
 })().catch(err=>{console.error(err);process.exit(1)});
+
+{
+    const clases = new Set();
+    const attrs = new Map();
+    const foco = [];
+    let tecla;
+    const input = {value:'Barcelona Sants',focus:()=>foco.push('entrada'),select(){},blur(){}};
+    const boton = {setAttribute:(k,v)=>attrs.set(k,v),focus:()=>foco.push('lupa')};
+    const env = {
+        reiniciaSugerencias(){}, rutaEligiendoOrigen:null,
+        document:{
+            body:{classList:{add:k=>clases.add(k),remove:k=>clases.delete(k),contains:k=>clases.has(k)}},
+            getElementById:id=>id==='destInput'?input:boton,
+            addEventListener:(k,fn)=>{if(k==='keydown')tecla=fn}
+        }
+    };
+    vm.runInNewContext(recorte('function abreBuscador()', 'function clearDest()'),env);
+    env.abreBuscador();
+    assert.equal(attrs.get('aria-expanded'),'true');
+    tecla({key:'Escape',isComposing:true});
+    assert(clases.has('buscando'),'no cierra durante la composición de texto');
+    tecla({key:'Escape',preventDefault(){}});
+    assert(!clases.has('buscando'));
+    assert.equal(attrs.get('aria-expanded'),'false');
+    assert.equal(input.value,'Barcelona Sants','conserva lo escrito');
+    assert.deepEqual(foco,['entrada','lupa'],'al cerrar devuelve el foco');
+}

@@ -6720,7 +6720,6 @@
         let sugSel = -1;   // v190: sugerencia elegida con flechas
         function onBuscaTecla(e) {
             if (e.isComposing) return;
-            if (e.key === 'Escape') { clearDest(); return; }
             const sugs = window._destSugs || [];
             if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && sugs.length) {
                 e.preventDefault();
@@ -7084,10 +7083,11 @@
 
         function abreBuscador() {
             document.body.classList.add('buscando');
+            document.getElementById('topGo')?.setAttribute('aria-expanded', 'true');
             const inp = document.getElementById('destInput');
             if (inp) { inp.focus(); inp.select(); }
         }
-        function cierraBuscador() {
+        function cierraBuscador(devuelveFoco = false) {
             reiniciaSugerencias();
             if (rutaEligiendoOrigen) {
                 rutaEligiendoOrigen = null;
@@ -7096,11 +7096,16 @@
             }
             if (!document.body.classList.contains('buscando')) return;
             document.body.classList.remove('buscando');
-            const inp = document.getElementById('destInput');
-            if (inp) inp.blur();
+            const boton = document.getElementById('topGo');
+            boton?.setAttribute('aria-expanded', 'false');
+            document.getElementById('destInput')?.blur();
+            if (devuelveFoco) boton?.focus({ preventScroll: true });
         }
         document.addEventListener('keydown', e => {
-            if (e.key === 'Escape') cierraBuscador();
+            if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented ||
+                !document.body.classList.contains('buscando')) return;
+            e.preventDefault();
+            cierraBuscador(true);
         });
 
         function clearDest() {
