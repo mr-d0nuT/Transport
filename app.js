@@ -1651,7 +1651,6 @@
                     `<button class="live-chip" style="--c:${metroColor(l)}" onclick="openLiveLine('${l}', '${metroColor(l)}')">
                         <span class="live-dot"></span>${esc(t('{l} en vivo', { l }))}</button>`).join('');
             }
-            document.getElementById('stopOrigin').hidden = stop.lat == null || stop.lon == null;
             pintaAvisoParada(stop);
             pintaAcceso(stop);
             pintaTipoParada(stop);
