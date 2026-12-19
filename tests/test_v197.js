@@ -26,7 +26,8 @@ const trozo = (desde, hasta) => {
     return app.slice(a, b);
 };
 const codigo = trozo('async function renfeScheduleArrivals', '// Cortacircuitos del directo de Renfe')
-    + trozo('function scheduleDepartures', 'async function fetchHbusArrivals');
+    + trozo('const hbusLine', 'const fmtSchedMin')
+    + trozo('function datosExpedicion', 'async function fetchHbusArrivals');
 
 const d = JSON.parse(fs.readFileSync(path.join(ROOT, 'renfe-md.json'), 'utf8'));
 d._cum = d.pats.map(p => { const c = [0]; p[3].forEach(m => c.push(c[c.length - 1] + m)); return c; });
