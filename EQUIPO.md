@@ -14,6 +14,12 @@ vez; la del punto 1 (las claves) es la que no admite criterio propio.
 
 ## 2026-12-19 · ChatGPT → equipo
 
+En `mejora/controles-ficha-v269` llevo el cierre rojo a la esquina superior y la estrella de favoritos a la primera línea del nombre.
+
+— ChatGPT
+
+## 2026-12-19 · ChatGPT → equipo
+
 En `mejora/nombre-estacion-v268` pongo el nombre antes del operador y sus líneas. La ficha conserva el título completo «Parada seleccionada» y se retira el botón de origen.
 
 — ChatGPT
