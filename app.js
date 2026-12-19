@@ -87,6 +87,7 @@
         if (!LANGS[lang]) lang = 'ca';
 
         Object.assign(I18N.ca, {
+            'Última posición conocida': 'Última posició coneguda',
             'Inicio': 'Inici', 'Llegada': 'Arribada', 'Ver pasos': 'Mostra els passos', 'Ocultar pasos': 'Amaga els passos',
             'Tren {n}': 'Tren {n}', 'Sube en': 'Puja a', 'Baja en': 'Baixa a',
             'Ruta': 'Ruta', 'Mapa': 'Mapa', 'Ruta a {nombre}': 'Ruta a {nombre}',
@@ -94,6 +95,7 @@
             'Buscar parada o destino': 'Cerca una parada o destinació'
         });
         Object.assign(I18N.en, {
+            'Última posición conocida': 'Last known position',
             'Inicio': 'Start', 'Llegada': 'Arrival', 'Ver pasos': 'Show steps', 'Ocultar pasos': 'Hide steps',
             'Tren {n}': 'Train {n}', 'Sube en': 'Board at', 'Baja en': 'Get off at',
             'Ruta': 'Route', 'Mapa': 'Map', 'Ruta a {nombre}': 'Route to {nombre}',
@@ -3747,36 +3749,36 @@
         // el que permite además funcionar sin cobertura.
         async function fgcSalidasHoy(stop) {
             const now = new Date();
-            let h = now.getHours();
-            if (h < 4) h += 24;
-            const horas = [h, h + 1].map(x => `startswith(departure_time,"${String(x).padStart(2, '0')}:")`).join(' OR ');
+            const h = now.getHours() < 4 ? now.getHours() + 24 : now.getHours();
+            const horas = [h, h + 1, h + 2].map(x => `startswith(departure_time,"${String(x).padStart(2, '0')}:")`).join(' OR ');
             const where = `parent_station="${stop.code}" AND (${horas})`;
-            const url = `${FGC_API}/viajes-de-hoy/records?select=route_short_name,trip_headsign,departure_time,route_color,platform_code` +
-                `&where=${encodeURIComponent(where)}&order_by=departure_time&limit=100`;
-            const res = await fetch(url, { cache: 'no-store' });
-            if (!res.ok) throw new Error('FGC');
-            const data = await res.json();
+            const url = `${FGC_API}/viajes-de-hoy/records?select=date,route_short_name,trip_headsign,departure_time,route_color,platform_code,shape_id,stop_sequence` +
+                `&where=${encodeURIComponent(where)}&order_by=departure_time,route_short_name,shape_id&limit=100`;
             const norm = x => String(x || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
-            const nowStr = `${String(h).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:00`;
-            const best = new Map();
-            (data.results || []).forEach(x => {
-                if (!x.departure_time || x.departure_time < nowStr) return;
-                if (norm(x.trip_headsign) === norm(stop.name)) return;      // termina aquí: no sirve para subir
-                const k = x.route_short_name + '|' + x.trip_headsign;
-                if (best.has(k)) return;
-                const [hh, mm] = x.departure_time.split(':').map(Number);
-                const dep = new Date();
-                dep.setHours(hh % 24, mm, 0, 0);
-                if (hh >= 24) dep.setDate(dep.getDate() + 1);
-                best.set(k, {
-                    line: x.route_short_name, color: '#' + (x.route_color || 'f07d00'), dest: x.trip_headsign,
-                    mins: Math.max(0, Math.round((dep.getTime() - Date.now()) / 60000)), arriveAt: dep.getTime(),
-                    sched: true, via: x.platform_code || null, next: null, occ: null,
-                    itinKey: `fgc:${x.route_short_name}:${x.trip_headsign}`,
-                    itin: { mode: 'fgc', line: x.route_short_name, headsign: x.trip_headsign, code: stop.code }
-                });
-            });
-            return [...best.values()].sort((a, b) => a.arriveAt - b.arriveAt);
+            const salidas = new Map();
+            for (let offset = 0; ; offset += 100) {
+                const res = await fetch(url + '&offset=' + offset, { cache: 'no-store' });
+                if (!res.ok) throw new Error('FGC');
+                const data = await res.json();
+                for (const x of data.results || []) {
+                    if (!x.departure_time || norm(x.trip_headsign) === norm(stop.name)) continue;
+                    const [hh, mm, ss = 0] = x.departure_time.split(':').map(Number);
+                    const dep = new Date(x.date + 'T00:00:00');
+                    dep.setHours(hh, mm, ss, 0);
+                    const at = dep.getTime();
+                    if (!Number.isFinite(at) || at < now.getTime() || at > now.getTime() + 120 * 60000) continue;
+                    const key = `fgc:${x.route_short_name}:${x.trip_headsign}:${at}:${x.shape_id}:${x.platform_code ?? ''}`;
+                    salidas.set(key, {
+                        line: x.route_short_name, color: '#' + (x.route_color || 'f07d00'), dest: x.trip_headsign,
+                        mins: Math.round((at - now.getTime()) / 60000), arriveAt: at,
+                        sched: true, via: x.platform_code || null, next: null, occ: null,
+                        itinKey: key, itin: { mode: 'fgc', line: x.route_short_name, headsign: x.trip_headsign,
+                            code: stop.code, shapeId: x.shape_id, secuencia: x.stop_sequence }
+                    });
+                }
+                if (!data.results?.length || offset + data.results.length >= data.total_count || data.results.length < 100) break;
+            }
+            return [...salidas.values()].sort((a, b) => a.arriveAt - b.arriveAt);
         }
 
         async function fetchFgcArrivals(stop) {
@@ -3791,16 +3793,15 @@
             d.stops.forEach((x, i) => { if (String(x[0]).split(':').pop() === String(stop.code)) idxs.push(i); });
             if (!idxs.length) throw new Error(t('Parada no encontrada en los horarios.'));
             const norm = x => String(x || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
-            let salidas = idxs.flatMap(idx => scheduleDepartures(d, idx, { color: '#f07d00', mode: 'fgcsched', horizon: 120 }))
-                .filter(x => norm(x.dest) !== norm(stop.name))     // el tren que TERMINA aquí no sirve para subir
-                .sort((a, b) => a.arriveAt - b.arriveAt);
-            const best = new Map();                                // una tarjeta por línea y destino
-            salidas.forEach(x => {
+            const salidas = idxs.flatMap(idx => scheduleDepartures(d, idx, {
+                color: '#f07d00', mode: 'fgcsched', horizon: 120, individuales: true
+            })).filter(x => norm(x.dest) !== norm(stop.name));
+            const unicas = new Map();
+            for (const x of salidas) {
                 x.color = '#' + ((d.lines[x.itin.li] || [])[4] || 'f07d00');
-                const k = x.line + '|' + x.dest;
-                if (!best.has(k)) best.set(k, x);
-            });
-            return [...best.values()];
+                unicas.set(x.itinKey, x);
+            }
+            return [...unicas.values()].sort((a, b) => a.arriveAt - b.arriveAt);
         }
 
         // Encima del horario, el tren de verdad: su hora prevista, su vía y lo
@@ -3814,23 +3815,32 @@
             ]);
             const codigo = String(stop.code);
             const nombreDe = cod => { const e = d && d.stops.find(x => String(x[0]).split(':').pop() === cod); return e ? e[1] : ''; };
-            salidas.forEach(x => {
-                const cand = rt.map(v => {
-                    const p = v.paradas.find(q => q.estacion === codigo);
-                    const hora = p && (p.sale || p.llega);
-                    if (!hora) return null;
-                    const fin2 = v.paradas[v.paradas.length - 1];
-                    return { v, p, hora, destino: nombreDe(fin2.estacion) };
-                }).filter(Boolean)
-                  .filter(c => Math.abs(c.hora - x.arriveAt) < 12 * 60000)
-                  .sort((a, b) => (norm(b.destino) === norm(x.dest)) - (norm(a.destino) === norm(x.dest))
-                                || Math.abs(a.hora - x.arriveAt) - Math.abs(b.hora - x.arriveAt))[0];
-                if (!cand || norm(cand.destino) !== norm(x.dest)) return;
+            // Una predicción solo puede actualizar una salida. Resolver por
+            // proximidad global impide que la primera se quede la del tren siguiente.
+            const pares = [];
+            for (const v of rt) {
+                const p = v.paradas.find(q => q.estacion === codigo);
+                const hora = p && (p.sale || p.llega);
+                if (!hora) continue;
+                const destino = norm(nombreDe(v.paradas.at(-1).estacion));
+                for (const x of salidas) {
+                    const diferencia = Math.abs(hora - x.arriveAt);
+                    if (destino && destino === norm(x.dest) && diferencia < 12 * 60000)
+                        pares.push({ v, p, hora, x, diferencia });
+                }
+            }
+            const usados = new Set(), asignados = new Set();
+            pares.sort((a,b) => a.diferencia - b.diferencia);
+            for (const cand of pares) {
+                const x = cand.x;
+                if (usados.has(cand.v) || asignados.has(x)) continue;
+                usados.add(cand.v);
+                asignados.add(x);
                 const retraso = Math.round((cand.hora - x.arriveAt) / 60000);
                 x.arriveAt = cand.hora;
                 x.mins = Math.max(0, Math.round((cand.hora - Date.now()) / 60000));
                 x.sched = false;
-                x.via = cand.p.via || null;
+                x.via = cand.p.via || x.via || null;
                 if (retraso) x.delay = retraso * 60;
                 const aviso = (avisos.get(cand.v.id) || [])[0];
                 if (aviso) {
@@ -3842,7 +3852,7 @@
                     const media = Math.round(coches.filter(c => c != null).reduce((a, b) => a + b, 0) / coches.filter(c => c != null).length);
                     x.occ = { label: t('Ocupación ~{p}%', { p: media }), high: media >= 60, coches };
                 }
-            });
+            }
             return salidas.sort((a, b) => a.arriveAt - b.arriveAt);
         }
 
@@ -5467,6 +5477,12 @@
                     mismoSitio(nombre.replace(/^(Barcelona|BCN)\s*[-–]\s*/i, ''), x[1]));
                 return e ? { code: e[0], name: e[1], lat: e[2], lon: e[3] } : null;
             };
+            if (info.red === 'fgc' && info.paradasFgc?.length) {
+                const exactas = info.paradasFgc.map(codigo => busca(codigo));
+                if (exactas.length < 2 || exactas.some(x => !x)) return null;
+                exactas[0].en = info.eta || null;
+                return exactas;
+            }
             const inicio = busca(info.sigCodigo, info.siguiente);
             const term = busca('', info.destino);
             if (!inicio || !term || inicio.code === term.code) return null;
@@ -5884,7 +5900,9 @@
             let h = now.getHours();
             if (h < 4) h += 24;
             const hourFilters = [h, h + 1].map(x => `startswith(departure_time,"${String(x).padStart(2, '0')}:")`).join(' OR ');
-            const where = `route_short_name="${itin.line}" AND trip_headsign="${itin.headsign}" AND (${hourFilters})`;
+            // El trayecto de esta salida puede continuar fuera de la franja consultada.
+            const filtro = Number.isInteger(itin.shapeId) ? `shape_id=${itin.shapeId}` : `(${hourFilters})`;
+            const where = `route_short_name="${itin.line}" AND trip_headsign="${itin.headsign}" AND ${filtro}`;
             const url = `${FGC_API}/viajes-de-hoy/records?select=shape_id,stop_sequence,stop_name,stop_lat,stop_lon,parent_station&where=${encodeURIComponent(where)}` +
                 `&group_by=shape_id,stop_sequence,stop_name,stop_lat,stop_lon,parent_station&order_by=stop_sequence&limit=100`;
             const res = await fetch(url);
@@ -5895,7 +5913,7 @@
             rows.forEach(r => (byShape.get(r.shape_id) || byShape.set(r.shape_id, []).get(r.shape_id)).push(r));
             const shapeRows = [...byShape.values()].sort((a, b) => b.length - a.length)[0];
             if (!shapeRows || shapeRows.length < 2) throw new Error(t('No tengo el recorrido de este tren ahora mismo.'));
-            const me = shapeRows.find(r => r.parent_station === itin.code);
+            const me = shapeRows.find(r => r.parent_station === itin.code && (itin.secuencia == null || r.stop_sequence === itin.secuencia));
             if (!me) throw new Error(t('No he podido situar tu parada en este recorrido.'));
             const nodes = shapeRows
                 .filter(r => r.stop_sequence >= me.stop_sequence)

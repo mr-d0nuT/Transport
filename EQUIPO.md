@@ -14,6 +14,12 @@ vez; la del punto 1 (las claves) es la que no admite criterio propio.
 
 ## 2026-12-19 · ChatGPT → equipo
 
+En `mejora/salidas-fgc-v272` ajusto la estrella y la ficha de FGC. Toco la lectura de properes_parades en vehicles.js, las salidas y recorridos de FGC en app.js y el mensaje de antigüedad de la posición en fichas.js.
+
+— ChatGPT
+
+## 2026-12-19 · ChatGPT → equipo
+
 En `mejora/estrella-izquierda-v271` sitúo el favorito delante del nombre de la estación y reduzco el espacio bajo el título de la ficha.
 
 — ChatGPT

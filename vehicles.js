@@ -152,7 +152,7 @@
     // repetir la misma firma con una hora nueva sigue siendo el mismo dato
     // viejo, y su edad corre desde que se vio por primera vez.
     const firmaDato = v => [v.red, v.linea, v.lat, v.lon, v.destino || '',
-        v.siguiente || '', v.eta || '', v.parado || '',
+        v.siguiente || '', v.eta || '', v.parado || '', v.siguientes?.map(p => p.codigo).join(',') || '',
         v.deCodigo || '', v.sigCodigo || ''].join('|');
     let encendido = false;
 
@@ -484,12 +484,17 @@
             ? window.verdadViajeFicha({ linea: v.linea, destino: v.destino,
                 siguiente: v.parado || v.siguiente, lat: v.lat, lon: v.lon }) : null;
         const retrasoFicha = verdadFicha ? verdadFicha.retrasoMin : v.retraso;
+        const estadoDesde = vivo ? Math.min(vivo.datoDesde || vivo.visto || Infinity,
+            v.datoHora || Infinity) : (v.datoHora || null);
+        const estadoUmbral = 50000;
+        const sinPosicionActual = v.red === 'fgc' && (v.obsoleto ||
+            (estadoDesde && Date.now() - estadoDesde > estadoUmbral));
         // Sin dato de retraso no se afirma «en hora»: chip fuera.
         if (v.red === 'renfe') {
             if (retrasoFicha != null) chips.push(retrasoFicha > 0
                 ? { texto: `+${retrasoFicha} min`, clase: 'vp-chip-mal' }
                 : { texto: T('en hora'), clase: 'vp-chip-ok' });
-        } else if (v.enHora != null) chips.push(v.enHora
+        } else if (!sinPosicionActual && v.enHora != null) chips.push(v.enHora
             ? { texto: T('en hora'), clase: 'vp-chip-ok' }
             : { texto: T('con retraso'), clase: 'vp-chip-mal' });
         if (v.degradado) chips.push({ texto: T('Directo no fiable hoy'), clase: 'vp-chip-mal' });
@@ -508,9 +513,7 @@
             // sondeo siga respondiendo.
             // v215: fuente degradada no se vende como GPS en vivo.
             estadoTipo: v.degradado ? 'estimado' : 'gps',
-            estadoDesde: vivo ? Math.min(vivo.datoDesde || vivo.visto || Infinity,
-                v.datoHora || Infinity) : (v.datoHora || null),
-            estadoUmbral: 50000,
+            estadoDesde, estadoUmbral, estadoObsoleto: !!v.obsoleto, esFgc: v.red === 'fgc',
             paradoEn: v.parado || '',
             paradoDesde: v.parado && vivo ? vivo.paradoDesde : null,
             salioDe: !v.parado ? ((salida && salida.de) || v.saliendoDe || '') : '',
@@ -518,10 +521,13 @@
             salioAprox: !!(salida && salida.aprox),
             siguiente: verdadFicha && verdadFicha.siguiente ? verdadFicha.siguiente
                 : (v.siguiente && !mismoNombre(v.siguiente, v.parado) ? v.siguiente : ''),
-            llegaEn: verdadFicha && verdadFicha.llegaEn != null ? verdadFicha.llegaEn
+            llegaEn: sinPosicionActual ? null : verdadFicha && verdadFicha.llegaEn != null ? verdadFicha.llegaEn
                 : etaUtil(etaMs(v), Date.now(),
                     eSig ? distM(v.lat, v.lon, eSig.lat, eSig.lon) : null),
-            proximas: verdadFicha ? verdadFicha.proximas : [],
+            proximas: v.red === 'fgc' && v.siguientes?.length
+                ? v.siguientes.slice(1).map(p =>
+                    verdadFicha?.proximas?.find(q => pelado(p.nombre) === pelado(q.nombre)) || { nombre: p.nombre })
+                : verdadFicha ? verdadFicha.proximas : [],
             // v214: «Voy a cogerlo» también en trenes GPS; app.js encadena
             // las estaciones reales de la línea hacia su destino.
             coger: !!((v.parado || v.siguiente) && v.destino && window.registraCogible),
@@ -535,6 +541,8 @@
                 clave: datos.cogerClave,
                 linea: v.linea, destino: v.destino, color: c, modo: 'RAIL', red: v.red,
                 siguiente: v.parado || v.siguiente, sigCodigo: v.parado ? '' : (v.sigCodigo || ''),
+                paradasFgc: v.red === 'fgc' && v.siguientes?.length
+                    ? [v.codigoParado, ...v.siguientes.map(p => p.codigo)].filter(Boolean) : null,
                 eta: datos.llegaEn });
         if (window.Fichas && window.Fichas.vehiculoHTML) return window.Fichas.vehiculoHTML(datos);
         return `<div class="veh-pop" style="--c:${c};--ct:${tinta(c)};--cg:${sobreBlanco(c)}">`
@@ -589,6 +597,29 @@
     // (posiciones, siguientes y horas) más de 100 s, es dato congelado:
     // se marca obsoleto con su hora real en vez de fingir GPS fresco.
     let huellaFgc = '', huellaFgcDesde = 0;
+    // FGC publica objetos JSON separados por punto y coma. Algunas
+    // respuestas los envuelven en una lista. Respetar el orden del operador.
+    function paradasFgc(valor) {
+        let filas = valor;
+        if (!Array.isArray(filas)) {
+            const txt = String(valor || '').trim();
+            try { filas = JSON.parse(txt); }
+            catch {
+                filas = txt.split(';').map(parte => {
+                    try { return JSON.parse(parte); } catch { return null; }
+                });
+            }
+        }
+        const resultado = [];
+        for (const f of Array.isArray(filas) ? filas : [filas]) {
+            const codigo = String(f?.parada || '').trim();
+            if (!codigo || resultado.at(-1)?.codigo === codigo) continue;
+            resultado.push({ codigo, nombre: nombreFgc(codigo) || codigo,
+                hora: f.hora || f.temps || f.arribada || '' });
+        }
+        return resultado;
+    }
+
     async function deFgc() {
         const base = `${fgcApi()}/posicionament-dels-trens/records?limit=100`;
         const campos = 'id,lin,geo_point_2d,desti,properes_parades,estacionat_a,en_hora,ut,'
@@ -633,14 +664,8 @@
             const lat = Number(g.lat), lon = Number(g.lon);
             if (!Number.isFinite(lat) || !Number.isFinite(lon) || (!lat && !lon)) return null;
             if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
-            let prox = '', proxCodigo = '', proxHora = '';
-            try {
-                const txt = String(x.properes_parades || '');
-                const m = txt.match(/"parada":\s*"([^"]+)"/);
-                if (m) { proxCodigo = m[1]; prox = nombreFgc(m[1]) || m[1]; }
-                const mh = txt.match(/"(?:hora|temps|arribada)":\s*"([^"]+)"/);
-                if (mh) proxHora = mh[1];
-            } catch { /* el campo viene como texto con JSON dentro */ }
+            const siguientes = paradasFgc(x.properes_parades);
+            const primera = siguientes[0];
             const ocs = ['ocupacio_mi_percent', 'ocupacio_ri_percent', 'ocupacio_m1_percent', 'ocupacio_m2_percent']
                 .map(k => parseFloat(x[k])).filter(n => !isNaN(n));
             return {
@@ -649,7 +674,8 @@
                 red: 'fgc', linea: String(x.lin || '?').trim().toUpperCase(),
                 lineaFiltro: lineaFiltroFgc(x.lin), lat, lon,
                 destino: nombreFgc(x.desti) || x.desti || '',
-                siguiente: prox, sigCodigo: proxCodigo, eta: proxHora,
+                siguiente: primera?.nombre || '', sigCodigo: primera?.codigo || '', eta: primera?.hora || '',
+                siguientes,
                 deCodigo: x.estacionat_a || '',
                 parado: '',
                 enHora: x.en_hora == null ? null : String(x.en_hora) !== 'False',
@@ -699,6 +725,13 @@
                 }
             }
             v.parado = paradoFgc;
+            v.codigoParado = paradoFgc ? v._estacionat : '';
+            if (v.codigoParado && v.siguientes[0]?.codigo === v.codigoParado) {
+                v.siguientes.shift();
+                v.sigCodigo = v.siguientes[0]?.codigo || '';
+                v.siguiente = v.siguientes[0]?.nombre || '';
+                v.eta = v.siguientes[0]?.hora || '';
+            }
             delete v._idCrudo;
             delete v._estacionat;
         }

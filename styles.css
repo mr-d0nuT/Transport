@@ -596,7 +596,7 @@
             border: 0; padding: 0; background: none; cursor: pointer; border-radius: 9px;
         }
         #favBtn span {
-            font: 32px/1 Arial, sans-serif; color: #b28a14;
+            font: 28px/1 Arial, sans-serif; color: #b28a14;
             text-shadow: 0 2px 0 #755309, 0 3px 3px #3a260738;
             -webkit-text-stroke: 1px #88650a;
         }

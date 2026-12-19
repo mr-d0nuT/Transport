@@ -64,13 +64,14 @@
     // Pastilla de estado: qué es este dato y de cuándo. tipo: 'gps' |
     // 'estimado' | 'horario' | 'vivo'. Si el dato pasó su umbral, manda
     // «obsoleto» sobre cualquier otra etiqueta: es lo que hay que saber.
-    function estadoPill(tipo, desde, umbralMs, obsoletoDeclarado) {
+    function estadoPill(tipo, desde, umbralMs, obsoletoDeclarado, esFgc = false) {
         const edad = desde ? Date.now() - desde : 0;
         // El relé puede declarar stale una copia aún joven (origen caído
         // a los 20 s): esa declaración manda, no solo el umbral de edad.
         const obsoleto = !!obsoletoDeclarado || !!(desde && umbralMs && edad > umbralMs);
         const clase = obsoleto ? 'obsoleto' : (claseSegura(tipo) || 'vivo');
-        const texto = obsoleto ? T('Dato obsoleto')
+        const texto = obsoleto && esFgc ? T('Última posición conocida')
+            : obsoleto ? T('Dato obsoleto')
             : tipo === 'gps' ? T('GPS en vivo')
             : tipo === 'estimado' ? T('Posición calculada')
             : tipo === 'horario' ? T('Según horario')
@@ -79,7 +80,7 @@
         // en vivo o va atrasado?- y la respuesta es que los 46 s son del ÚLTIMO
         // dato del operador, no de la app. Una palabra lo deshace.
         const edadHtml = desde
-            ? ` · ${esc(T('actualizado'))} <span data-ficha-edad="${desde}">${esc(edadTexto(desde))}</span>` : '';
+            ? ` · ${obsoleto && esFgc ? '' : esc(T('actualizado')) + ' '}<span data-ficha-edad="${desde}">${esc(edadTexto(desde))}</span>` : '';
         // Y qué significa cada etiqueta, a un toque: tres palabras para tres
         // cosas distintas que antes había que adivinar.
         const explica = obsoleto ? T('Hace demasiado que no llega un dato nuevo de esta fuente.')
@@ -124,7 +125,7 @@
                 + `<div class="vp-destino vp-n">${esc(limpia(d.destino))}</div>` : '')
             + (d.origen ? `<div class="vp-origen">${esc(T('Origen'))}: ${esc(limpia(d.origen))}</div>` : '')
             + '</div>'
-            + (d.estadoTipo ? estadoPill(d.estadoTipo, d.estadoDesde, d.estadoUmbral, d.estadoObsoleto) : '')
+            + (d.estadoTipo ? estadoPill(d.estadoTipo, d.estadoDesde, d.estadoUmbral, d.estadoObsoleto, d.esFgc) : '')
             + '</div>';
         // v232: LO QUE DE VERDAD QUIERES SABER MIENTRAS ESPERAS.
         // Elegida la parada, el transporte y el destino, la pregunta deja de
