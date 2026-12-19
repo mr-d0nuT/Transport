@@ -11,3 +11,6 @@ __pycache__/
 /_site/
 /nap-data-*.tar.gz
 /nap-data-*.json
+
+# Copia oficial de accesos generada durante el montaje de Pages
+/accesos-metro-tmb.json

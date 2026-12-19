@@ -90,8 +90,8 @@ assert.ok(capas.includes('function paradaVisible') && capas.includes('if (!verPa
 
 // 6) Versión coherente y CI.
 const html = rd('index.html');
-assert.ok(html.includes('>v265<') && html.includes('capas.js?v=265') && html.includes('styles.css?v=265'), 'v201 assets');
-assert.ok(rd('sw.js').includes('transport-bcn-v265') && rd('intro.js').includes('somhi_intro_v265'), 'v201 SW/intro');
+assert.ok(html.includes('>v266<') && html.includes('capas.js?v=266') && html.includes('styles.css?v=266'), 'v201 assets');
+assert.ok(rd('sw.js').includes('transport-bcn-v266') && rd('intro.js').includes('somhi_intro_v266'), 'v201 SW/intro');
 assert.ok(require('./ci_ejecuta')(rd('.github/workflows/ci.yml'), 'test_v191.js'), 'CI ejecuta v191');
 
 console.log('✓ v191: tres posiciones persistentes y accesibles, capas intactas');

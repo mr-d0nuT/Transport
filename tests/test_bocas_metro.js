@@ -25,8 +25,13 @@ const f = [
 ];
 
 async function accesos() {
+    const completa = f.concat(Array.from({length:220},(_,i)=> {
+        const a = feature(2000+i,3000+Math.floor(i/2),'Entrada',0,2.14);
+        a.properties.NOM_ESTACIO = 'Estación de prueba '+Math.floor(i/2);
+        return a;
+    }));
     const db = new Map(), rutas = [];
-    let sinRed = false;
+    let sinRed = false, paquete = false;
     const ctx = {
         RELAY:'https://example.test', window:{DB:{
             async getJSON(k){return db.get(k);}, async setJSON(k,v){db.set(k,v);}
@@ -34,7 +39,8 @@ async function accesos() {
         elMapa:()=>null,
         fetch:async u=>{
             rutas.push(u);
-            return {ok:!sinRed && u.includes('/linies/'),json:async()=>({features:f})};
+            if (u.endsWith('accesos-metro-tmb.json')) return {ok:paquete,json:async()=>({features:completa})};
+            return {ok:!sinRed,json:async()=>({features:u.includes('/linies/')?completa:f})};
         },
         T:String, AbortSignal
     };
@@ -43,7 +49,7 @@ async function accesos() {
         + '\nthis.espera = () => bocasPedidas; this.reset = () => { BOCAS=null; proximaPeticionBocas=0; };', ctx);
     ctx.cargaBocas();
     await ctx.espera();
-    assert.equal(rutas.length,2,'intenta la fuente alternativa');
+    assert.equal(rutas.length,3,'no acepta un directo parcial; intenta la fuente alternativa');
     const bocas = ctx.bocasMetro({name:'Liceu', grupoMetro:111});
     assert.deepEqual(Array.from(bocas,x=>x.id),['tmb-1','tmb-2']);
     assert.equal(bocas[0].asc,false,'accesible no equivale a tener ascensor');
@@ -53,9 +59,17 @@ async function accesos() {
     sinRed=true;
     ctx.cargaBocas();
     await ctx.espera();
-    assert.equal(2,rutas.length,'lee las bocas vigentes de la caché sin red');
+    assert.equal(3,rutas.length,'lee las bocas vigentes de la caché sin red');
     assert.equal(ctx.bocasMetro({name:'Liceu',grupoMetro:111}).length,2);
     assert.equal(ctx.bocasMetro({name:'Sin accesos'}).length,0);
+    ctx.reset();
+    db.clear();
+    paquete = true;
+    ctx.cargaBocas();
+    await ctx.espera();
+    assert.equal(ctx.bocasMetro({name:'Liceu',grupoMetro:111}).length,2,
+        'perfil nuevo sin relé: abre las bocas de la copia que sirve Pages');
+
 }
 
 async function estaciones() {
