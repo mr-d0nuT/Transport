@@ -101,5 +101,23 @@ function enlaces() {
     location.hash='#p='+encodeURIComponent('metro:427:Verdaguer');
     assert.equal(ctx.parseDeepLink().id,427,'los enlaces anteriores siguen funcionando');
 }
-(async()=>{ await accesos(); await estaciones(); encuadre(); enlaces(); console.log('Metro: bocas separadas, caché y alternativa TMB; mapa al zoom de acceso.'); })()
+async function napNoBloquea() {
+    const solicitudes = [];
+    const Nap = {versionCargadas:0, aseguraViewport() {
+        return new Promise((ok,no)=>solicitudes.push({ok,no}));
+    }};
+    const ctx = {window:{Nap}};
+    vm.runInNewContext(bloque(mapa,'    let generacionPinta','    async function pinta('),ctx);
+    const caja = {getSouth:()=>41.39,getNorth:()=>41.41,getWest:()=>2.16,getEast:()=>2.18};
+    const p = ctx.cargaNapMapa(caja,16);
+    assert.equal(p,ctx.cargaNapMapa(caja,16),'repintar no relanza la descarga ni el aviso');
+    assert.equal(solicitudes.length,1);
+    Nap.versionCargadas++;
+    solicitudes[0].ok();
+    assert.equal(await p,true,'cuando llegan celdas, pide dibujarlas');
+    const q = ctx.cargaNapMapa(caja,16);
+    solicitudes[1].no(new Error('red caída'));
+    assert.equal(await q,false,'sin celdas nuevas no se reinicia la solicitud');
+}
+(async()=>{ await accesos(); await estaciones(); encuadre(); enlaces(); await napNoBloquea(); console.log('Metro: bocas separadas, caché y alternativa TMB; mapa al zoom de acceso.'); })()
     .catch(e=>{console.error(e);process.exit(1);});

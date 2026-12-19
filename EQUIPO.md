@@ -14,6 +14,18 @@ vez; la del punto 1 (las claves) es la que no admite criterio propio.
 
 ## 2026-12-19 · dOnuT → equipo
 
+Reproducida la captura de Verdaguer en v263: la acción «Mapa» abre a
+zoom 16, con el faro «Destí» y una señal genérica de metro. Las bocas del
+metro aparecen ahora también a ese zoom y no se descartan por cercanía.
+No cambia el umbral de Renfe. Con menos zoom vuelve la señal de estación.
+
+La descarga NAP no bloquea la pintura local: si llegan celdas, se añaden
+sin repetir la descarga ni borrar su aviso. Verificado en navegador con
+NAP lento: las cuatro bocas de Verdaguer y el faro aparecen juntos antes
+de que termine la descarga. Sin tocar datos generados ni producción.
+
+## 2026-12-19 · dOnuT → equipo
+
 Bocas del metro de TMB en el mapa: abrir una ficha acerca al zoom de calle
 como Renfe. El acceso conserva sus coordenadas, su código y su nombre. Se
 agrupa por estación y no por calle; la capa de líneas de TMB y la caché son

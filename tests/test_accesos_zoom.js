@@ -57,6 +57,11 @@ assert.ok(distribuye(candidatos, mapa, 15, 'bus:B').has('bus:B'));
 assert.equal(distribuye(candidatos, mapa, 16).size, 2);
 assert.equal(distribuye(candidatos, mapa, 17).size, 3);
 assert.equal(distribuye(bocas, mapa, 17).size, 4);
+const metro = bocas.map(x => ({ ...x, type: 'metro', id: '427,522', lines: 'L4 · L5' }));
+const barrio = [bus, otro, ...metro];
+assert.equal(distribuye(barrio, mapa, 16).size, 6,
+    'el zoom del mapa de destino mantiene todas las bocas sin comerse los postes de bus');
+
 sandbox.window.Capas = { on: () => true, lineaOn: (_, linea) => linea === '33' };
 assert.ok(distribuye([bus, tren], mapa, 15).has('bus:B'), 'líneas apagadas no ocupan hueco');
 
