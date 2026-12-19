@@ -1649,13 +1649,9 @@
                     ? (String(stop.lines || '').match(/L\d+[NS]?|FM/g) || []) : [];
                 lv.innerHTML = lineas.map(l =>
                     `<button class="live-chip" style="--c:${metroColor(l)}" onclick="openLiveLine('${l}', '${metroColor(l)}')">
-                        <span class="live-dot"></span>${esc(t('{l} en vivo', { l }))}</button>`).join('')
-                    // Origen manual, un solo botón y solo si la parada tiene
-                    // sitio: planificar Altafulla -> Diagonal 335 no puede
-                    // exigir estar en Altafulla con el GPS encendido.
-                    + (stop.lat != null && stop.lon != null
-                        ? `<button type="button" class="live-chip stop-origin" onclick="usaParadaComoOrigen()"><span aria-hidden="true">🧭</span>${esc(t('Salir desde aquí'))}</button>` : '');
+                        <span class="live-dot"></span>${esc(t('{l} en vivo', { l }))}</button>`).join('');
             }
+            document.getElementById('stopOrigin').hidden = stop.lat == null || stop.lon == null;
             pintaAvisoParada(stop);
             pintaAcceso(stop);
             pintaTipoParada(stop);

@@ -573,9 +573,7 @@
         .stop-card-top { display: flex; align-items: flex-start; gap: 4px; }
         .stop-card-info { flex: 1; min-width: 0; }
         .stop-name { font-size: 1.26rem; font-weight: 800; line-height: 1.2; letter-spacing: -.4px; }
-        /* Antetítulo: va encima del nombre y en el color del texto, no en el
-           gris flojo de antes, que a plena luz no se leía. */
-        .stop-code { font-size: .82rem; color: var(--text); font-weight: 700; margin: 0 0 3px; }
+        .stop-code { font-size: .82rem; color: var(--text); font-weight: 700; margin: 5px 0 0; }
         /* La marca del operador, delante de su nombre y en la misma línea */
         .stop-code.con-marca { display: flex; align-items: center; gap: 6px; }
         .stop-code.con-marca .mk { width: 19px; height: 19px; }
@@ -1043,6 +1041,27 @@
             background: color-mix(in srgb, var(--blue) 9%, var(--bg));
             box-shadow: 0 1px 3px rgb(0 0 0 / 12%);
             white-space: nowrap; min-height: 36px; padding-inline: 8px; gap: 4px;
+        }
+        .stop-heading { display: none; container-type: inline-size; }
+        .stop-section.on:not(.suelto) .stop-heading {
+            display: flex; align-items: center; justify-content: space-between;
+            gap: 4px; margin: 0 0 5px; flex-wrap: wrap;
+        }
+        .stop-heading #stopSectionTitle { gap: 3px; margin: 0; white-space: nowrap; }
+        .stop-title-short, .stop-origin[hidden] { display: none; }
+        .stop-heading .stop-origin { flex: none; padding-inline: 8px; }
+        @container (max-width: 324px) {
+            .stop-heading:has(.stop-origin:not([hidden])) .stop-title-long { display: none; }
+            .stop-heading:has(.stop-origin:not([hidden])) .stop-title-short { display: inline; }
+        }
+        @container (max-width: 222px) {
+            .stop-heading .stop-pin { display: none; }
+            .stop-heading #stopSectionTitle { font-size: .67rem; letter-spacing: .3px; white-space: normal; }
+            .stop-heading .stop-origin { padding-inline: 5px; font-size: .72rem; gap: 3px; }
+        }
+        @container (max-width: 190px) {
+            .stop-heading #stopSectionTitle { font-size: .61rem; letter-spacing: 0; margin-left: -3px; margin-right: -2px; }
+            .stop-heading .stop-origin { padding-inline: 3px; font-size: .64rem; gap: 1px; margin-right: -3px; }
         }
         .stop-card { container-type: inline-size; }
         @container (max-width: 200px) {

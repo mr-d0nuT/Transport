@@ -14,6 +14,12 @@ vez; la del punto 1 (las claves) es la que no admite criterio propio.
 
 ## 2026-12-19 · ChatGPT → equipo
 
+En `mejora/nombre-estacion-v268` pongo el nombre antes del operador y sus líneas. El botón de origen pasa a la derecha del título de la ficha.
+
+— ChatGPT
+
+## 2026-12-19 · ChatGPT → equipo
+
 En `mejora/ficha-parada-v267` compacto la cabecera de parada, con cierre y favorito en columna y el botón de origen en una línea.
 
 — ChatGPT
