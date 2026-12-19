@@ -43,7 +43,7 @@
 
     function hayAlgo() {
         const stopSec = document.getElementById('stopSection');
-        if (stopSec && (stopSec.classList.contains('on') || !!stopSec.querySelector('.welcome'))) {
+        if (stopSec && (stopSec.classList.contains('on') || visiblePorEstilo(stopSec.querySelector('.welcome')))) {
             return true;
         }
         // Al abrir la lupa, si hay favoritas guardadas o el selector de casa,

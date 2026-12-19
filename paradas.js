@@ -171,7 +171,7 @@
         if (bocasPedidas || Date.now() < proximaPeticionBocas) return;
         const repinta = () => {
             const m = elMapa();
-            if (m && m.getZoom() >= ZOOM_BOCA_METRO && activo('metro')) luego();
+            if (m && vistaConBocasMetro(m.getZoom(), window.destinoMapaVisible?.()) && activo('metro')) luego();
         };
         const instala = f => {
             if (!Array.isArray(f)) return false;
@@ -729,6 +729,19 @@
     const ZOOM_NOMBRE = 17;  // aquí ya cabe el nombre al lado
     const ZOOM_BOCA = 17;    // Renfe y acercamiento al abrir una ficha
     const ZOOM_BOCA_METRO = 16;  // el zoom de «Mapa» en el buscador
+    function vistaConBocasMetro(z, destino) {
+        return z >= ZOOM_BOCA_METRO || (z >= DESDE.metro &&
+            (!!destino || window.paradaSeleccionada?.type === 'metro'));
+    }
+
+    function esMetroDeDestino(s, destino) {
+        if (s.type !== 'metro' || !destino || !Number.isFinite(destino.lat) ||
+            !Number.isFinite(destino.lon)) return false;
+        const nombre = normNombre(destino.name).replace(/^(?:estacio de metro|estacion de metro|estacio|estacion|metro)(?: de)? /, '')
+            .replace(/ metro$/, '');
+        return !!nombre && nombre === normNombre(s.name) &&
+            distM(s.lat, s.lon, destino.lat, destino.lon) <= 350;
+    }
 
     // Cuánto crece el icono según lo cerca que esté el mapa.
     const talla = z => (z >= ZOOM_XXL ? 2 : z >= ZOOM_XL ? 1 : 0);
@@ -750,7 +763,7 @@
     function punto(s, grande) {
         const mk = L.marker([s.lat, s.lon], {
             icon: icono(s, grande),
-            zIndexOffset: esBus(s) ? 0 : 150,
+            zIndexOffset: esBus(s) ? 0 : s.bocaFoco ? 850 : 150,
             riseOnHover: true,
             keyboard: false   // v216: cientos de paradas no son paradas de Tab
         });
@@ -795,11 +808,12 @@
     // encima de las líneas y no se lee ni una.
     function nombresFijos(z) {
         const fijo = z >= ZOOM_NOMBRE;
+        const resaltadas = [...puestas.values()].some(mk => mk._stop?.bocaFoco);
         // Reservar primero el sitio de los iconos, incluidos los que se
         // han separado. Si se solapan textos, sigue disponible al pasar
         // el puntero. No se suprime el acceso para hacer sitio al nombre.
         const m = elMapa(), cajas = [], posiciones = new Map();
-        if (fijo) puestas.forEach(mk => {
+        if (fijo || resaltadas) puestas.forEach(mk => {
             if (capa && !capa.hasLayer(mk)) return;
             const { x, y } = m.latLngToContainerPoint(mk.getLatLng());
             const el = mk.getElement && mk.getElement();
@@ -823,7 +837,7 @@
         puestas.forEach(mk => {
             if (capa && !capa.hasLayer(mk)) return;   // v221: oculta = sin nombre fijo
             const esBusMk = !!ES_BUS[mk._tipoIcono || mk._tipo];
-            const quiero = fijo && (!(mk._boca || esBusMk) || z >= ZOOM_NOMBRE + 1) && cabe(mk);
+            const quiero = (mk._stop.bocaFoco || (fijo && (!(mk._boca || esBusMk) || z >= ZOOM_NOMBRE + 1))) && cabe(mk);
             const tt = mk.getTooltip();
             if (!tt || !mk._nombre) return;
             if (!!tt.options.permanent === quiero) return;
@@ -850,7 +864,7 @@
             if (!visible(datos)) continue;
             const elegida = claveBase(s) === seleccion;
             const conexiones = Math.min(6, datos._lineas.length);
-            const prioridad = elegida ? 100 : s.boca ? 90 :
+            const prioridad = elegida || s.bocaFoco ? 100 : s.boca ? 90 :
                 (esBus(s) ? 0 : 10) + conexiones + (s.mixta ? 1 : 0);
             orden.push({ s, prioridad, k: clave(s) });
         }
@@ -968,7 +982,8 @@
         cargaTram();
         // La descarga del metro no bloquea la primera pintura ni depende
         // de cuándo termine el NAP; actualiza las señales cuando llega.
-        if (z >= ZOOM_BOCA_METRO && activo('metro') &&
+        const destino = window.destinoMapaVisible?.();
+        if (vistaConBocasMetro(z, destino) && activo('metro') &&
             b.getNorth() >= 41.24 && b.getSouth() <= 41.52 &&
             b.getEast() >= 2.00 && b.getWest() <= 2.30) cargaBocas();
         // El radar del botón, mientras llegan los horarios del FGC.
@@ -1033,13 +1048,14 @@
             // A pie de calle la estación de metro se abre en sus bocas: cada
             // una donde está, que equivocarse de esquina en Verdaguer son dos
             // manzanas. La que no tenga accesos publicados sigue de una pieza.
-            const bocas = z >= ZOOM_BOCA_METRO && s.type === 'metro' ? bocasMetro(s)
+            const bocaFoco = s.type === 'metro' && (elegida || esMetroDeDestino(s, destino));
+            const bocas = z >= (bocaFoco ? DESDE.metro : ZOOM_BOCA_METRO) && s.type === 'metro' ? bocasMetro(s)
                 : z >= ZOOM_BOCA && s.type === 'train' ? BOCAS_RENFE[s.code] : null;
             if (bocas && bocas.length) {
                 for (const k of bocas) {
                     if (!b.contains([k.lat, k.lon])) continue;
                     const pt = Object.assign({}, s, {
-                        lat: k.lat, lon: k.lon, boca: k.nom || (s.type === 'metro' ? T('Acceso') : String(k.id)), bocaId: k.id, asc: k.asc
+                        lat: k.lat, lon: k.lon, boca: k.nom || (s.type === 'metro' ? T('Acceso') : String(k.id)), bocaId: k.id, asc: k.asc, bocaFoco
                     });
                     candidatos.push(pt);
                 }
@@ -1073,6 +1089,10 @@
         quiero.forEach((s, k) => {
             const ya = puestas.get(k);
             if (!ya) { const mk = punto(s, grande); mk.addTo(capa); puestas.set(k, mk); return; }
+            if (ya._stop.bocaFoco !== s.bocaFoco) {
+                ya._stop.bocaFoco = s.bocaFoco;
+                ya.setZIndexOffset(s.bocaFoco ? 850 : 150);
+            }
             if ((ya._grande || 0) !== grande) {
                 ya.setIcon(icono(s, grande));
                 ya._grande = grande;
@@ -1216,6 +1236,13 @@
             const p = m.latLngToContainerPoint(mk.getLatLng());
             items.push({ k, mk, pd, x: p.x, y: p.y, prio: ORDEN_TIPO[mk._tipo] ?? 9 });
         });
+        // La etiqueta «Destí» no debe tapar una de las salidas. Separa
+        // su símbolo, como con los vehículos, sin cambiar las coordenadas.
+        const dest = window.destinoMapaVisible?.();
+        if (dest && items.some(it => it.mk._stop?.bocaFoco)) {
+            const q = m.latLngToContainerPoint([dest.lat, dest.lon]);
+            items.push({ k:'faro-destino', pd:null, x:q.x, y:q.y, prio:-1, fijo:true });
+        }
         // v223: los VEHÍCULOS también ocupan sitio. El abanico separaba las
         // paradas entre sí, pero un bus parado justo encima de su marquesina
         // las tapaba igual y no había manera de tocar ninguna de las dos.
@@ -1277,7 +1304,7 @@
                     dy = (n === 3 && idx === 1) ? -6 : 0;
                 } else {
                     const ang = -Math.PI / 2 + (2 * Math.PI * idx) / n;
-                    const r = Math.round(paso * 0.78);
+                    const r = Math.round(paso * (grupo.some(it => it.mk?._stop?.bocaFoco) ? 1.15 : 0.78));
                     dx = Math.round(Math.cos(ang) * r);
                     dy = Math.round(Math.sin(ang) * r * 0.8);
                 }

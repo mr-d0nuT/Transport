@@ -42,7 +42,7 @@ assert.equal(a.napAbsorbidas[0].lines,'RENFE', 'si solo hay NAP, la ficha tambi√
 
 const app = archivo('app.js'), mapa = archivo('paradas.js');
 assert.match(app,/window\.Paradas\?\.filtroNapRail\?\.\(propiasRail\)/);
-assert(mapa.indexOf('const absorbidas = new Set') < mapa.indexOf('const bocas = z >= ZOOM_BOCA'),
+assert(mapa.indexOf('const absorbidas = new Set') < mapa.indexOf('const bocas = z >= (bocaFoco ? DESDE.metro : ZOOM_BOCA_METRO)'),
     'la deduplicaci√≥n se calcula antes de copiar horarios a los accesos');
 console.log('NAP: mismo criterio en cercanas y mapa; Altafulla, Sants, capas y horarios verificados.');
 

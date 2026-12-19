@@ -43,7 +43,7 @@ function monta({ gl = true, soportado = true, revienta = false, tema = 'clar' } 
     }
     vm.createContext(ctx);
     vm.runInContext(
-        "let mapaBase = 'callejero';\n" + extrae('mapStyleURL') + '\n' + extrae('createBaseLayer')
+        "let mapaBase = 'callejero';\n" + extrae('mapStyleURL') + '\n' + extrae('createBaseLayer') + '\n' + extrae('mapaRaster')
         + '\nthis.pon = v => { mapaBase = v; }; this.crea = createBaseLayer; this.estilo = mapStyleURL;',
         ctx);
     return { ctx, llamadas };

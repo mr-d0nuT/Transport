@@ -4384,7 +4384,8 @@ body.coger-abierta .zoom-fijo { display: none; }
     background: var(--bg-deep); border: 1px solid var(--border); border-radius: 11px;
 }
 .dest-accion:hover, .dest-accion:focus-visible { border-color: var(--blue); }
-body.buscando:has(.sheet-content .dest-panel:not([hidden])) .welcome { display: none; }
+body.buscando:has(.sheet-content .dest-panel:not([hidden])) .welcome,
+body.mapa-con-destino .welcome { display: none; }
 .welcome { padding: 20px 12px 16px; }
 .welcome .welcome-btn {
     white-space: normal; line-height: 1.35; padding: 12px 8px; overflow-wrap: anywhere;

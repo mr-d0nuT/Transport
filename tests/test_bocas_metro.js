@@ -119,5 +119,30 @@ async function napNoBloquea() {
     solicitudes[1].no(new Error('red caída'));
     assert.equal(await q,false,'sin celdas nuevas no se reinicia la solicitud');
 }
-(async()=>{ await accesos(); await estaciones(); encuadre(); enlaces(); await napNoBloquea(); console.log('Metro: bocas separadas, caché y alternativa TMB; mapa al zoom de acceso.'); })()
+function destinoMetro() {
+    const ctx = {window:{},DESDE:{metro:12}};
+    vm.runInNewContext(bloque(mapa,'    const normNombre =','    let capa =')
+        + bloque(mapa,'    const ZOOM_BOCA_METRO','    // Cuánto crece el icono'),ctx);
+    const station = {type:'metro',name:'Verdaguer',lat:41.4,lon:2.16};
+    const p = {name:'Estació de metro de Verdàguer',lat:41.401,lon:2.16};
+    assert(ctx.esMetroDeDestino(station,p));
+    assert(!ctx.esMetroDeDestino(station,{...p,lat:42}), 'una estación lejana no es el destino');
+    assert(!ctx.esMetroDeDestino(station,{...p,name:'Carrer Verdaguer'}), 'una calle homónima no se confunde con el metro');
+    assert(ctx.vistaConBocasMetro(14,p), 'la vista de ruta puede pedir las bocas sin acercar');
+    assert(!ctx.vistaConBocasMetro(14,null), 'no se llenan de bocas los mapas sin estación elegida');
+    ctx.window.paradaSeleccionada=station;
+    assert(ctx.vistaConBocasMetro(14,null));
+}
+function respaldoSinWebGL() {
+    let quita=0;
+    const fallback={};
+    const gl={addTo(){throw new Error('Failed to initialize WebGL');}};
+    gl.onRemove=()=>{throw new Error('sin contexto al retirar');};
+    const ctx={map:{removeLayer(c){assert.equal(c,gl);quita++;c.onRemove();}},
+        createBaseLayer:()=>gl,mapaRaster:()=>({addTo:()=>fallback})};
+    vm.runInNewContext(bloque(app,'        function montaCapaBase()', '        function pintaBotonCapaMapa'),ctx);
+    assert.equal(ctx.montaCapaBase(),fallback);
+    assert.equal(quita,2);
+}
+(async()=>{ await accesos(); await estaciones(); encuadre(); enlaces(); await napNoBloquea(); destinoMetro(); respaldoSinWebGL(); console.log('Metro: bocas separadas, caché y alternativa TMB; mapa al zoom de acceso.'); })()
     .catch(e=>{console.error(e);process.exit(1);});
