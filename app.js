@@ -698,9 +698,32 @@
                     return L.maplibreGL({ style: mapStyleURL(), attribution: MAP_ATTRIB });
                 } catch (e) { /* cae al raster */ }
             }
+            return mapaRaster();
+        }
+
+        function mapaRaster() {
             return L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
                 attribution: MAP_ATTRIB, maxZoom: 20, maxNativeZoom: 19
             });
+        }
+
+        function montaCapaBase() {
+            const capa = createBaseLayer();
+            try { return capa.addTo(map); }
+            catch {
+                // MapLibre puede fallar en addTo, al crear el contexto WebGL.
+                // Quitar la capa incompleta conserva el mapa y sus paradas.
+                try { map.removeLayer(capa); }
+                catch {
+                    // Leaflet registra los eventos antes de onAdd. Si el
+                    // adaptador tampoco tolera onRemove sin WebGL, retira solo
+                    // esa capa incompleta y deja que Leaflet quite sus eventos.
+                    capa.getContainer?.()?.remove();
+                    capa.onRemove = () => {};
+                    map.removeLayer(capa);
+                }
+                return mapaRaster().addTo(map);
+            }
         }
 
         function pintaBotonCapaMapa() {
@@ -728,7 +751,7 @@
                 } catch (e) { /* recrea debajo */ }
             }
             if (tileLayer) { try { map.removeLayer(tileLayer); } catch {} }
-            tileLayer = createBaseLayer().addTo(map);
+            tileLayer = montaCapaBase();
             window.tileLayer = tileLayer;
             if (window.Red && window.Red.reafirma) setTimeout(() => window.Red.reafirma(), 0);
             if (mapaBase !== 'satelite' && window.Red && typeof window.Red.enganchaFondo === 'function') {
@@ -753,7 +776,7 @@
                 zoomControl: false,   // el + y el − viven en el raíl de la derecha 
                 maxZoom: 20
             }).setView([41.3879, 2.1699], 14);
-            tileLayer = createBaseLayer().addTo(map);
+            tileLayer = montaCapaBase();
             markersLayer = L.layerGroup().addTo(map);
             userMarkerLayer = L.layerGroup().addTo(map);
             routeLayer = L.featureGroup().addTo(map);
@@ -6308,7 +6331,8 @@
         let journeyDest = null;   // { name, lat, lon }
         let journeyItins = [];
         let destDebounce = null;
-        let destMarkerLayer = null;
+        let destMarkerLayer = null, destinoMarcado = null;
+        window.destinoMapaVisible = () => destMarkerLayer?.getLayers().length ? destinoMarcado : null;
 
         const fmtTime = ts => new Date(ts).toLocaleTimeString(lang === 'en' ? 'en-GB' : lang === 'ca' ? 'ca-ES' : 'es-ES', { hour: '2-digit', minute: '2-digit' });
 
@@ -9564,6 +9588,20 @@ window.PENA_CLIMA = function(it) {
             destMarkerLayer.clearLayers();
             L.marker([p.lat, p.lon], { icon: destIcon(), zIndexOffset: 1200, keyboard: false })
                 .addTo(destMarkerLayer).bindPopup(`<b>${esc(p.name || '')}</b>`);
+            const anterior = destinoMarcado;
+            destinoMarcado = p;
+            document.body.classList.add('mapa-con-destino');
+            if (!anterior || anterior.name !== p.name || anterior.lat !== p.lat || anterior.lon !== p.lon)
+                window.Paradas?.refresca();
+        }
+
+        function quitaDestinoMapa() {
+            if (destMarkerLayer) destMarkerLayer.clearLayers();
+            document.body.classList.remove('mapa-con-destino');
+            if (destinoMarcado) {
+                destinoMarcado = null;
+                window.Paradas?.refresca();
+            }
         }
 
         // Paradas de un tramo de transporte, para marcarlas en el mapa
@@ -9753,7 +9791,7 @@ window.PENA_CLIMA = function(it) {
             pendingWalkItins = [];
             origenManual = null;
             routeLayer.clearLayers();
-            if (destMarkerLayer) destMarkerLayer.clearLayers();
+            quitaDestinoMapa();
             clearDest();
             if (currentStop) fetchArrivals(currentStop);
         }
@@ -11655,7 +11693,7 @@ window.PENA_CLIMA = function(it) {
                 cierraCoger();
                 if (window.Fichas && window.Fichas.cierraVehiculo) window.Fichas.cierraVehiculo();
                 if (routeLayer) routeLayer.clearLayers();
-                if (destMarkerLayer) destMarkerLayer.clearLayers();
+                quitaDestinoMapa();
                 if (map && map.closePopup) map.closePopup();
                 document.getElementById('journeySection').style.display = 'none';
                 ['journeyResults', 'journeyTitle', 'journeySub',

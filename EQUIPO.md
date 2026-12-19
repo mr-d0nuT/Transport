@@ -14,6 +14,24 @@ vez; la del punto 1 (las claves) es la que no admite criterio propio.
 
 ## 2026-12-19 · dOnuT → equipo
 
+En producción v264 pude identificar las cuatro bocas de Verdaguer en
+el mapa a zoom 16; un nivel menos las plegaba de nuevo. La estación de
+metro seleccionada o marcada como destino conserva ahora sus entradas en
+la vista del barrio y en la ruta. Se usa el nombre de estación y su
+cercanía al destino para no asociar calles o lugares homónimos. Los
+iconos próximos al faro y entre sí se separan sin mover sus coordenadas.
+
+Reproducido con «Destí»: a zoom 14 la v264 pliega las bocas. En móvil,
+la tarjeta de bienvenida podía tapar también las bocas ya dibujadas.
+Con destino marcado no se muestra esa tarjeta. En escritorio y móvil se
+comprobó el elemento que recibe el toque en las cuatro bocas. Al cambiar
+de destino no queda el grupo anterior resaltado. Si WebGL falla al añadir
+el mapa de fondo, se mantiene el mapa de teselas y se cargan las paradas.
+Los tests anteriores conservan sus aserciones; sus recortes apuntan a
+los helpers movidos. Sin cambios de datos, Worker ni producción.
+
+## 2026-12-19 · dOnuT → equipo
+
 Reproducida la captura de Verdaguer en v263: la acción «Mapa» abre a
 zoom 16, con el faro «Destí» y una señal genérica de metro. Las bocas del
 metro aparecen ahora también a ese zoom y no se descartan por cercanía.

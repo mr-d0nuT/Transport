@@ -255,7 +255,7 @@ function finalitza() {
         tripLayer: { clearLayers: () => capas.trip++ },
         tripDoneLayer: {}, tripRestLayer: {}, tripFlowLayer: {},
         routeLayer: { clearLayers: () => capas.ruta++ },
-        destMarkerLayer: { clearLayers: () => capas.desti++ },
+        destMarkerLayer: { clearLayers: () => capas.desti++ }, destinoMarcado: { name: 'Sagrada Família' },
         limpiaEspera() {}, pintaMiPosicion() {}, repintaMiPosicion() {},
         pintaInterior() {}, pantallaDespierta() {}, mostrarVolverAMi() {},
         ocultaMejora() {}, hideTripAlert() {}, cierraCoger() { capas.coger = true; },
@@ -269,7 +269,8 @@ function finalitza() {
     sandbox._itin = { nodes: [] };
     sandbox._lastDrawnIt = {};
     vm.createContext(sandbox);
-    vm.runInContext(trozo('function stopTrip(quiet)', '/* ---- Botón "Alternativa"'), sandbox);
+    vm.runInContext(trozo('function quitaDestinoMapa()', '// Paradas de un tramo de transporte')
+        + trozo('function stopTrip(quiet)', '/* ---- Botón "Alternativa"'), sandbox);
     ['journeySection', 'journeyResults', 'journeyTitle', 'journeySub',
      'tripNext', 'tripStops', 'tripAltPanel', 'tripPanel'].forEach(id => {
         sandbox.document.getElementById(id).innerHTML = '<div>residual</div>';
