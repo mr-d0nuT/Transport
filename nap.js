@@ -312,9 +312,8 @@
             await Promise.all(claves.slice(i, i + 6).map(cargaCelda));
         }
         termina(claves.some(c => !cargadas.has(c)), !enCaja.length);
-        // paradas.js ya espera esta promesa y pinta con las celdas que
-        // llegaron. No volver a llamar allí: borraba el aviso de fallo
-        // parcial y reintentaba la misma celda durante el mismo movimiento.
+        // paradas.js pinta primero sus señales locales y al terminar añade
+        // estas celdas sin reiniciar la descarga ni el aviso regional.
         if (claves.some(c => cargadas.has(c))) window.dispatchEvent(new CustomEvent('napcargado'));
     }
 

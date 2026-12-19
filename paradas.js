@@ -171,7 +171,7 @@
         if (bocasPedidas || Date.now() < proximaPeticionBocas) return;
         const repinta = () => {
             const m = elMapa();
-            if (m && m.getZoom() >= ZOOM_BOCA && activo('metro')) luego();
+            if (m && m.getZoom() >= ZOOM_BOCA_METRO && activo('metro')) luego();
         };
         const instala = f => {
             if (!Array.isArray(f)) return false;
@@ -727,7 +727,8 @@
     const ZOOM_XL = 14;      // a partir de aquí el icono crece
     const ZOOM_XXL = 16;     // y aquí crece otra vez: ya se toca con el dedo
     const ZOOM_NOMBRE = 17;  // aquí ya cabe el nombre al lado
-    const ZOOM_BOCA = 17;    // y aquí la estación se abre en sus bocas
+    const ZOOM_BOCA = 17;    // Renfe y acercamiento al abrir una ficha
+    const ZOOM_BOCA_METRO = 16;  // el zoom de «Mapa» en el buscador
 
     // Cuánto crece el icono según lo cerca que esté el mapa.
     const talla = z => (z >= ZOOM_XXL ? 2 : z >= ZOOM_XL ? 1 : 0);
@@ -856,7 +857,7 @@
         orden.sort((a, b) => b.prioridad - a.prioridad || a.k.localeCompare(b.k));
         for (const { s, k } of orden) {
             if (quiero.size >= TOPE) { omitidas.add(claveBase(s)); continue; }
-            if (paso && mapa.project) {
+            if (paso && mapa.project && !(s.type === 'metro' && s.boca)) {
                 const { x, y } = mapa.project([s.lat, s.lon], z);
                 const i = Math.floor(x / paso), j = Math.floor(y / paso);
                 let cerca = false;
@@ -931,8 +932,22 @@
         };
     }
 
-    let generacionPinta = 0;
-    async function pinta() {
+    let generacionPinta = 0, consultaNap = null;
+    function cargaNapMapa(b, z) {
+        const clave = [z,b.getSouth(),b.getNorth(),b.getWest(),b.getEast()].join('/');
+        if (consultaNap?.clave === clave) return consultaNap.promesa;
+        // Ir a otra vista no cancela las celdas compartidas, pero no puede
+        // volver a reiniciar este mismo visor en cada repintado del metro.
+        const token = { clave, version: window.Nap.versionCargadas };
+        token.promesa = window.Nap.aseguraViewport(b, z)
+            .then(() => window.Nap.versionCargadas !== token.version, () => false)
+            .finally(() => { if (consultaNap === token) consultaNap = null; });
+        consultaNap = token;
+        if (window.Capas?.cargando) window.Capas.cargando('nap', token.promesa);
+        return token.promesa;
+    }
+
+    async function pinta(cargarNap = true) {
         const m = elMapa();
         if (!m) return;
         // Token de generación: si mientras esperábamos fuentes el mapa se
@@ -953,7 +968,7 @@
         cargaTram();
         // La descarga del metro no bloquea la primera pintura ni depende
         // de cuándo termine el NAP; actualiza las señales cuando llega.
-        if (z >= ZOOM_BOCA && activo('metro') &&
+        if (z >= ZOOM_BOCA_METRO && activo('metro') &&
             b.getNorth() >= 41.24 && b.getSouth() <= 41.52 &&
             b.getEast() >= 2.00 && b.getWest() <= 2.30) cargaBocas();
         // El radar del botón, mientras llegan los horarios del FGC.
@@ -963,13 +978,13 @@
         }
         // Las celdas del NAP que intersectan lo que se mira (nap.js pone
         // el tope y la caché); sin esto, fuera de Catalunya no hay paradas.
-        if (activo('nap') && window.Nap) {
-            // Lo más lento de todo: las celdas del NAP de lo que se mira.
-            const pn = window.Nap.aseguraViewport(b, z);
-            if (window.Capas && window.Capas.cargando) window.Capas.cargando('nap', pn);
-            await pn;
+        if (cargarNap && activo('nap') && window.Nap) {
+            // Las señales locales no esperan a las celdas remotas. Cuando
+            // llegan, solo repintamos; no reiniciamos la descarga ni el aviso.
+            cargaNapMapa(b, z).then(nuevas => {
+                if (nuevas && miGeneracion === generacionPinta) pinta(false);
+            });
         }
-        if (miGeneracion !== generacionPinta) return;
         if (z >= ZOOM_BOCA) {
             // Bocas Renfe de OSM sin bloquear: si tardan, la estación sigue
             // de una pieza y al llegar se repinta.
@@ -1018,7 +1033,7 @@
             // A pie de calle la estación de metro se abre en sus bocas: cada
             // una donde está, que equivocarse de esquina en Verdaguer son dos
             // manzanas. La que no tenga accesos publicados sigue de una pieza.
-            const bocas = z >= ZOOM_BOCA && s.type === 'metro' ? bocasMetro(s)
+            const bocas = z >= ZOOM_BOCA_METRO && s.type === 'metro' ? bocasMetro(s)
                 : z >= ZOOM_BOCA && s.type === 'train' ? BOCAS_RENFE[s.code] : null;
             if (bocas && bocas.length) {
                 for (const k of bocas) {
