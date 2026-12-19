@@ -3791,11 +3791,57 @@
                     else if (coincide && valor) porRecorrido.add(valor);
                 }
             }
-            const opciones = candidatas.size ? candidatas : porRecorrido;
+            // En obras, el GTFS de Rodalies puede empezar más tarde
+            // que el de Media Distancia. Su línea sigue identificando al
+            // mismo tren si coinciden numero, día, recorrido y horas del
+            // tramo común. Tiene más peso que un tren vecino sin número.
+            const porNumero = !esRCE && !candidatas.size
+                ? lineasDelTrenRegional(d, pi, e, numero, activos) : new Set();
+            const opciones = candidatas.size ? candidatas : porNumero.size ? porNumero : porRecorrido;
             if (!opciones.size && !esRCE && p[2].length >= 6)
                 datos.routeShortName = lineaRegional(d, pi, activos) || routeShortName;
             if (opciones.size === 1) datos[esRCE ? 'numeroTren' : 'routeShortName'] = [...opciones][0];
             return datos;
+        }
+
+        const rodaliesPorNumero = new WeakMap();
+        function lineasDelTrenRegional(d, pi, e, numero, activos) {
+            let indice = rodaliesPorNumero.get(d);
+            if (!indice) {
+                indice = new Map();
+                d.pats.forEach((q, qi) => {
+                    const linea = d.lines[q[0]][0];
+                    if (!/^R[A-Z]?\d/.test(linea) || !String(d.stops[q[2][0]]?.[0]).startsWith('RCE:')) return;
+                    d.trenes?.[qi]?.forEach((n, i) => {
+                        if (n) (indice.get(n) || indice.set(n, []).get(n)).push([qi, 2 * i, linea]);
+                    });
+                });
+                rodaliesPorNumero.set(d, indice);
+            }
+            const p = d.pats[pi], resultado = new Set();
+            const codigos = q => q[2].map(z => String(d.stops[z][0]).split(':').pop());
+            const origen = codigos(p);
+            for (const [qi, j, linea] of indice.get(numero) || []) {
+                const q = d.pats[qi];
+                if (!activos.has(q[4][j])) continue;
+                const destino = codigos(q);
+                // Uno de los dos itinerarios debe encajar enteramente en
+                // el otro, en el mismo sentido. Tres estaciones como mínimo
+                // y como mucho tres minutos por parada (el GTFS puede
+                // distinguir llegada y salida en el mismo andén).
+                const pCorto = origen.length <= destino.length;
+                const corta = pCorto ? origen : destino, larga = pCorto ? destino : origen;
+                if (corta.length < 3) continue;
+                for (let k = 0; k + corta.length <= larga.length; k++) {
+                    if (!corta.every((c, i) => c === larga[k + i])) continue;
+                    if (corta.every((_, i) => {
+                        const tP = p[4][e + 1] + d._cum[pi][i + (pCorto ? 0 : k)];
+                        const tQ = q[4][j + 1] + d._cum[qi][i + (pCorto ? k : 0)];
+                        return Math.abs(tP - tQ) <= 3;
+                    })) resultado.add(linea);
+                }
+            }
+            return resultado;
         }
 
         // Próximas salidas de una parada según horario. Mira el día de servicio de
@@ -3825,7 +3871,10 @@
                         const rel = dep - day.off;      // minutos desde la medianoche de hoy
                         if (rel < nowMin - recientesMin || rel > nowMin + horizon) continue;
                         const regional = mode === 'rsched' && /^reg/i.test(d.lines[p[0]][0])
-                            ? lineaRegional(d, pi, day.active) : null;
+                            ? (d.trenes?.[pi]?.[e / 2]
+                                ? datosExpedicion(d, pi, k, e, day.active).routeShortName
+                                : lineaRegional(d, pi, day.active))
+                            : null;
                         const clave = p[0] + '|' + p[1];
                         (groups.get(clave) || groups.set(clave, []).get(clave))
                             .push({ dep, rel, regional, arrEnd: sal[e + 1] + hastaFinal, numeroTren: d.trenes && String(d.stops[idx][0]).startsWith('RNF:') ? d.trenes[pi]?.[e / 2] : null, li: p[0], hi: p[1], pi, k,

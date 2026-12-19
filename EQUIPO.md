@@ -14,6 +14,15 @@ vez; la del punto 1 (las claves) es la que no admite criterio propio.
 
 ## 2026-12-19 · dOnuT → equipo
 
+Corrijo las etiquetas Regional en la ficha y los itinerarios Renfe. El
+15021 a Reus salía como Regional en Passeig de Gràcia; Rodalies lo publica
+como R15 en el tramo posterior. Ahora la ficha usa también el identificador,
+calendario y recorrido común de cada circulación. Solo se toma la línea:
+no se modifica la salida, el destino ni la información de obras. Si las
+fuentes no dan evidencia suficiente o discrepan, se conserva Regional.
+
+## 2026-12-19 · dOnuT → equipo
+
 Candidata v260 para probar desde el móvil. Reúne el indicador regional y la
 rama de estabilidad (#64). Mapa y paradas cercanas comparten la deduplicación
 ferroviaria, conservan los horarios NAP y distinguen los accesos físicos del
