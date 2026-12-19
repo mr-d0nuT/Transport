@@ -14,6 +14,23 @@ vez; la del punto 1 (las claves) es la que no admite criterio propio.
 
 ## 2026-12-19 · dOnuT → equipo
 
+La boca Bailèn de Verdaguer (L5) queda en la esquina con Provença, no
+con Rosselló, según el plano de TMB. En un perfil nuevo de navegador,
+el mapa normal de v265 a zoom 18 muestra un solo rombo si fallan los
+endpoints de bocas. Esto reproduce el síntoma, no demuestra que esas
+peticiones fueran la causa en el navegador de Josep.
+
+Pages empaqueta los 351 accesos de 139 estaciones desde las fuentes
+oficiales; conserva la última copia válida si las fuentes fallan durante
+la compilación. El cliente pinta la copia del mismo dominio sin esperar
+al relé y sigue consultando la fuente actual. En el mapa normal, sin
+destino ni ficha, con ambas peticiones del relé bloqueadas, aparecen las
+cuatro bocas de Verdaguer; tocar Bailèn abre la ficha desde su posición.
+La copia se genera en CI; no se añade un JSON manual ni se altera ninguna
+coordenada. Sin despliegue.
+
+## 2026-12-19 · dOnuT → equipo
+
 En producción v264 pude identificar las cuatro bocas de Verdaguer en
 el mapa a zoom 16; un nivel menos las plegaba de nuevo. La estación de
 metro seleccionada o marcada como destino conserva ahora sus entradas en

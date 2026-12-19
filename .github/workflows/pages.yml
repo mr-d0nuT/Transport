@@ -76,6 +76,9 @@ jobs:
             cp -a nap _site/nap
           fi
 
+      - name: Empaquetar la copia pública de las bocas TMB
+        run: python3 scripts/build_metro_access.py --out _site/accesos-metro-tmb.json
+
       - name: Comprobar el sitio antes de publicar
         run: |
           python3 - <<'PY'
@@ -85,6 +88,9 @@ jobs:
           assert m['lineas'] > 10000, m['lineas']
           assert len(m['celdas']) > 1000, len(m['celdas'])
           assert os.path.isfile('_site/index.html')
+          metro = json.load(open('_site/accesos-metro-tmb.json'))
+          assert metro['estaciones'] >= 100 and len(metro['features']) >= 200
+
           total = sum(os.path.getsize(os.path.join(r, f))
                       for r, _, fs in os.walk('_site') for f in fs)
           print(f"sitio: {total/1e6:.0f} MB, NAP v{m['v']}, "

@@ -143,8 +143,8 @@
             if (!previa || (!previa.asc && boca.asc)) entradas.set(boca.id, boca);
         };
         for (const f of features) {
-            const p = f.properties || {}, c = f.geometry?.coordinates;
-            if (f.geometry?.type !== 'Point' || !Array.isArray(c) ||
+            const p = f?.properties || {}, c = f?.geometry?.coordinates;
+            if (f?.geometry?.type !== 'Point' || !Array.isArray(c) ||
                 !Number.isFinite(c[0]) || !Number.isFinite(c[1]) ||
                 Math.abs(c[0]) > 180 || Math.abs(c[1]) > 90) continue;
             const grupo = p.CODI_GRUP_ESTACIO != null ? String(p.CODI_GRUP_ESTACIO) : '';
@@ -176,7 +176,10 @@
         const instala = f => {
             if (!Array.isArray(f)) return false;
             const data = accesosMetro(f);
-            if (!data.nombres.size && !data.grupos.size) return false;
+            // No sustituir la red entera por una respuesta parcial ni
+            // guardar ese fallo como si se hubieran cargado todas las bocas.
+            const cuantas = [...data.grupos.values()].reduce((n, puertas) => n + puertas.size, 0);
+            if (data.grupos.size < 100 || cuantas < 200) return false;
             BOCAS = data;
             repinta();
             return true;
@@ -190,14 +193,23 @@
                     return;
                 }
             }
+            const pide = (url, ms) => {
+                const opciones = typeof AbortSignal !== 'undefined' && AbortSignal.timeout
+                    ? { signal: AbortSignal.timeout(ms) } : {};
+                return fetch(url, opciones).then(r => r.ok ? r.json() : null).catch(() => null);
+            };
+            // Pages empaqueta una copia oficial. Un navegador nuevo puede
+            // pintar las bocas desde el mismo dominio incluso si el relé
+            // tarda o no le responde, sin esperar a dos errores de red.
+            let actualizado = false;
+            const respaldo = pide('./accesos-metro-tmb.json', 4000)
+                .then(d => { if (!actualizado) instala(d?.features); });
             if (typeof RELAY !== 'undefined' && RELAY) {
                 for (const path of ['estacions/accessos', 'linies/metro/estacions/accessos']) {
                     try {
-                        const opciones = typeof AbortSignal !== 'undefined' && AbortSignal.timeout
-                            ? { signal: AbortSignal.timeout(6000) } : {};
-                        const res = await fetch(`${RELAY}/tmb/v1/transit/${path}`, opciones);
-                        const data = res.ok ? await res.json() : null;
+                        const data = await pide(`${RELAY}/tmb/v1/transit/${path}`, 6000);
                         if (!instala(data?.features)) continue;
+                        actualizado = true;
                         const t = Date.now();
                         proximaPeticionBocas = t + VIGENCIA_BOCAS;
                         try { await window.DB?.setJSON(CACHE_BOCAS_METRO, { t, f: data.features }); } catch {}
@@ -205,8 +217,10 @@
                     } catch { /* prueba la otra fuente; conserva las bocas guardadas */ }
                 }
             }
-            // Un fallo no deja la capa sin bocas hasta recargar la web.
-            proximaPeticionBocas = Date.now() + 30000;
+            await respaldo;
+            // Si falta el directo, se conserva la copia y se vuelve a
+            // consultar más tarde sin repetir la petición en cada repintado.
+            proximaPeticionBocas = Date.now() + (BOCAS ? VIGENCIA_BOCAS / 6 : 30000);
         })().finally(() => { bocasPedidas = null; });
     }
 
@@ -1143,6 +1157,9 @@
         encendido = true;
         m.on('movestart zoomstart', () => window.Nap?.cancelaIndicador?.('mapa'));
         m.on('moveend zoomend', luego);
+        window.addEventListener('online', () => {
+            if (!BOCAS && activo('metro')) { proximaPeticionBocas = 0; luego(); }
+        });
         // v221: cambiar capas invalida YA el repintado en vuelo: una
         // lista pedida con bus/metro encendidos no puede aterrizar
         // después de apagarlos y resucitar sus paradas.
