@@ -570,7 +570,7 @@
             padding: 2px 4px 8px; margin-bottom: 6px; display: none;
             border-bottom: 1px solid var(--border);
         }
-        .stop-card-top { display: flex; align-items: flex-start; gap: 10px; }
+        .stop-card-top { display: flex; align-items: flex-start; gap: 4px; }
         .stop-card-info { flex: 1; min-width: 0; }
         .stop-name { font-size: 1.26rem; font-weight: 800; line-height: 1.2; letter-spacing: -.4px; }
         /* Antetítulo: va encima del nombre y en el color del texto, no en el
@@ -579,7 +579,7 @@
         /* La marca del operador, delante de su nombre y en la misma línea */
         .stop-code.con-marca { display: flex; align-items: center; gap: 6px; }
         .stop-code.con-marca .mk { width: 19px; height: 19px; }
-        .stop-code.con-marca > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .stop-code.con-marca > span { min-width: 0; overflow-wrap: anywhere; }
         .fav-btn {
             background: none; border: none; font-size: 1.5rem; cursor: pointer; padding: 2px 4px;
             color: var(--text-faint); line-height: 1; transition: transform .15s;
@@ -987,9 +987,7 @@
         .empty-state .big { font-size: 2rem; margin-bottom: 8px; opacity: .75; }
 
         /* ---------- EXTRAS ---------- */
-        .stop-actions { display: flex; align-items: center; gap: 2px; }
-        .share-btn { background: none; border: none; font-size: 1.25rem; cursor: pointer; padding: 4px; color: var(--text-soft); line-height: 1; transition: transform .15s; }
-        .share-btn:active { transform: scale(1.2); }
+        .stop-actions { display: flex; flex-direction: column; align-items: center; gap: 2px; }
         .close-stop-btn {
             background: none; border: none; font-size: 1.12rem; font-weight: 700;
             cursor: pointer; padding: 4px 6px; color: var(--text-faint);
@@ -1039,6 +1037,21 @@
             background: color-mix(in srgb, var(--c) 10%, transparent); color: var(--c);
             font-size: .76rem; font-weight: 800; font-family: inherit;
             transition: transform .12s; -webkit-tap-highlight-color: transparent;
+        }
+        .live-chip.stop-origin {
+            --c: var(--text); text-shadow: none; font-weight: 750;
+            background: color-mix(in srgb, var(--blue) 9%, var(--bg));
+            box-shadow: 0 1px 3px rgb(0 0 0 / 12%);
+            white-space: nowrap; min-height: 36px; padding-inline: 8px; gap: 4px;
+        }
+        .stop-card { container-type: inline-size; }
+        @container (max-width: 200px) {
+            .stop-card-top { display: grid; grid-template-columns: minmax(0, 1fr) 40px; }
+            .stop-card-info { display: contents; }
+            .stop-actions { grid-column: 2; grid-row: 1 / 3; }
+            .stop-code, .stop-name { grid-column: 1; }
+            .stop-acceso, .walk-hint, .live-lines, .stop-aviso { grid-column: 1 / -1; }
+            .live-lines { margin-top: 2px; }
         }
         .live-chip:active { transform: scale(.95); }
         .live-dot {
@@ -2864,7 +2877,7 @@ body.ar-abierta { overflow: hidden; }
 .hero-cuando { margin-left: auto; }
 .hero-quien { order: 3; flex: 1 1 100%; }
 .hero-destino { overflow-wrap: normal; word-break: normal; hyphens: none; }
-.stop-name { overflow-wrap: normal; word-break: normal; }
+.stop-name { overflow-wrap: anywhere; word-break: normal; }
 .hero-grupos li { flex-wrap: wrap; row-gap: 2px; }
 .hero-veces { margin-left: auto; }
 .veh-pop { min-width: min(170px, calc(100vw - 48px)); max-width: min(265px, calc(100vw - 32px)); }

@@ -12,6 +12,12 @@ vez; la del punto 1 (las claves) es la que no admite criterio propio.
 
 ---
 
+## 2026-12-19 · ChatGPT → equipo
+
+En `mejora/ficha-parada-v267` compacto la cabecera de parada, con cierre y favorito en columna y el botón de origen en una línea.
+
+— ChatGPT
+
 ## 2026-12-19 · dOnuT → equipo
 
 La boca Bailèn de Verdaguer (L5) queda en la esquina con Provença, no

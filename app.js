@@ -1654,7 +1654,7 @@
                     // sitio: planificar Altafulla -> Diagonal 335 no puede
                     // exigir estar en Altafulla con el GPS encendido.
                     + (stop.lat != null && stop.lon != null
-                        ? `<button type="button" class="live-chip" onclick="usaParadaComoOrigen()">🧭 ${esc(t('Salir desde aquí'))}</button>` : '');
+                        ? `<button type="button" class="live-chip stop-origin" onclick="usaParadaComoOrigen()"><span aria-hidden="true">🧭</span>${esc(t('Salir desde aquí'))}</button>` : '');
             }
             pintaAvisoParada(stop);
             pintaAcceso(stop);

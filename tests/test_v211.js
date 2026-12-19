@@ -7,8 +7,8 @@
 const fs = require('fs'), path = require('path'), assert = require('assert'), vm = require('vm');
 const ROOT = path.join(__dirname, '..'), rd = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const html = rd('index.html'), app = rd('app.js'), est = rd('estimados.js');
-assert(html.includes('>v266<') && html.includes('app.js?v=266') &&
-    rd('sw.js').includes('transport-bcn-v266') && rd('intro.js').includes('somhi_intro_v266'),
+assert(html.includes('>v267<') && html.includes('app.js?v=267') &&
+    rd('sw.js').includes('transport-bcn-v267') && rd('intro.js').includes('somhi_intro_v267'),
     'v214 coherente');
 
 // --- fusión ficha: función real extraída de app.js ---
