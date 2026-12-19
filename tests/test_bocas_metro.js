@@ -1,0 +1,105 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const mapa = fs.readFileSync(require.resolve('../paradas.js'), 'utf8');
+const app = fs.readFileSync(require.resolve('../app.js'), 'utf8');
+const bloque = (s, a, b) => {
+    const i = s.indexOf(a), j = s.indexOf(b, i + 1);
+    assert(i >= 0 && j > i, a);
+    return s.slice(i, j);
+};
+
+const feature = (id, grupo, name, asc, lon) => ({
+    geometry: { type:'Point', coordinates:[lon,41.382] },
+    properties: { ID_ACCES:id, CODI_GRUP_ESTACIO:grupo, NOM_ESTACIO:'Liceu',
+        NOM_ACCES:name, NUM_ASCENSORS:asc, NOM_TIPUS_ACCESSIBILITAT:'Accessible' }
+});
+const f = [
+    feature(1,111,'La Rambla',0,2.171),
+    feature(2,111,'La Rambla',1,2.1712), // no compartir id aunque coincida el nombre
+    feature(2,111,'La Rambla',1,2.1712), // la misma boca en dos líneas
+    feature(9,112,'Otra entrada',0,2.172),
+    feature(3,111,'Error',0,200)
+];
+
+async function accesos() {
+    const db = new Map(), rutas = [];
+    let sinRed = false;
+    const ctx = {
+        RELAY:'https://example.test', window:{DB:{
+            async getJSON(k){return db.get(k);}, async setJSON(k,v){db.set(k,v);}
+        }},
+        elMapa:()=>null,
+        fetch:async u=>{
+            rutas.push(u);
+            return {ok:!sinRed && u.includes('/linies/'),json:async()=>({features:f})};
+        },
+        T:String, AbortSignal
+    };
+    vm.runInNewContext(bloque(mapa, '    const normNombre =', '    const distM =')
+        + bloque(mapa,'    const CACHE_BOCAS_METRO','    // --- las bocas de Renfe')
+        + '\nthis.espera = () => bocasPedidas; this.reset = () => { BOCAS=null; proximaPeticionBocas=0; };', ctx);
+    ctx.cargaBocas();
+    await ctx.espera();
+    assert.equal(rutas.length,2,'intenta la fuente alternativa');
+    const bocas = ctx.bocasMetro({name:'Liceu', grupoMetro:111});
+    assert.deepEqual(Array.from(bocas,x=>x.id),['tmb-1','tmb-2']);
+    assert.equal(bocas[0].asc,false,'accesible no equivale a tener ascensor');
+    assert.equal(bocas[1].asc,true);
+    assert.equal(bocas[1].lon,2.1712,'no desplaza el punto de calle');
+    ctx.reset();
+    sinRed=true;
+    ctx.cargaBocas();
+    await ctx.espera();
+    assert.equal(2,rutas.length,'lee las bocas vigentes de la caché sin red');
+    assert.equal(ctx.bocasMetro({name:'Liceu',grupoMetro:111}).length,2);
+    assert.equal(ctx.bocasMetro({name:'Sin accesos'}).length,0);
+}
+
+async function estaciones() {
+    const req = [];
+    const ctx = {window:{DB:{ async getJSON(){return null;}}},RELAY:'https://example.test',
+        async fetch(u){
+            req.push(u);
+            if (u.includes('linies')) return {ok:false};
+            return {ok:true,json:async()=>({s:[
+                ['m427','Verdaguer',41.4,2.16,'x',['L4']],
+                ['222','Bus',41.4,2.16,'x',['L5']],
+                ['m522','Verdaguer',41.41,2.17,'x',['L5']]
+            ]})};
+        }};
+    vm.runInNewContext(bloque(app,'        let metroEstacionesReq','        // Todas las paradas de bus de TMB'),ctx);
+    const [estaciones,compartida] = await Promise.all([ctx.getMetroStations(),ctx.getMetroStations()]);
+    assert.equal(estaciones,compartida);
+    assert.equal(req.length,2,'no duplica ni el acceso al relé ni al horario');
+    assert.equal(estaciones.length,2);
+    assert.equal(estaciones[0].id,'427,522');
+    assert.equal(estaciones[0].lines,'L4 · L5');
+}
+
+function encuadre() {
+    let zoom=16;
+    const movimientos=[];
+    const ctx={window:{Paradas:{zoomAccesos:17}},fetchSeq:42,map:{
+        getZoom:()=>zoom,setView(p,z){movimientos.push([p[0],p[1],z]);zoom=z;}
+    }};
+    vm.runInNewContext(bloque(app,'        const zoomBocasMetro','        async function fetchArrivals'),ctx);
+    ctx.encuadraBocasMetro({type:'bus',lat:41.4,lon:2.1},42);
+    ctx.encuadraBocasMetro({type:'metro',lat:41.4,lon:2.1},41);
+    ctx.encuadraBocasMetro({type:'metro',lat:41.4,lon:2.1},42);
+    zoom=18;
+    ctx.encuadraBocasMetro({type:'metro',lat:41.4,lon:2.1},42);
+    assert.deepEqual(movimientos,[[41.4,2.1,17]]);
+}
+function enlaces() {
+    const location = {hash:'#p='+encodeURIComponent('metro:427,522:Verdaguer')};
+    const ctx = {location,t:s=>s};
+    vm.runInNewContext(bloque(app,'        function parseDeepLink()', '        // El panel del trayecto se pega'),ctx);
+    assert.equal(ctx.parseDeepLink().id,'427,522','el intercambiador conserva las dos líneas al compartir');
+    location.hash='#p='+encodeURIComponent('metro:427:Verdaguer');
+    assert.equal(ctx.parseDeepLink().id,427,'los enlaces anteriores siguen funcionando');
+}
+(async()=>{ await accesos(); await estaciones(); encuadre(); enlaces(); console.log('Metro: bocas separadas, caché y alternativa TMB; mapa al zoom de acceso.'); })()
+    .catch(e=>{console.error(e);process.exit(1);});

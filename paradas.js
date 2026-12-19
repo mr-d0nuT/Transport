@@ -127,32 +127,87 @@
     const COL_TRAM = { T1: '#00A4A7', T2: '#00A4A7', T3: '#00A4A7', T4: '#8DC63F', T5: '#8DC63F', T6: '#8DC63F' };
 
     // --- las bocas de metro -----------------------------------------------
-    // Una estación no es un punto: Verdaguer tiene cuatro bocas repartidas por
-    // dos manzanas y te puedes equivocar de esquina. A pie de calle pintamos
-    // cada acceso donde está de verdad, con su nombre de la calle y si tiene
-    // ascensor. Son 351 accesos de 139 estaciones y los da TMB en vivo.
-    const BOCAS = {};            // nombre de estación → [{lat,lon,nom,asc}]
-    let bocasPedidas = null;
+    // TMB publica una fila por entrada en estacions/accessos. La capa de
+    // líneas sirve de respaldo si la primera falla: allí una boca puede
+    // aparecer una vez por línea, pero no se colapsan por calle ni por nombre.
+    const CACHE_BOCAS_METRO = 'busbcn_bocas_metro_v1';
+    const VIGENCIA_BOCAS = 6 * 3600000;
+    let BOCAS = null, bocasPedidas = null, proximaPeticionBocas = 0;
+    function accesosMetro(features) {
+        const grupos = new Map(), nombres = new Map();
+        const agrega = (indice, k, boca) => {
+            if (!k) return;
+            if (!indice.has(k)) indice.set(k, new Map());
+            const entradas = indice.get(k);
+            const previa = entradas.get(boca.id);
+            if (!previa || (!previa.asc && boca.asc)) entradas.set(boca.id, boca);
+        };
+        for (const f of features) {
+            const p = f.properties || {}, c = f.geometry?.coordinates;
+            if (f.geometry?.type !== 'Point' || !Array.isArray(c) ||
+                !Number.isFinite(c[0]) || !Number.isFinite(c[1]) ||
+                Math.abs(c[0]) > 180 || Math.abs(c[1]) > 90) continue;
+            const grupo = p.CODI_GRUP_ESTACIO != null ? String(p.CODI_GRUP_ESTACIO) : '';
+            const nombre = normNombre(p.NOM_ESTACIO);
+            const id = p.ID_ACCES != null ? 'tmb-' + p.ID_ACCES
+                : p.CODI_ACCES != null ? 'tmb-c' + p.CODI_ACCES
+                : 'tmb-p' + c[1] + ',' + c[0];
+            const boca = { id, nom: p.NOM_ACCES || '', lat: c[1], lon: c[0],
+                           asc: Number(p.NUM_ASCENSORS) > 0 };
+            agrega(grupos, grupo, boca);
+            agrega(nombres, nombre, boca);
+        }
+        return { grupos, nombres };
+    }
+
+    function bocasMetro(s) {
+        if (!BOCAS) return [];
+        const porGrupo = s.grupoMetro != null && BOCAS.grupos.get(String(s.grupoMetro));
+        const entradas = porGrupo || BOCAS.nombres.get(normNombre(s.name));
+        return entradas ? [...entradas.values()] : [];
+    }
 
     function cargaBocas() {
-        if (bocasPedidas) return bocasPedidas;
-        if (typeof RELAY === 'undefined' || !RELAY) return Promise.resolve();
-        bocasPedidas = fetch(`${RELAY}/tmb/v1/transit/estacions/accessos`)
-            .then(r => r.json())
-            .then(d => {
-                (d.features || []).forEach(f => {
-                    const p = f.properties || {}, c = f.geometry && f.geometry.coordinates;
-                    if (!c || !p.NOM_ESTACIO) return;
-                    (BOCAS[p.NOM_ESTACIO] = BOCAS[p.NOM_ESTACIO] || []).push({
-                        id: p.ID_ACCES,
-                        nom: p.NOM_ACCES || '',
-                        lat: c[1], lon: c[0],
-                        asc: p.ID_TIPUS_ACCESSIBILITAT === 1 || (p.NUM_ASCENSORS || 0) > 0
-                    });
-                });
-            })
-            .catch(() => { /* sin accesos: la estación sigue siendo un punto */ });
-        return bocasPedidas;
+        if (bocasPedidas || Date.now() < proximaPeticionBocas) return;
+        const repinta = () => {
+            const m = elMapa();
+            if (m && m.getZoom() >= ZOOM_BOCA && activo('metro')) luego();
+        };
+        const instala = f => {
+            if (!Array.isArray(f)) return false;
+            const data = accesosMetro(f);
+            if (!data.nombres.size && !data.grupos.size) return false;
+            BOCAS = data;
+            repinta();
+            return true;
+        };
+        bocasPedidas = (async () => {
+            let guardado = null;
+            if (!BOCAS) {
+                try { guardado = await window.DB?.getJSON(CACHE_BOCAS_METRO); } catch {}
+                if (instala(guardado?.f) && Date.now() - guardado.t < VIGENCIA_BOCAS) {
+                    proximaPeticionBocas = guardado.t + VIGENCIA_BOCAS;
+                    return;
+                }
+            }
+            if (typeof RELAY !== 'undefined' && RELAY) {
+                for (const path of ['estacions/accessos', 'linies/metro/estacions/accessos']) {
+                    try {
+                        const opciones = typeof AbortSignal !== 'undefined' && AbortSignal.timeout
+                            ? { signal: AbortSignal.timeout(6000) } : {};
+                        const res = await fetch(`${RELAY}/tmb/v1/transit/${path}`, opciones);
+                        const data = res.ok ? await res.json() : null;
+                        if (!instala(data?.features)) continue;
+                        const t = Date.now();
+                        proximaPeticionBocas = t + VIGENCIA_BOCAS;
+                        try { await window.DB?.setJSON(CACHE_BOCAS_METRO, { t, f: data.features }); } catch {}
+                        return;
+                    } catch { /* prueba la otra fuente; conserva las bocas guardadas */ }
+                }
+            }
+            // Un fallo no deja la capa sin bocas hasta recargar la web.
+            proximaPeticionBocas = Date.now() + 30000;
+        })().finally(() => { bocasPedidas = null; });
     }
 
     // --- las bocas de Renfe/Rodalies -------------------------------------
@@ -581,7 +636,8 @@
         if (activo('metro') && typeof getMetroStations === 'function') {
             const est = await getMetroStations().catch(() => []);
             if (!est.length) incompleto = true;
-            mete(est.map(s => ({ type: 'metro', id: s.id, name: s.name, lines: s.lines, lat: s.lat, lon: s.lon })));
+            mete(est.map(s => ({ type: 'metro', id: s.id, name: s.name, lines: s.lines,
+                                 grupoMetro: s.grupoMetro, lat: s.lat, lon: s.lon })));
         }
         const verTmb = activo('bus'), verAmb = activo('amb');
         const cruce = (verTmb || verAmb) ? await cruceTmbAmb() : null;
@@ -895,6 +951,11 @@
         const z = m.getZoom();
         const b = m.getBounds().pad(0.12);
         cargaTram();
+        // La descarga del metro no bloquea la primera pintura ni depende
+        // de cuándo termine el NAP; actualiza las señales cuando llega.
+        if (z >= ZOOM_BOCA && activo('metro') &&
+            b.getNorth() >= 41.24 && b.getSouth() <= 41.52 &&
+            b.getEast() >= 2.00 && b.getWest() <= 2.30) cargaBocas();
         // El radar del botón, mientras llegan los horarios del FGC.
         if (z >= DESDE.fgc) {
             const pf = cargaFgc();
@@ -913,7 +974,6 @@
             // Bocas Renfe de OSM sin bloquear: si tardan, la estación sigue
             // de una pieza y al llegar se repinta.
             cargaBocasRenfe(b).then(n => { if (n && elMapa() && elMapa().getZoom() >= ZOOM_BOCA) pinta(); });
-            if (activo('metro')) await cargaBocas();
         }
         // v223: el índice catalán (2,6 MB) solo se baja si estás MIRANDO
         // Catalunya. Antes bastaba con tener el bus encendido, así que quien
@@ -958,13 +1018,13 @@
             // A pie de calle la estación de metro se abre en sus bocas: cada
             // una donde está, que equivocarse de esquina en Verdaguer son dos
             // manzanas. La que no tenga accesos publicados sigue de una pieza.
-            const bocas = z >= ZOOM_BOCA && s.type === 'metro' ? BOCAS[s.name]
+            const bocas = z >= ZOOM_BOCA && s.type === 'metro' ? bocasMetro(s)
                 : z >= ZOOM_BOCA && s.type === 'train' ? BOCAS_RENFE[s.code] : null;
             if (bocas && bocas.length) {
                 for (const k of bocas) {
                     if (!b.contains([k.lat, k.lon])) continue;
                     const pt = Object.assign({}, s, {
-                        lat: k.lat, lon: k.lon, boca: k.nom || String(k.id), bocaId: k.id, asc: k.asc
+                        lat: k.lat, lon: k.lon, boca: k.nom || (s.type === 'metro' ? T('Acceso') : String(k.id)), bocaId: k.id, asc: k.asc
                     });
                     candidatos.push(pt);
                 }
@@ -1266,7 +1326,7 @@
     // ve es un montón de señales encaramadas unas encima de otras.
     const desde = tipo => DESDE[tipo] || 14;
 
-    window.Paradas = { omitida: s => omitidas.has(claveBase(s)), pinta, refresca: luego, aplicaLineas, pintada, icono, grandor, desde,
+    window.Paradas = { zoomAccesos: ZOOM_BOCA, omitida: s => omitidas.has(claveBase(s)), pinta, refresca: luego, aplicaLineas, pintada, icono, grandor, desde,
                        puntosPantalla, separaSolapadas, filtroNapRail,
                        get cuantas() { return puestas.size; } };
 

@@ -14,6 +14,20 @@ vez; la del punto 1 (las claves) es la que no admite criterio propio.
 
 ## 2026-12-19 · dOnuT → equipo
 
+Bocas del metro de TMB en el mapa: abrir una ficha acerca al zoom de calle
+como Renfe. El acceso conserva sus coordenadas, su código y su nombre. Se
+agrupa por estación y no por calle; la capa de líneas de TMB y la caché son
+el respaldo. El ascensor se indica si TMB registra uno en esa boca. Sin
+entradas verificadas queda la señal de estación.
+
+Reproducido a 390 px: v262 abre Verdaguer a zoom 16 sin bocas; la candidata
+muestra cuatro y tocar Bailèn abre la ficha de L4/L5 en el acceso. Liceu
+conserva sus cuatro entradas guardadas con el relé caído, aunque repitan
+nombre. El interruptor de metro oculta las bocas. Sin cambios en el Worker ni
+en datos compilados; no se ha desplegado.
+
+## 2026-12-19 · dOnuT → equipo
+
 Revisión de uso a 320/390 px: búsqueda, mapa y capas, fichas, opciones de
 ruta, favoritas, compartir, idioma y tema, falta de GPS, cámara o red.
 El buscador permite elegir origen sin perder el destino si falta el GPS.
