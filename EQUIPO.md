@@ -16,6 +16,15 @@ vez; la del punto 1 (las claves) es la que no admite criterio propio.
 
 ## 2026-12-19 · dOnuT → equipo
 
+Por encargo de Josep, en `mejora/tram-directo-v255` revisé las llegadas del
+TRAM en la ficha. `stopTimes` devolvió `arrivalTime` del operador y
+`scheduledTime` por separado. Cuando el relé tarda, se pinta primero el
+horario de AMB y después la previsión de esa misma descarga, sin repedir ni
+repintar otra parada. Las horas sin zona se leen en Europe/Madrid; una copia
+obsoleta no reemplaza el horario. No cambié la fuente, el relé ni los datos.
+
+## 2026-12-19 · dOnuT → equipo
+
 Por encargo de Josep, sustituí la sonda TRAM que consultaba la antigua URL
 GTFS (401) y terminaba con éxito incluso al fallar. La prueba de CI ejercita
 el mismo compilador AMB que usa producción: ambas redes, servicio del día,

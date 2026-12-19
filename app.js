@@ -1272,6 +1272,12 @@
                 : (x.mins != null ? Date.now() + x.mins * 60000 : Infinity));
             const juntas = lista.concat(extra).sort((a, b) => cuando(a) - cuando(b));
             if (propias && propias.aviso) juntas.aviso = propias.aviso;
+            if (lista.tramDirecto) juntas.tramDirecto = lista.tramDirecto.then(vivas => {
+                if (!vivas.length) return vivas;
+                const lineas = new Set(vivas.map(x => String(x.line || '').toUpperCase().trim()));
+                return vivas.concat(extra.filter(x => !lineas.has(String(x.line || '').toUpperCase().trim())))
+                    .sort((a, b) => cuando(a) - cuando(b));
+            });
             return juntas;
         }
 
@@ -1296,22 +1302,27 @@
                 activeRouteHTML = "";
             }
 
-            try {
-                const departures = await salidasDe(stop);
-
-                if (seq !== fetchSeq) return; // llegó tarde: el usuario ya pidió otra parada
-
+            const pinta = (departures, silencioso) => {
                 renderStopCard(stop, departures);
-                renderDepartures(departures, isSilent);
+                renderDepartures(departures, silencioso);
                 if (window.Vehiculos && window.Vehiculos.destaca) window.Vehiculos.destaca();
                 if (window.Estimados && window.Estimados.destaca) window.Estimados.destaca();
-                if (!isSilent) pushRecent(stop);
+                if (!silencioso) pushRecent(stop);
                 renderFavs();
                 highlightMarkers();
                 startCountdown();
-                
-                if (!isSilent) {
-                    drawStopContext(stop, departures);
+                if (!isSilent) drawStopContext(stop, departures);
+            };
+            try {
+                const departures = await salidasDe(stop);
+                if (seq !== fetchSeq) return; // el usuario ya pidió otra parada
+                pinta(departures, isSilent);
+                // Si primero salió el horario, pinta esa misma respuesta en
+                // directo al recibirla, sin otra petición ni cambiar de ficha.
+                if (departures.tramDirecto) {
+                    departures.tramDirecto.then(vivas => {
+                        if (seq === fetchSeq && currentStop === stop && vivas.length) pinta(vivas, true);
+                    }).catch(() => {});
                 }
             } catch (err) {
                 if (seq !== fetchSeq) return;
@@ -2953,57 +2964,61 @@
                 .finally(() => { tramLiveInflight = null; }));
         }
 
-        async function fetchTramArrivals(stop) {
-            // el directo tiene 2,5 s; si no, sale el horario oficial del día y el
-            // directo sigue bajándose por detrás para el refresco de dentro de 20 s
-            const vivo = tramStopTimes();
-            vivo.catch(() => {});
-            let all = await Promise.race([vivo.catch(() => null), new Promise(r => setTimeout(() => r(undefined), 2500))]);
-            if (!all) {
-                const sched = await tramScheduleArrivals(stop);
-                if (all === undefined) {
-                    // el directo aún viene de camino: en cuanto llegue, la parada se
-                    // repinta sola con él (sin esperar al refresco de 20 s)
-                    vivo.then(() => {
-                        if (currentStop && currentStop.type === 'tram' && currentStop.out == stop.out) fetchArrivals(currentStop, true);
-                    }).catch(() => {});
-                }
-                if (sched.length) return sched;
-                if (sched.sinServicio) throw new Error(t('Hoy no pasa el TRAM por esta parada (obras o servicio especial).'));
-                if (all === undefined) all = await vivo.catch(() => null); // sin horario: toca esperar al directo
-                if (!all) {
-                    // si hoy no hay servicio en esa parada, que lo diga en vez de un error
-                    const d = await ensureTramSched();
-                    if (d && d.hoy) throw new Error(t('Sin salidas previstas en las próximas 2 horas.'));
-                    throw new Error(t('El servicio del TRAM no responde ahora mismo. Vuelve a intentarlo.'));
-                }
-            }
-            const mine = all.filter(t => t.code == stop.out || t.code == stop.ret);
-            if (!mine.length) {
-                // sin tranvías en el directo: si el horario de hoy dice que la parada
-                // está cortada, se explica en vez de un «sin llegadas» a secas
-                const sched = await tramScheduleArrivals(stop).catch(() => []);
-                if (sched.sinServicio) throw new Error(t('Hoy no pasa el TRAM por esta parada (obras o servicio especial).'));
-            }
-            const now = Date.now();
+        // stopTimes publica horas civiles de Barcelona, sin zona en el campo
+        // arrivalTime. Leerlas con new Date(cadena) usaba la zona del móvil.
+        const horaCivilTram = new Intl.DateTimeFormat('en-GB', {
+            timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit',
+            day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+            hourCycle: 'h23'
+        });
+        function tramHoraEpoch(value, now) {
+            if (typeof value !== 'string') return NaN;
+            const iso = value.trim().replace(' ', 'T');
+            if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/.test(iso)) return NaN;
+            if (/Z$|[+-]\d{2}:?\d{2}$/.test(iso)) return Date.parse(iso);
+            const nominal = Date.parse(iso + 'Z');
+            if (!Number.isFinite(nominal)) return NaN;
+            const pared = ms => {
+                const p = Object.fromEntries(horaCivilTram.formatToParts(ms).map(({ type, value }) => [type, value]));
+                return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}`;
+            };
+            const candidato = ref => {
+                const segundo = Math.floor(ref / 1000) * 1000;
+                return nominal - (Date.parse(pared(segundo) + 'Z') - segundo);
+            };
+            // Al cambiar de hora se prueban ambos offsets y se descarta
+            // una hora inexistente. En la hora repetida, se elige la más
+            // cercana al instante en que se consulta la previsión.
+            const validos = [candidato(nominal - 864e5), candidato(nominal + 864e5)]
+                .filter(ms => pared(ms) === iso.slice(0, 19));
+            return validos.sort((a, b) => Math.abs(a - now) - Math.abs(b - now))[0] ?? NaN;
+        }
+
+        function tramLlegadasDelFeed(stop, all, now = Date.now()) {
+            if (!Array.isArray(all)) return [];
+            const codigos = new Set([stop.out, stop.ret].filter(c => c != null && c !== '').map(String));
+            const mine = all.filter(t => t && codigos.has(String(t.code)));
             // agrupa por línea + destino y se queda con las 2 próximas llegadas
             const groups = {};
             mine.forEach(t => {
-                const when = new Date(String(t.arrivalTime).replace(' ', 'T')).getTime();
-                if (isNaN(when) || when < now - 30000) return;
-                const k = `${t.lineName}|${t.destination}`;
+                // arrivalTime es la previsión del operador; scheduledTime es
+                // el horario teórico y nunca se muestra como tiempo real.
+                const when = tramHoraEpoch(t.arrivalTime, now);
+                if (!Number.isFinite(when) || when < now - 30000) return;
+                const lineRaw = String(t.lineName || '').replace(/^T/i, '');
+                const dest = typeof t.destination === 'string' ? t.destination.trim() : '';
+                if (!/^[1-6]$/.test(lineRaw) || !dest) return;
+                const k = `${lineRaw}|${dest}`;
                 // El andén (ida/vuelta) y el destino entero viajan con la
                 // salida: partir la clave por «|» mutilaba destinos como
                 // «Ciutadella | Vila Olímpica» y el sentido se perdía.
                 (groups[k] = groups[k] || []).push({ when, occ: t.occupancy, code: t.code,
-                    lineRaw: t.lineName, dest: t.destination });
+                    lineRaw, dest });
             });
             return Object.values(groups).map(items => {
                 items.sort((a, b) => a.when - b.when);
                 const { lineRaw, dest } = items[0];
-                // el open data mandaba «5» y ahora manda «T5»: con la T delante fija
-                // salía «TT5» y el recorrido de la línea no se encontraba
-                const lineName = String(lineRaw).replace(/^T/i, '');
+                const lineName = lineRaw;
                 return {
                     line: 'T' + lineName, color: TRAM_COLOR, dest,
                     mins: Math.max(0, Math.round((items[0].when - now) / 60000)),
@@ -3016,6 +3031,37 @@
                             dest, stopCode: items[0].code }
                 };
             });
+        }
+
+        async function fetchTramArrivals(stop) {
+            const vivo = tramStopTimes().then(
+                all => ({ filas: tramLlegadasDelFeed(stop, all), obsoleto: !!all.frescura?.obsoleto }),
+                () => null
+            );
+            let timer;
+            const pronto = await Promise.race([
+                vivo, new Promise(r => { timer = setTimeout(r, 2500); })
+            ]).finally(() => clearTimeout(timer));
+            if (pronto && pronto.filas.length && !pronto.obsoleto) return pronto.filas;
+
+            const sched = await tramScheduleArrivals(stop);
+            if (sched.length) {
+                if (pronto === undefined) {
+                    sched.tramDirecto = vivo.then(r => r && !r.obsoleto ? r.filas : []);
+                }
+                return sched;
+            }
+
+            // Si no hay ni horario, espera la descarga antes de anunciar que
+            // no hay servicio. Una copia obsoleta nunca se etiqueta en vivo.
+            const final = pronto === undefined ? await vivo : pronto;
+            if (final?.filas.length && !final.obsoleto) return final.filas;
+            if (sched.sinServicio) throw new Error(t('Hoy no pasa el TRAM por esta parada (obras o servicio especial).'));
+            if (final?.filas.length) return final.filas;
+            if (final && !final.obsoleto) return [];
+            const d = await ensureTramSched();
+            if (d && d.hoy) throw new Error(t('Sin salidas previstas en las próximas 2 horas.'));
+            throw new Error(t('El servicio del TRAM no responde ahora mismo. Vuelve a intentarlo.'));
         }
 
         // --- 10B. RODALIES / RENFE (HorariosServlet oficial, con tiempo real) ---
