@@ -217,6 +217,7 @@
             'Vía {n}': 'Track {n}'
         });
         Object.assign(I18N.ca, {
+            'Acceso a andén': 'Accés a l’andana',
             'Cargando transporte en {zona}…': 'Carregant transport a {zona}…',
             'No se pudieron cargar todos los datos de {zona}.': 'No s’han pogut carregar totes les dades de {zona}.',
             'Sin datos de transporte para esta zona de {zona}.': 'Sense dades de transport per a aquesta zona de {zona}.',
@@ -228,6 +229,7 @@
             'Cantabria': 'Cantàbria', 'Asturias': 'Astúries', 'Navarra': 'Navarra'
         });
         Object.assign(I18N.en, {
+            'Acceso a andén': 'Platform access',
             'Cargando transporte en {zona}…': 'Loading transport in {zona}…',
             'No se pudieron cargar todos los datos de {zona}.': 'Some transport data for {zona} could not be loaded.',
             'Sin datos de transporte para esta zona de {zona}.': 'No transport data for this area of {zona}.',
@@ -9899,11 +9901,21 @@ window.PENA_CLIMA = function(it) {
             if (window.Nap && (!window.Capas || window.Capas.on('nap'))) {
                 try {
                     await window.Nap.aseguraZona(lat, lon);
+                    const propiasRail = [
+                        ['metro', metroStops], ['tram', tramStops], ['renfe', trainStops], ['fgc', fgcStops]
+                    ].flatMap(([capa, lista]) => !window.Capas || window.Capas.on(capa) ? lista : []);
+                    const propiasBus = [
+                        ['bus', busStops], ['amb', ambStops], ['altres', [...cbusStops, ...hbusStops]]
+                    ].flatMap(([capa, lista]) => !window.Capas || window.Capas.on(capa) ? lista : []);
+                    const repetidaRail = window.Paradas?.filtroNapRail?.(propiasRail);
                     napStops = window.Nap.paradasCargadas()
                         .map(s => ({ ...s, dist: getDistance(lat, lon, s.lat, s.lon) }))
                         .filter(s => s.dist <= 850 && (!window.Nap.modoVisible || window.Nap.modoVisible(s)))
-                        .filter(s => ![...busStops, ...ambStops, ...metroStops, ...tramStops, ...trainStops, ...fgcStops, ...cbusStops]
-                            .some(b => getDistance(s.lat, s.lon, b.lat, b.lon) <= 40));
+                        .filter(s => {
+                            if (repetidaRail?.(s)) return false;
+                            return s.modoIcono !== 'nap' ||
+                                !propiasBus.some(b => getDistance(s.lat, s.lon, b.lat, b.lon) <= 40);
+                        });
                 } catch { /* sin NAP seguimos con la red propia */ }
             }
 
