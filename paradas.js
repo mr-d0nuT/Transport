@@ -911,7 +911,7 @@
     const modoRailPropio = { train: 'train', fgc: 'train', metro: 'metro', tram: 'tram' };
     const codigoEstacion = s => {
         const m = String(s.code || '').split(':').pop()
-            .replace(/^(reg|rod|rbu|renfe|fgc)[_-]?/i, '').match(/^(\d+)$/);
+            .replace(/^(reg|rod|rbu|renfe|fgc|ave)[_-]?/i, '').match(/^(\d+)$/);
         return m ? m[1].replace(/^0+(?=\d)/, '') : null;
     };
     function absorbeNap(propia, nap) {

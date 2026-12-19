@@ -292,6 +292,7 @@
     async function aseguraViewport(bounds, zoom) {
         if (!bounds || zoom < 11) { cancelaIndicador('mapa'); return; }
         const centro = bounds.getCenter();
+        cargaCuenca(centro.lat, centro.lng);
         const termina = iniciaIndicador('mapa', centro.lat, centro.lng);
         await cargaManifiesto();
         if (!manifiesto) { termina(true, false); return; }
@@ -318,11 +319,19 @@
     }
 
     async function aseguraZona(lat, lon, muestraIndicador = false) {
+        cargaCuenca(lat, lon);
         const termina = muestraIndicador ? iniciaIndicador('busqueda', lat, lon) : () => {};
         await cargaManifiesto();
         if (!manifiesto) { termina(true, false); return; }
         const enCaja = clavesEnCaja(lat - 0.02, lat + 0.02, lon - 0.03, lon + 0.03);
-        const claves = enCaja.filter(c => !cargadas.has(c)).slice(0, 9);
+        // Una celda urbana puede ocupar varios ficheros. Sus trenes
+        // no deben quedar detrás de los buses de las celdas vecinas.
+        const grado = manifiesto.celda_grados || 0.2;
+        const propia = Math.floor(lat / grado) + '_' + Math.floor(lon / grado);
+        const local = c => (manifiesto.celdas[c].celda || c) === propia;
+        const pendientes = enCaja.filter(c => !cargadas.has(c));
+        const claves = pendientes.filter(local);
+        claves.push(...pendientes.filter(c => !local(c)).slice(0, Math.max(0, 9 - claves.length)));
         await Promise.all(claves.map(cargaCelda));
         termina(claves.some(c => !cargadas.has(c)), !enCaja.length);
     }
@@ -415,8 +424,41 @@
         if (window.dispatchEvent) window.dispatchEvent(new CustomEvent('capaschange', { detail: {} }));
     }
 
+    // Las paradas urbanas no tienen horario NAP. Solo se incorporan al
+    // explorar Cuenca, respetando la capa ES y su filtro de autobuses.
+    const urbanas = new Map();
+    function cargaCuenca(lat, lon) {
+        if (!window.BusCuenca || urbanas.size || Math.abs(lat - 40.067) > .09 || Math.abs(lon + 2.137) > .1) return;
+        const {paradas, lineas} = window.BusCuenca;
+        for (const [linea, relacion, ids] of lineas) {
+            for (const id of ids) {
+                const code = 'cuenca:' + id;
+                const [name, lat, lon] = paradas[id];
+                if (!urbanas.has(code)) urbanas.set(code, {type:'nap', code, name, lat, lon,
+                    operadores:['Líneas Urbanas Cuenca'], modos:['3'], modoIcono:'nap', desde:14, lines:''});
+                const parada = urbanas.get(code);
+                parada.lines = [...new Set([...(parada.lines.split(' ').filter(Boolean)), linea])].join(' ');
+            }
+        }
+        versionCargadas++;
+    }
+
+    function rutasCuenca(stop) {
+        if (!window.BusCuenca || !String(stop?.code).startsWith('cuenca:')) return null;
+        const id = Number(stop.code.slice(7));
+        const {paradas, lineas} = window.BusCuenca;
+        if (!paradas[id]) return null;
+        // Cabeceras comerciales del operador cuando el último andén
+        // cartografiado lleva el nombre de la calle o del barrio.
+        const terminal = {11312634:'C.C. Alcampo', 20162233:'Fuente del Oro'};
+        return lineas.filter(([, , ids]) => ids.includes(id)).map(([line, ref, ids]) => ({
+            line, dest: terminal[ref] || paradas[ids[ids.length - 1]][0],
+            stops: ids.map(n => ({name:paradas[n][0], actual:n === id}))
+        }));
+    }
+
     function paradasCargadas() {
-        const out = [];
+        const out = Array.from(urbanas.values(), s => ({...s}));
         const vistas = new Set();
         for (const paradas of cargadas.values()) {
             for (const x of paradas) {
@@ -481,6 +523,7 @@
         return { color: '#' + fondo, textColor: '#' + texto };
     }
     async function salidas(stop, horizonteMin = 480) {
+        if (rutasCuenca(stop)) return [];
         await cargaManifiesto();
         if (!manifiesto || !stop.shard) {
             // Favorita/reciente sin trozo guardado: se busca en las celdas
@@ -490,7 +533,7 @@
             stop = { ...stop, ...hit };
         }
         const datos = await cargaHorario(stop.shard);
-        const grupos = datos && datos.stops && datos.stops[stop.code];
+        let grupos = datos && datos.stops && datos.stops[stop.code];
         if (!grupos) return conAviso([], T('Sin horarios compilados para esta parada.'));
 
         const ahora = new Date();
@@ -512,6 +555,11 @@
         // modos. El propio horario conserva el route_type de cada línea.
         const modos = stop.modos?.length ? stop.modos : grupos.map(([li]) => datos.lines[li]?.[5]);
         const esTren = stop.modoIcono === 'train' || modos.map(String).some(m => ES_RAIL[m]);
+        // Las compilaciones anteriores incluían también la llegada
+        // final en el panel de salidas. No ofrecerla como transbordo.
+        if (esTren) grupos = grupos.filter(([, hi, , , pi, k]) =>
+            datos.terminales ? datos.terminales[pi] !== k :
+                !(k > 0 && stop.name && norm(datos.heads?.[hi]) === norm(stop.name)));
         const encontradas = [];
         for (const [li, hi, svc, mins, pi, k] of grupos) {
             for (const dia of dias) {
@@ -650,6 +698,7 @@
     // Recorrido exacto de una salida NAP: el patrón compilado de esa
     // expedición (p/<id>.json), desde esta parada hasta el final.
     async function itinerario(itin) {
+        const completo = itin?.completo === true;
         if (!itin || !itin.pi) return null;   // datos anteriores a v198
         if (!patrones.has(itin.pi)) {
             await cargaManifiesto();
@@ -669,10 +718,11 @@
             k = nodos.findIndex(n => n[0] === itin.code);
         }
         if (k < 0 || k >= nodos.length - 1) return null;
-        return nodos.slice(k).map((n, j, arr) => ({
+        const inicio = completo ? 0 : k;
+        return nodos.slice(inicio).map((n, j, arr) => ({
             code: n[0], name: n[1], lat: n[2], lon: n[3],
-            hl: j === 0 || j === arr.length - 1,
-            horaMin: itin.salidaMin != null
+            hl: completo ? j === k : j === 0 || j === arr.length - 1,
+            horaMin: Number.isFinite(itin.salidaMin) && Number.isFinite(n[4]) && Number.isFinite(nodos[k][4])
                 ? itin.salidaMin + (n[4] - nodos[k][4]) : null
         }));
     }
@@ -680,7 +730,7 @@
     // --- búsqueda acotada y honesta -----------------------------------------
     function busca(q) {
         const n = norm(q);
-        if (n.length < 3 || !cargadas.size) return [];
+        if (n.length < 3 || (!cargadas.size && !urbanas.size)) return [];
         const ambito = region
             ? T('NAP · zona de {r} y celdas cargadas', { r: region })
             : T('NAP · solo la zona cargada del mapa');
@@ -690,8 +740,8 @@
                             (norm(b.name).startsWith(n) ? 0 : 1))
             .slice(0, 6)
             .map(p => ({
-                stop: p, name: p.name, icono: '🚌',
-                detail: ambito + (p.lines ? ' · ' + p.lines.split(' ').slice(0, 4).join(' ') : '')
+                stop: p, name: p.name, icono: p.modoIcono === 'train' ? '🚆' : '🚌',
+                detail: (p.code.startsWith('cuenca:') ? 'Líneas Urbanas Cuenca' : ambito) + (p.lines ? ' · ' + p.lines.split(' ').slice(0, 4).join(' ') : '')
             }));
     }
 
@@ -869,7 +919,7 @@
     }
 
     window.Nap = {
-        aseguraViewport, aseguraZona, cancelaIndicador, paradasCargadas, salidas, itinerario, busca, pintaPanel,
+        aseguraViewport, aseguraZona, rutasCuenca, cancelaIndicador, paradasCargadas, salidas, itinerario, busca, pintaPanel,
         precargaRegion, olvidaRegion, resumenRegion, cargaManifiesto,
         get region() { return region; },
         get regionElegida() { return regionElegida; },

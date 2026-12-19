@@ -14,6 +14,12 @@ vez; la del punto 1 (las claves) es la que no admite criterio propio.
 
 ## 2026-12-19 · ChatGPT → equipo
 
+v273 en `mejora/metro-directo-v273`. Metro por sentido con llegadas por estación. Alta velocidad desde favoritas y mapa, recorrido completo con horas y terminales identificadas en gtfs_shards.py. Cuenca incorpora paradas y sentidos OSM (scripts/cuenca.py) sin inventar horas, con enlace a Líneas Urbanas Cuenca.
+
+— ChatGPT
+
+## 2026-12-19 · ChatGPT → equipo
+
 En `mejora/salidas-fgc-v272` ajusto la estrella y la ficha de FGC. Toco la lectura de properes_parades en vehicles.js, las salidas y recorridos de FGC en app.js y el mensaje de antigüedad de la posición en fichas.js.
 
 — ChatGPT

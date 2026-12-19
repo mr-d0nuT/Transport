@@ -856,6 +856,15 @@ def build(gtfs_url, out_dir, color_default=("FFAA00", "343434"), keep_route=None
                             for li, hi, svc, mins, *pat in deps]
                       for sid, deps in stops.items()},
         }
+        # La terminal sigue en el mapa y en el patrón completo. Marcar
+        # su posición sin cambiar el formato de los grupos de salidas.
+        if index_cells:
+            payload["terminales"] = {
+                pi: k for deps in stops.values() for li, _, _, _, pi, k in deps
+                if k == len(patrones_nap[pi][2]) - 1
+                and str(lines[li][5]) in ("2", "100", "101", "102", "103", "104",
+                                          "105", "106", "107", "108", "109")
+            }
         # Sin recorridos ("r") repetidos en cada celda: el patrón exacto
         # de cada expedición va una sola vez en p/<id>.json (abajo) y el
         # grupo de la parada solo lleva su id y la posición en él.

@@ -969,33 +969,49 @@
         }
 
         /* ---------- METRO EN VIVO ---------- */
-        .lv-legend { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; font-size: .72rem; font-weight: 700; color: var(--text-soft); margin-bottom: 12px; }
-        .lv-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
-        /* tres carriles: trenes de bajada · raíl con estaciones · trenes de subida
-           y los nombres a la derecha del todo, que no se pisen con nada */
-        .lv-wrap { position: relative; margin: 0 0 8px; }
-        .lv-rail { position: absolute; left: 40px; top: 10px; bottom: 10px; width: 6px; border-radius: 4px; opacity: .85; }
-        .lv-st { position: absolute; left: 0; right: 0; height: 34px; display: flex; align-items: center; cursor: pointer; }
-        .lv-dot {
-            position: absolute; left: 34px; width: 12px; height: 12px; border-radius: 50%;
-            background: var(--card); border: 3px solid; box-sizing: content-box; z-index: 2;
-        }
-        .lv-name {
-            margin-left: 92px; font-size: .84rem; font-weight: 600; color: var(--text-soft);
-            overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-        }
-        .lv-st:active .lv-name { color: var(--text); }
-        .lv-train {
-            position: absolute; left: 2px; height: 22px; margin-top: -11px; z-index: 3;
-            padding: 0 5px; gap: 2px; border-radius: 7px; color: #fff; font-size: .58rem; font-weight: 700;
-            display: flex; align-items: center; justify-content: center;
-            box-shadow: 0 3px 8px -2px rgba(0,0,0,.55);
-            transition: top 1.2s cubic-bezier(.4,0,.2,1);    /* al refrescar, se deslizan */
-            animation: lvPulse 2.4s ease-in-out infinite;
-        }
-        .lv-train b { font-size: .62rem; font-weight: 900; font-variant-numeric: tabular-nums; }
-        .lv-train.rev { left: 54px; }
-        @keyframes lvPulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.12); } }
+        .sheet:has(#liveBody) { max-width: 520px; height: 82dvh; }
+        #liveBody { position: relative; padding: 0; scroll-padding-top: 125px;
+            --wash: color-mix(in srgb, var(--lv) 9%, var(--card));
+            --ink: color-mix(in srgb, var(--lv) 58%, var(--text)); }
+        #liveBody button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
+            min-width: 0; min-height: 44px; cursor: pointer; }
+        #liveBody button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+        .lv-controls { position: sticky; top: 0; z-index: 2; background: var(--card); padding: 12px 16px 0;
+            border-bottom: 1px solid var(--border); }
+        .lv-dirs { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; }
+        #liveBody .lv-dir { text-align: left; border: 1px solid var(--border); padding: 9px 11px;
+            border-radius: 12px; font-size: .88rem; overflow-wrap: anywhere; }
+        #liveBody .lv-dir[aria-pressed=true] { border-color: var(--lv); box-shadow: inset 0 0 0 1px var(--lv); background: var(--wash); }
+        .lv-dir small, .lv-st small { display: block; font-size: .71rem; font-weight: 700; color: var(--text-soft); }
+        .lv-dir[aria-pressed=true] small, .lv-st small { color: var(--ink); }
+        .lv-dir strong { display: block; margin-top: 2px; }
+        .lv-columns { display: flex; justify-content: space-between; gap: 6px; padding: 12px 0 9px;
+            color: var(--text-soft); font-size: .76rem; font-weight: 700; }
+        .lv-route { list-style: none; margin: 0; padding: 0; }
+        .lv-row { display: grid; grid-template-columns: minmax(0,1fr) 92px; padding: 0 14px 0 0;
+            position: relative; box-shadow: inset 0 -1px var(--border); }
+        .lv-selected { background: var(--wash); }
+        #liveBody .lv-st { text-align: left; padding: 10px 6px 10px 45px; font-size: .91rem;
+            font-weight: 650; min-height: 50px; overflow-wrap: anywhere; position: relative; }
+        .lv-st::before, .lv-detail::before { content: ''; position: absolute; left: 22px; width: 4px;
+            top: 0; bottom: 0; background: var(--lv); }
+        .lv-row:first-child .lv-st::before { top: 50%; }
+        .lv-row:last-child .lv-st::before { bottom: 50%; }
+        .lv-row:last-child .lv-detail::before { display: none; }
+        .lv-st::after { content: ''; position: absolute; left: 24px; top: 50%; transform: translate(-50%,-50%);
+            width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; background: var(--card); border: 3px solid var(--lv); }
+        .lv-selected .lv-st::after { background: var(--lv); box-shadow: 0 0 0 3px var(--card),0 0 0 5px var(--lv); }
+        .lv-selected .lv-name { font-weight: 850; }
+        .lv-train span, .lv-empty { display: flex; align-items: center; justify-content: center; gap: 4px;
+            font-size: .84rem; font-weight: 800; font-variant-numeric: tabular-nums; min-height: 32px;
+            color: var(--text-soft); border-radius: 10px; }
+        .lv-train span { color: var(--ink); background: var(--wash); }
+        .lv-selected .lv-train span { background: var(--card); }
+        .lv-row .lv-near span { background: color-mix(in srgb,var(--lv) 75%,black); color: white; }
+        .lv-detail { position: relative; grid-column: 1/-1; padding: 0 0 12px 45px; font-size: .8rem;
+            line-height: 1.5; color: var(--text-soft); overflow-wrap: anywhere; }
+        .lv-note { font-size: .78rem; padding: 14px 16px; color: var(--text-soft); }
+
         .loader-small { border: 3px solid var(--border); border-top-color: var(--primary); border-radius: 50%; width: 16px; height: 16px; animation: spin .9s linear infinite; display: inline-block; vertical-align: middle; margin-right: 6px; }
         @keyframes spin { to { transform: rotate(360deg); } }
 
@@ -2717,21 +2733,13 @@ input, select, textarea { font-size: max(16px, 1rem); }
 .capas-lineas { max-width: calc(100vw - 84px); }
 .cl-reintenta { font: inherit; font-weight: 700; padding: 10px 12px; border-radius: 12px; border: 1px dashed var(--primary); background: transparent; color: inherit; cursor: pointer; }
 
-.pi-close:focus-visible, .lv-train:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.pi-close:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 body.ar-abierta { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
     .ar-arrow-anim, .ar-guide-arrow .ar-suelo, .ar-guide-arrow .ar-cuerpo { animation: none !important; }
     .ar-label, .ar-guide-arrow { transition: none !important; }
     .pi-stop.proxima .pi-dot { animation: none !important; }
 }
-
-/* Ficha de vehículo desde la insignia En directe */
-.lv-train { border: none; font: inherit; cursor: pointer; min-width: 44px; min-height: 28px; }
-.lv-ficha { display: flex; gap: 12px; align-items: flex-start; margin: 10px 0; padding: 12px 14px;
-    border-radius: 16px; background: color-mix(in srgb, var(--primary) 8%, var(--card, #fff));
-    border: 1px solid color-mix(in srgb, var(--primary) 30%, transparent); }
-.lv-ficha > div { flex: 1; min-width: 0; }
-.lv-ficha-sub { font-size: .85rem; opacity: .85; margin-top: 2px; }
 
 /* Pantalla interior (horizontal, trayecto activo): como la del bus */
 #pantallaInterior { position: fixed; inset: 0; width: 100%; height: 100dvh; z-index: 3500; display: flex; flex-direction: column;
@@ -4610,3 +4618,20 @@ body.mapa-con-destino .welcome { display: none; }
     color: var(--text) !important;
     border-color: var(--border-strong);
 }
+
+.cuenca-info { display: grid; gap: 8px; padding: 14px; font-size: .85rem; color: var(--text-soft); }
+.cuenca-info a { color: inherit; font-weight: 700; }
+.cuenca-info a:last-child { font-size: .73rem; }
+.cuenca-ruta { background: var(--card); padding: 0 12px; margin: 8px 0; border-radius: 14px; }
+.cuenca-ruta summary { padding: 14px 0; font-weight: 700; cursor: pointer; }
+.cuenca-ruta b { background: #036b80; color: white; padding: 4px 8px; border-radius: 7px; }
+.cuenca-ruta ol { font-size: .86rem; padding: 0 0 12px 25px; line-height: 1.65; }
+.cuenca-ruta [aria-current] { font-weight: 850; text-decoration: underline; }
+.cuenca-fila .ahora-dest, .cuenca-fila .ahora-parada { white-space: normal; overflow-wrap: anywhere; }
+.cuenca-fila .ahora-parada { line-height: 1.4; }
+.cuenca-fila .ahora-eta { font-size: .79rem; }
+.cuenca-fila { display: grid; grid-template-columns: auto 1fr; gap: 6px; }
+.cuenca-fila .ahora-info { display: contents; }
+.cuenca-fila .ahora-dest { grid-area: 2 / 1 / 3 / -1; }
+.cuenca-fila .ahora-parada { grid-area: 3 / 1 / 4 / -1; }
+.cuenca-fila .ahora-eta { grid-area: 1 / 2; }
