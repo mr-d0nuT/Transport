@@ -132,6 +132,8 @@ function json(obj, status, cors) {
     });
 }
 
+const UTF8_DECODER = new TextDecoder();
+
 // Lee el cuerpo de un POST con tope estricto de memoria para evitar abusos/OOM
 async function leerCuerpoLimitado(request, maxBytes) {
     const decl = parseInt(request.headers.get('Content-Length') || '0', 10);
@@ -153,13 +155,36 @@ async function leerCuerpoLimitado(request, maxBytes) {
     const unido = new Uint8Array(total);
     let off = 0;
     for (const t of trozos) { unido.set(t, off); off += t.byteLength; }
-    return new TextDecoder().decode(unido);
+    return UTF8_DECODER.decode(unido);
 }
 
 // Caché en memoria del propio worker: con varios usuarios mirando la misma
 // parada, el origen recibe una petición cada 15 s y no una por persona.
+// Acotada por entradas y por bytes (el isolate de Cloudflare tiene 128 MB).
 const MEM = new Map();
-const EN_CURSO = new Map();
+const MAX_MEM_ENTRIES = 600;
+const MAX_MEM_BYTES = 24 * 1024 * 1024;
+const MAX_CACHE_ENTRY_BYTES = 6 * 1024 * 1024;
+let memBytes = 0;
+function memDelete(clave) {
+    const prev = MEM.get(clave);
+    if (prev) {
+        memBytes = Math.max(0, memBytes - (prev.cuerpo ? prev.cuerpo.byteLength : 0));
+        MEM.delete(clave);
+    }
+}
+function memSet(clave, entrada) {
+    const tam = entrada.cuerpo ? entrada.cuerpo.byteLength : 0;
+    if (tam > MAX_CACHE_ENTRY_BYTES) return;
+    memDelete(clave);
+    MEM.set(clave, entrada);
+    memBytes += tam;
+    while (MEM.size > MAX_MEM_ENTRIES || memBytes > MAX_MEM_BYTES) {
+        const primera = MEM.keys().next().value;
+        if (primera === undefined) break;
+        memDelete(primera);
+    }
+}
 // Toda respuesta que sale de la caché dice su edad y si es stale: fresco
 // dentro de TTL también (edad > 0), porque un «llega en 300 s» relativo
 // guardado hace 15 s ya no son 300 s y el cliente lo corrige con esto.
@@ -172,50 +197,43 @@ function respuestaCache(hit, obsoleto) {
                    'X-Transport-Age': String(edad) }
     });
 }
+// NOTA: no se comparte la Promise en vuelo (EN_CURSO) entre peticiones porque
+// en Cloudflare Workers esperar el fetch() iniciado por otra petición provoca
+// «Cannot perform I/O on behalf of a different request».
 async function cacheado(clave, ttl, producir, maxStale) {
     const tope = (maxStale == null ? STALE_MAX.vivo : maxStale) * 1000;
     const hit = MEM.get(clave);
     if (hit && hit.exp > Date.now()) return respuestaCache(hit, false);
-    // Coalescing: N peticiones con la caché expirada comparten un solo
-    // fetch upstream en vez de lanzar N.
-    if (EN_CURSO.has(clave)) return EN_CURSO.get(clave).then(r => r.clone());
     // Stale solo si la copia aún está dentro de su edad máxima; si no, se
     // tira para que no resucite en el siguiente fallo.
     const staleValido = () => {
         if (hit && Date.now() - hit.guardadoEn <= tope) return respuestaCache(hit, true);
-        if (hit) MEM.delete(clave);
+        if (hit) memDelete(clave);
         return null;
     };
-    const promesa = (async () => {
-        try {
-            const res = await producir();
-            const cuerpo = await res.arrayBuffer();
-            const cabeceras = { 'Content-Type': res.headers.get('Content-Type') || 'application/octet-stream' };
-            if (res.ok) {
-                const ahora = Date.now();
-                const entrada = { exp: ahora + ttl * 1000, guardadoEn: ahora,
-                                  status: res.status, cabeceras, cuerpo };
-                MEM.set(clave, entrada);
-                if (MEM.size > 800) MEM.delete(MEM.keys().next().value);
-                return respuestaCache(entrada, false);
-            }
-            // Stale-if-error: mejor el último dato válido, marcado y dentro
-            // de edad, que un 502. Demasiado viejo: manda el error.
-            if (res.status >= 500) {
-                const stale = staleValido();
-                if (stale) return stale;
-            }
-            return new Response(cuerpo, { status: res.status, headers: cabeceras });
-        } catch (e) {
+    try {
+        const res = await producir();
+        const cuerpo = await res.arrayBuffer();
+        const cabeceras = { 'Content-Type': res.headers.get('Content-Type') || 'application/octet-stream' };
+        if (res.ok) {
+            const ahora = Date.now();
+            const entrada = { exp: ahora + ttl * 1000, guardadoEn: ahora,
+                              status: res.status, cabeceras, cuerpo };
+            memSet(clave, entrada);
+            return respuestaCache(entrada, false);
+        }
+        // Stale-if-error: mejor el último dato válido, marcado y dentro
+        // de edad, que un 502. Demasiado viejo: manda el error.
+        if (res.status >= 500) {
             const stale = staleValido();
             if (stale) return stale;
-            throw e;
-        } finally {
-            EN_CURSO.delete(clave);
         }
-    })();
-    EN_CURSO.set(clave, promesa);
-    return promesa.then(r => r.clone());
+        return new Response(cuerpo, { status: res.status, headers: cabeceras });
+    } catch (e) {
+        const stale = staleValido();
+        if (stale) return stale;
+        throw e;
+    }
 }
 
 async function ambRealtimes(codigo, env) {
@@ -460,8 +478,8 @@ function camposProto(bytes) {
     return campos;
 }
 const deCampo = (campos, n) => campos.filter(c => c.n === n);
-const primero = (campos, n) => deCampo(campos, n)[0] || null;
-const textoProto = c => (c && c.w === 2 ? new TextDecoder().decode(c.v) : '');
+const primero = (campos, n) => campos.find(c => c.n === n) || null;
+const textoProto = c => (c && c.w === 2 ? UTF8_DECODER.decode(c.v) : '');
 const enteroProto = c => (c && c.w === 0 ? Number(c.v) : null);
 // delay y compañía son int32: en el wire vienen con extensión de signo a 64 bits.
 const conSignoProto = c => (c && c.w === 0 ? Number(BigInt.asIntN(64, c.v)) : null);
@@ -787,7 +805,8 @@ function esUrlPublica(url) {
     const ip = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
     if (ip) {
         const [a, b] = [Number(ip[1]), Number(ip[2])];
-        if (a === 10 || a === 127 || a === 0 || (a === 172 && b >= 16 && b <= 31)
+        if (a === 10 || a === 127 || a === 0 || (a === 100 && b >= 64 && b <= 127)
+            || (a === 172 && b >= 16 && b <= 31)
             || (a === 192 && b === 168) || (a === 169 && b === 254)) return false;
     }
     return true;
@@ -844,9 +863,9 @@ async function bajaFeedUrl(urlTexto, env) {
             'Accept': 'application/x-protobuf, application/octet-stream, application/json, */*',
             'User-Agent': 'transport-bcn-relay/1.0'
         };
-        // La clave solo vuelve a su casa: si el enlace apunta al operador,
-        // va sin ella.
-        if (actual.hostname === 'nap.transportes.gob.es') cabeceras['ApiKey'] = env.NAP_API_KEY;
+        // La clave solo vuelve a su casa y solo sobre TLS: si el enlace apunta
+        // al operador o baja a HTTP, va sin ella.
+        if (actual.protocol === 'https:' && actual.hostname === 'nap.transportes.gob.es') cabeceras['ApiKey'] = env.NAP_API_KEY;
         const r = await fetchConTimeout(actual.href, { redirect: 'manual', headers: cabeceras });
         if (r.status >= 300 && r.status < 400) {
             const loc = r.headers.get('Location');
@@ -874,10 +893,10 @@ async function bajaFicheroRt(ficheroId, env) {
         });
         if (!r.ok) throw new Error('downloadLink del NAP: ' + r.status);
         const bytes = await leerBytesLimitado(r, MAX_FEED_BYTES);
-        const texto = new TextDecoder().decode(bytes.subarray(0, 4096)).trimStart();
+        const texto = UTF8_DECODER.decode(bytes.subarray(0, 4096)).trimStart();
         if (texto.startsWith('{') || texto.startsWith('"') || /^https?:\/\//i.test(texto)) {
             let url = null;
-            try { url = buscaUrlDescarga(JSON.parse(new TextDecoder().decode(bytes))); }
+            try { url = buscaUrlDescarga(JSON.parse(UTF8_DECODER.decode(bytes))); }
             catch { url = /^https?:\/\//i.test(texto) ? texto.split(/\s/)[0] : null; }
             if (!url) throw new Error('downloadLink sin enlace');
             return await bajaFeedUrl(url, env);
@@ -897,74 +916,110 @@ async function bajaFicheroRt(ficheroId, env) {
 }
 
 function decodificaFeed(bytes, conjunto) {
-    const texto = new TextDecoder().decode(bytes.subarray(0, 64)).trimStart();
+    const texto = UTF8_DECODER.decode(bytes.subarray(0, 64)).trimStart();
     if (texto.startsWith('{')) {
-        return decodificaGtfsRtJson(JSON.parse(new TextDecoder().decode(bytes)), conjunto);
+        return decodificaGtfsRtJson(JSON.parse(UTF8_DECODER.decode(bytes)), conjunto);
     }
     return decodificaGtfsRt(bytes, conjunto);
 }
 
-// Todos los ficheros RT del conjunto, fusionados. Devuelve una Response
-// JSON; si ningún fichero responde, lanza y cacheado() decide (stale o 502).
-async function napRt(conjunto, env, bbox, soloVehiculos) {
-    const resultados = await Promise.allSettled(conjunto.rt.map(async ficheroId => {
-        const bytes = await bajaFicheroRt(ficheroId, env);
-        return { ficheroId, feed: decodificaFeed(bytes, conjunto.id) };
-    }));
-    const vehiculos = new Map(), viajes = new Map(), alertas = new Map();
-    const fuentes = [];
-    let ts = null, errores = 0;
-    resultados.forEach((r, i) => {
-        const ficheroId = conjunto.rt[i];
-        if (r.status !== 'fulfilled') {
-            errores++;
-            fuentes.push({ fichero: ficheroId, ok: false,
-                           error: String(r.reason && r.reason.message || r.reason).slice(0, 160) });
-            return;
+// Caché por conjunto SIN bbox en la clave: cada encuadre del mapa recorta
+// sobre la misma copia decodificada (igual que /renfe/flota), evitando
+// fragmentar MEM y lanzar descargas repetidas al NAP por cada desplazamiento.
+const MEM_NAP = new Map();
+const MAX_NAP_ENTRIES = 20;
+
+async function napRtCompleto(conjunto, env) {
+    const ahora = Date.now();
+    const hit = MEM_NAP.get(conjunto.id);
+    if (hit && hit.exp > ahora) return { data: hit.data, obsoleto: false, edad: Math.max(0, Math.floor((ahora - hit.guardadoEn) / 1000)) };
+    const staleValido = () => {
+        if (hit && ahora - hit.guardadoEn <= STALE_MAX.napRt * 1000) {
+            return { data: hit.data, obsoleto: true, edad: Math.max(0, Math.floor((ahora - hit.guardadoEn) / 1000)) };
         }
-        const feed = r.value.feed;
-        fuentes.push({ fichero: ficheroId, ok: true, entidades: feed.entidades,
-                       vehiculos: feed.vehiculos.length, viajes: feed.viajes.length,
-                       alertas: feed.alertas.length });
-        if (feed.ts != null) ts = ts == null ? feed.ts : Math.max(ts, feed.ts);
-        for (const v of feed.vehiculos) {
-            const previo = vehiculos.get(v.id);
-            if (!previo || (v.ts || 0) >= (previo.ts || 0)) vehiculos.set(v.id, v);
-        }
-        for (const v of feed.viajes) viajes.set(v.id + '|' + v.linea, v);
-        for (const a of feed.alertas) alertas.set(a.id || a.titulo, a);
-    });
-    if (errores === conjunto.rt.length) {
-        throw new Error('ningún fichero RT del conjunto ' + conjunto.id + ' responde');
-    }
-    // El retraso del TripUpdate se cose al vehículo de su viaje: la ficha
-    // del bus enseña «+4» sin que el cliente cruce dos listas.
-    const retrasoPorViaje = new Map();
-    for (const v of viajes.values()) {
-        if (v.id && v.retraso != null) retrasoPorViaje.set(v.id, v.retraso);
-    }
-    let listaVehiculos = [...vehiculos.values()].map(v => ({
-        ...v,
-        retraso: v.viaje && retrasoPorViaje.has(v.viaje) ? retrasoPorViaje.get(v.viaje) : null
-    }));
-    if (bbox) {
-        const [s, o, n, e] = bbox;
-        listaVehiculos = listaVehiculos.filter(v => v.lat >= s && v.lat <= n && v.lon >= o && v.lon <= e);
-    }
-    const cuerpo = {
-        v: 1,
-        conjunto: conjunto.id,
-        nombre: conjunto.nombre,
-        ts,
-        vehiculos: listaVehiculos.slice(0, MAX_VEHICULOS),
-        viajes: soloVehiculos ? [] : [...viajes.values()].slice(0, MAX_VIAJES),
-        alertas: [...alertas.values()].slice(0, MAX_ALERTAS),
-        fuentes,
-        errores
+        if (hit) MEM_NAP.delete(conjunto.id);
+        return null;
     };
-    return new Response(JSON.stringify(cuerpo), {
-        status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' }
-    });
+    try {
+        // Secuencial para acotar el pico de RAM del isolate al decodificar
+        // varios ficheros RT de hasta 16 MB cada uno.
+        const resultados = [];
+        for (const ficheroId of conjunto.rt) {
+            try {
+                const bytes = await bajaFicheroRt(ficheroId, env);
+                resultados.push({ status: 'fulfilled', value: { ficheroId, feed: decodificaFeed(bytes, conjunto.id) } });
+            } catch (reason) {
+                resultados.push({ status: 'rejected', reason });
+            }
+        }
+        const vehiculos = new Map(), viajes = new Map(), alertas = new Map();
+        const fuentes = [];
+        let ts = null, errores = 0;
+        resultados.forEach((r, i) => {
+            const ficheroId = conjunto.rt[i];
+            if (r.status !== 'fulfilled') {
+                errores++;
+                fuentes.push({ fichero: ficheroId, ok: false,
+                               error: sanitizaError(String(r.reason && r.reason.message || r.reason), env).slice(0, 160) });
+                return;
+            }
+            const feed = r.value.feed;
+            fuentes.push({ fichero: ficheroId, ok: true, entidades: feed.entidades,
+                           vehiculos: feed.vehiculos.length, viajes: feed.viajes.length,
+                           alertas: feed.alertas.length });
+            if (feed.ts != null) ts = ts == null ? feed.ts : Math.max(ts, feed.ts);
+            for (const v of feed.vehiculos) {
+                const previo = vehiculos.get(v.id);
+                if (!previo || (v.ts || 0) >= (previo.ts || 0)) vehiculos.set(v.id, v);
+            }
+            for (const v of feed.viajes) viajes.set(v.id + '|' + v.linea, v);
+            for (const a of feed.alertas) alertas.set(a.id || a.titulo, a);
+        });
+        if (errores === conjunto.rt.length) {
+            throw new Error('ningún fichero RT del conjunto ' + conjunto.id + ' responde');
+        }
+        // El retraso del TripUpdate se cose al vehículo de su viaje: la ficha
+        // del bus enseña «+4» sin que el cliente cruce dos listas.
+        const retrasoPorViaje = new Map();
+        for (const v of viajes.values()) {
+            if (v.id && v.retraso != null) retrasoPorViaje.set(v.id, v.retraso);
+        }
+        const data = {
+            v: 1,
+            conjunto: conjunto.id,
+            nombre: conjunto.nombre,
+            ts,
+            vehiculos: [...vehiculos.values()].map(v => ({
+                ...v,
+                retraso: v.viaje && retrasoPorViaje.has(v.viaje) ? retrasoPorViaje.get(v.viaje) : null
+            })),
+            viajes: [...viajes.values()].slice(0, MAX_VIAJES),
+            alertas: [...alertas.values()].slice(0, MAX_ALERTAS),
+            fuentes,
+            errores
+        };
+        const guardadoEn = Date.now();
+        MEM_NAP.delete(conjunto.id);
+        MEM_NAP.set(conjunto.id, { exp: guardadoEn + TTL.napRt * 1000, guardadoEn, data });
+        while (MEM_NAP.size > MAX_NAP_ENTRIES) MEM_NAP.delete(MEM_NAP.keys().next().value);
+        return { data, obsoleto: false, edad: 0 };
+    } catch (e) {
+        const stale = staleValido();
+        if (stale) return stale;
+        throw e;
+    }
+}
+
+function sanitizaError(msg, env) {
+    let s = String(msg || '').replace(/\?[^\s"']*/g, '?…');
+    if (env) {
+        for (const k of ['AMB_API_KEY', 'TMB_APP_ID', 'TMB_APP_KEY', 'NAP_API_KEY']) {
+            if (env[k] && typeof env[k] === 'string' && env[k].length >= 4) {
+                s = s.split(env[k]).join('***');
+            }
+        }
+    }
+    return s;
 }
 
 export default {
@@ -987,21 +1042,27 @@ export default {
 
         const url = new URL(request.url);
         let res;
+        let cacheControlRuta = 'no-store';
         try {
             const m = url.pathname.match(/^\/amb\/stops\/(\d{1,7})\/realtimes$/);
             const mTmb = url.pathname.match(/^\/tmb\/(v1\/[A-Za-z0-9/_.-]+)$/);
             if (m) {
+                if (request.method !== 'GET') return json({ error: 'método no permitido' }, 405, cors);
                 if (!env.AMB_API_KEY) return json({ error: 'falta el secreto AMB_API_KEY' }, 500, cors);
                 const codigo = String(parseInt(m[1], 10));
                 res = await cacheado('rt:' + codigo, TTL.realtimes, () => ambRealtimes(codigo, env), STALE_MAX.vivo);
             } else if (/^\/amb\/stops\/\d{1,7}$/.test(url.pathname)) {
+                if (request.method !== 'GET') return json({ error: 'método no permitido' }, 405, cors);
                 if (!env.AMB_API_KEY) return json({ error: 'falta el secreto AMB_API_KEY' }, 500, cors);
                 const codigo = String(parseInt(url.pathname.split('/').pop(), 10));
                 res = await cacheado('parada:' + codigo, TTL.parada, () => ambParada(codigo, env), STALE_MAX.parada);
+                cacheControlRuta = 'public, max-age=3600';
             } else if (url.pathname === '/amb/disruptions') {
+                if (request.method !== 'GET') return json({ error: 'método no permitido' }, 405, cors);
                 if (!env.AMB_API_KEY) return json({ error: 'falta el secreto AMB_API_KEY' }, 500, cors);
                 const idioma = url.searchParams.get('lang') === 'ca' ? 'ca' : 'es';
                 res = await cacheado('avisos:' + idioma, TTL.avisos, () => ambDisruptions(idioma, env), STALE_MAX.avisos);
+                cacheControlRuta = 'public, max-age=120';
             } else if (url.pathname === '/tmb/vivo' && request.method === 'GET') {
                 // v250. Lo vivo de VARIAS paradas en UNA petición.
                 //
@@ -1088,6 +1149,8 @@ export default {
                     return json({ error: 'ruta TMB no permitida' }, 403, cors);
                 }
                 res = await tmbProxy(mTmb[1], url.searchParams, env);
+                if (mTmb[1].startsWith('v1/transit/')) cacheControlRuta = 'public, max-age=3600';
+                else if (mTmb[1].startsWith('v1/alerts/')) cacheControlRuta = 'public, max-age=120';
             } else if (/^\/nap\/rt\/\d{1,7}$/.test(url.pathname)) {
                 if (request.method !== 'GET') return json({ error: 'método no permitido' }, 405, cors);
                 const conjunto = NAP_CONJUNTOS.get(String(parseInt(url.pathname.split('/').pop(), 10)));
@@ -1103,15 +1166,24 @@ export default {
                     return json({ error: 'bbox no válido' }, 400, cors);
                 }
                 const bboxTexto = url.searchParams.get('bbox');
-                const bbox = bboxTexto
-                    ? bboxTexto.split(',').map(n => Math.round(Number(n) * 1000) / 1000)
-                    : null;
+                const bbox = bboxTexto ? bboxTexto.split(',').map(Number) : null;
                 const soloVehiculos = url.searchParams.get('solo') === 'vehiculos';
-                const claveCache = `nap-rt:${conjunto.id}:${bbox ? bbox.join(',') : ''}`
-                    + (soloVehiculos ? ':vehiculos' : '');
-                res = await cacheado(claveCache, TTL.napRt,
-                    () => napRt(conjunto, env, bbox, soloVehiculos), STALE_MAX.napRt);
+                const entrada = await napRtCompleto(conjunto, env);
+                let listaVehiculos = entrada.data.vehiculos;
+                if (bbox) {
+                    const [s, o, n, e] = bbox;
+                    listaVehiculos = listaVehiculos.filter(v => v.lat >= s && v.lat <= n && v.lon >= o && v.lon <= e);
+                }
+                res = json({
+                    ...entrada.data,
+                    totalVehiculos: entrada.data.vehiculos.length,
+                    vehiculos: listaVehiculos.slice(0, MAX_VEHICULOS),
+                    viajes: soloVehiculos ? [] : entrada.data.viajes
+                }, 200, cors);
+                res.headers.set('X-Transport-Stale', entrada.obsoleto ? '1' : '0');
+                res.headers.set('X-Transport-Age', String(entrada.edad));
             } else if (url.pathname === '/nap/rt') {
+                if (request.method !== 'GET') return json({ error: 'método no permitido' }, 405, cors);
                 // Inventario ligero para comprobar qué sirve el relé sin
                 // bajar la tabla entera: id, nombre y cuántos ficheros.
                 res = json({
@@ -1121,7 +1193,9 @@ export default {
                         .map(c => ({ id: c.id, nombre: c.nombre, ficheros: c.rt.length,
                                      comunidades: c.comunidades }))
                 }, 200, cors);
+                cacheControlRuta = 'public, max-age=3600';
             } else if (/^\/nap\/siri\/\d{1,7}$/.test(url.pathname)) {
+                if (request.method !== 'GET') return json({ error: 'método no permitido' }, 405, cors);
                 // SIRI queda preparado pero no implementado (ver
                 // docs/nap-rt.md): los 28 conjuntos con SIRI tienen también
                 // GTFS-RT, así que no se pierde cobertura, y sin una muestra
@@ -1133,12 +1207,13 @@ export default {
                 return json({ error: 'SIRI aún no implementado; usa /nap/rt/' + conjunto.id,
                               conjunto: conjunto.id, ficheros: conjunto.siri }, 501, cors);
             } else if (url.pathname === '/renfe/flota') {
+                if (request.method !== 'GET') return json({ error: 'método no permitido' }, 405, cors);
                 if (!bboxValido(url.searchParams.get('bbox'))) {
                     return json({ error: 'bbox no válido' }, 400, cors);
                 }
                 const f = await flotaRenfe();
                 const trenes = recortaBbox(f.trenes, url.searchParams.get('bbox'));
-                res = json({ hora: f.hora, obsoleto: !!f.obsoleto, trenes }, 200, cors);
+                res = json({ hora: f.hora, obsoleto: !!f.obsoleto, totalFlota: f.trenes.length, trenes }, 200, cors);
                 // Las mismas cabeceras que el resto de la caché, además del
                 // cuerpo: un solo contrato de frescura para el cliente.
                 res.headers.set('X-Transport-Stale', f.obsoleto ? '1' : '0');
@@ -1184,6 +1259,7 @@ export default {
                     }, maxPaso);
                 }
             } else if (url.pathname === '/') {
+                if (request.method !== 'GET') return json({ error: 'método no permitido' }, 405, cors);
                 return json({
                     ok: true,
                     servicio: 'Relé de Som-hi!',
@@ -1196,12 +1272,12 @@ export default {
                 return json({ error: 'ruta no encontrada' }, 404, cors);
             }
         } catch (e) {
-            const msg = e instanceof Error ? e.message : String(e);
+            const msg = sanitizaError(e instanceof Error ? e.message : String(e), env);
             console.error(JSON.stringify({
                 message: 'upstream_error',
                 method: request.method,
                 path: url.pathname,
-                target: url.searchParams.get('url') || undefined,
+                target: url.searchParams.get('url') ? sanitizaError(url.searchParams.get('url'), env) : undefined,
                 error: msg
             }));
             return json({ error: 'origen caído: ' + msg }, 502, cors);
@@ -1209,7 +1285,7 @@ export default {
 
         const out = new Response(res.body, res);
         Object.entries(cors).forEach(([k, v]) => out.headers.set(k, v));
-        out.headers.set('Cache-Control', 'no-store');
+        out.headers.set('Cache-Control', cacheControlRuta);
         return out;
     }
 };

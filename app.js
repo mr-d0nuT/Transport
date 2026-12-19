@@ -216,6 +216,29 @@
             '{l} {h} → {f} · {m} min antes': '{l} {h} → {f} · {m} min earlier',
             'Vía {n}': 'Track {n}'
         });
+        Object.assign(I18N.ca, {
+            'Acceso a andén': 'Accés a l’andana',
+            'Cargando transporte en {zona}…': 'Carregant transport a {zona}…',
+            'No se pudieron cargar todos los datos de {zona}.': 'No s’han pogut carregar totes les dades de {zona}.',
+            'Sin datos de transporte para esta zona de {zona}.': 'Sense dades de transport per a aquesta zona de {zona}.',
+            'Cataluña': 'Catalunya', 'Comunidad de Madrid': 'Comunitat de Madrid',
+            'Comunidad Valenciana': 'Comunitat Valenciana', 'Islas Baleares': 'Illes Balears',
+            'Islas Canarias': 'Illes Canàries', 'Aragón': 'Aragó', 'Andalucía': 'Andalusia',
+            'Galicia': 'Galícia', 'País Vasco': 'País Basc', 'Castilla y León': 'Castella i Lleó',
+            'Castilla-La Mancha': 'Castella-la Manxa', 'Región de Murcia': 'Regió de Múrcia',
+            'Cantabria': 'Cantàbria', 'Asturias': 'Astúries', 'Navarra': 'Navarra'
+        });
+        Object.assign(I18N.en, {
+            'Acceso a andén': 'Platform access',
+            'Cargando transporte en {zona}…': 'Loading transport in {zona}…',
+            'No se pudieron cargar todos los datos de {zona}.': 'Some transport data for {zona} could not be loaded.',
+            'Sin datos de transporte para esta zona de {zona}.': 'No transport data for this area of {zona}.',
+            'Cataluña': 'Catalonia', 'Comunidad de Madrid': 'Community of Madrid',
+            'Comunidad Valenciana': 'Valencian Community', 'Islas Baleares': 'Balearic Islands',
+            'Islas Canarias': 'Canary Islands', 'Aragón': 'Aragon', 'Andalucía': 'Andalusia',
+            'País Vasco': 'Basque Country', 'Castilla y León': 'Castile and León',
+            'Castilla-La Mancha': 'Castile-La Mancha', 'Región de Murcia': 'Region of Murcia'
+        });
         I18N.ca['Sale en'] = 'surt en';
         I18N.en['Sale en'] = 'departs in';
         function t(str, vars) {
@@ -7106,6 +7129,10 @@
             // estación y quieres verla marcada ya, no cuando el planificador
             // termine, y menos aún nunca porque el GPS esté tardando.
             marcaDestino(lat, lon, name);
+            // Las ciudades del buscador centran el mapa (aseguraViewport).
+            // Una dirección o ruta puede no moverlo hasta mucho más tarde.
+            if (window.Nap?.aseguraZona && (!window.Capas || window.Capas.on('nap')))
+                window.Nap.aseguraZona(lat, lon, true).catch(() => {});
             try {
                 const origin = await origenDeRuta();
                 journeyDest = { name: name || 'Destino', lat, lon };
@@ -9874,11 +9901,21 @@ window.PENA_CLIMA = function(it) {
             if (window.Nap && (!window.Capas || window.Capas.on('nap'))) {
                 try {
                     await window.Nap.aseguraZona(lat, lon);
+                    const propiasRail = [
+                        ['metro', metroStops], ['tram', tramStops], ['renfe', trainStops], ['fgc', fgcStops]
+                    ].flatMap(([capa, lista]) => !window.Capas || window.Capas.on(capa) ? lista : []);
+                    const propiasBus = [
+                        ['bus', busStops], ['amb', ambStops], ['altres', [...cbusStops, ...hbusStops]]
+                    ].flatMap(([capa, lista]) => !window.Capas || window.Capas.on(capa) ? lista : []);
+                    const repetidaRail = window.Paradas?.filtroNapRail?.(propiasRail);
                     napStops = window.Nap.paradasCargadas()
                         .map(s => ({ ...s, dist: getDistance(lat, lon, s.lat, s.lon) }))
                         .filter(s => s.dist <= 850 && (!window.Nap.modoVisible || window.Nap.modoVisible(s)))
-                        .filter(s => ![...busStops, ...ambStops, ...metroStops, ...tramStops, ...trainStops, ...fgcStops, ...cbusStops]
-                            .some(b => getDistance(s.lat, s.lon, b.lat, b.lon) <= 40));
+                        .filter(s => {
+                            if (repetidaRail?.(s)) return false;
+                            return s.modoIcono !== 'nap' ||
+                                !propiasBus.some(b => getDistance(s.lat, s.lon, b.lat, b.lon) <= 40);
+                        });
                 } catch { /* sin NAP seguimos con la red propia */ }
             }
 

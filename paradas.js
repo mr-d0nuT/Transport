@@ -170,10 +170,17 @@
         // out body conserva las coordenadas, los miembros y los nodos de
         // los edificios. out tags solo devolvía id y nombre, sin posición.
         return '[out:json][timeout:20][bbox:' + caja + '];'
-            + 'rel["public_transport"="stop_area"]["ref"~"^[0-9]{5}$"]->.areas;.areas out body;'
+            + '(rel["public_transport"="stop_area"]["ref"~"^[0-9]{5}$"];'
+            + 'rel["public_transport"="stop_area"]["operator"~"Adif|Renfe|Rodalies",i];)->.areas;'
+            + '.areas out body;'
+            + 'way(r.areas:"platform")->.andenes;.andenes out body;'
+            + 'node(w.andenes)->.puntos;'
+            + 'way(bn.puntos)["highway"~"^(footway|steps|pedestrian|path)$"]->.caminos;'
+            + '.caminos out body;node(w.caminos);out skel;'
             + 'way["building"="train_station"]->.est;.est out body center;('
             + 'node(r.areas)["railway"~"subway_entrance|train_station_entrance"];'
             + 'node(r.areas)["entrance"];node(w.est)["entrance"];'
+            + 'node(r.areas)["railway"~"^(station|halt)$"];'
             + 'node["railway"="train_station_entrance"];'
             + 'node["railway"="subway_entrance"]["name"~"Renfe|Rodalies|Adif",i];'
             + ');out body;';
@@ -189,16 +196,45 @@
             }
             return mejor;
         };
-        const miembros = new Map(), puertas = new Map(), resultado = {};
+        const miembros = new Map(), puertas = new Map(), plataformas = new Map(), resultado = {};
+        const nodos = new Map(), vias = new Map();
+        for (const e of elementos) {
+            if (e.type === 'way') vias.set(e.id, e);
+            if (e.type === 'node') {
+                const anterior = nodos.get(e.id);
+                // Overpass puede emitir primero coordenadas y luego las
+                // etiquetas del mismo nodo. Conserva las dos piezas.
+                nodos.set(e.id, { ...anterior, ...e, tags: { ...anterior?.tags, ...e.tags } });
+            }
+        }
+        const porNombre = new Map();
+        for (const s of estaciones) {
+            const n = normNombre(s[1]);
+            (porNombre.get(n) || porNombre.set(n, []).get(n)).push(s);
+        }
         const otraRed = t => /FGC|Ferrocarrils de la Generalitat|Tramvia|Metro de Barcelona/i
             .test([t.operator, t.network, t.name].join(' '));
         for (const x of elementos) {
             const t = x.tags || {};
             // La referencia de Adif manda sobre la proximidad. Dos escaleras
             // del mismo cruce pueden compartir nombre y tener IDs distintos.
-            if (x.type === 'relation' && t.public_transport === 'stop_area' && porCodigo.has(t.ref)) {
-                for (const m of x.members || []) {
-                    if (m.type === 'node') miembros.set(m.ref, porCodigo.get(t.ref));
+            if (x.type === 'relation' && t.public_transport === 'stop_area') {
+                let estacion = porCodigo.get(String(t.ref || ''));
+                // Altafulla-Tamarit y otras áreas no llevan ref de Adif.
+                // Exige nombre, operador ferroviario y nodo estación
+                // situado cerca, no simplemente el camino más próximo.
+                if (!estacion && !otraRed(t) && /Adif|Renfe|Rodalies/i.test(String(t.operator || ''))) {
+                    const candidatos = porNombre.get(normNombre(t.name)) || [];
+                    estacion = candidatos.filter(s => (x.members || []).some(m => {
+                        const n = m.type === 'node' && nodos.get(m.ref);
+                        return n && /^(station|halt)$/.test(n.tags?.railway) &&
+                            distM(n.lat, n.lon, s[2], s[3]) <= 200;
+                    })).sort((a, b) => String(a[0]).localeCompare(String(b[0])))[0];
+                    if (candidatos.length > 1) estacion = null;
+                }
+                if (estacion) for (const m of x.members || []) {
+                    if (m.type === 'node') miembros.set(m.ref, estacion);
+                    if (m.type === 'way' && m.role === 'platform') plataformas.set(m.ref, estacion);
                 }
             }
             // Solo puertas del contorno de un edificio ferroviario activo.
@@ -225,6 +261,36 @@
             const asc = t.highway === 'elevator' || t.elevator === 'yes';
             lista.push({ id: n.id, nom: t.name || t.ref || T('Acceso'),
                 lat: n.lat, lon: n.lon, asc });
+        }
+        // Un acceso deducido necesita contacto topológico: un extremo en
+        // un nodo del andén y otro fuera. No basta que el camino pase cerca
+        // en el mapa (puede cruzar en un puente o estar al otro lado de la vía).
+        const andenes = new Map();
+        for (const [id, estacion] of plataformas) {
+            const via = vias.get(id);
+            if (!via || (via.tags?.railway !== 'platform' && via.tags?.public_transport !== 'platform')) continue;
+            for (const n of via.nodes || []) {
+                if (!andenes.has(n)) andenes.set(n, estacion);
+                else if (andenes.get(n)?.[0] !== estacion[0]) andenes.set(n, null);
+            }
+        }
+        for (const via of vias.values()) {
+            const t = via.tags || {}, refs = via.nodes || [];
+            if (refs.length < 2 || !/^(footway|steps|pedestrian|path)$/.test(t.highway)
+                || /^(no|private|staff|customers_only)$/.test(t.access) || t.foot === 'no'
+                || t.footway === 'crossing') continue;
+            const a = refs[0], b = refs[refs.length - 1];
+            if (andenes.has(a) === andenes.has(b)) continue;
+            const id = andenes.has(a) ? a : b, estacion = andenes.get(id);
+            const exterior = nodos.get(id === a ? b : a), n = nodos.get(id);
+            if (!estacion || !n || !exterior ||
+                !Number.isFinite(n.lat) || !Number.isFinite(n.lon)
+                || !Number.isFinite(exterior.lat) || !Number.isFinite(exterior.lon)
+                || distM(n.lat, n.lon, estacion[2], estacion[3]) > 450
+                || distM(n.lat, n.lon, exterior.lat, exterior.lon) > 160) continue;
+            const lista = resultado[estacion[0]] ||= [];
+            if (lista.some(k => k.id === id || distM(n.lat, n.lon, k.lat, k.lon) <= 12)) continue;
+            lista.push({ id, nom: t.name || T('Acceso a andén'), lat: n.lat, lon: n.lon, asc: false });
         }
         return resultado;
     }
@@ -757,6 +823,58 @@
         return quiero;
     }
 
+    const modoRailPropio = { train: 'train', fgc: 'train', metro: 'metro', tram: 'tram' };
+    const codigoEstacion = s => {
+        const m = String(s.code || '').split(':').pop()
+            .replace(/^(reg|rod|rbu|renfe|fgc)[_-]?/i, '').match(/^(\d+)$/);
+        return m ? m[1].replace(/^0+(?=\d)/, '') : null;
+    };
+    function absorbeNap(propia, nap) {
+        const mismo = (propia.napAbsorbidas ||= []).some(x => x.code === nap.code);
+        if (!mismo) propia.napAbsorbidas.push({
+            code: nap.code, name: nap.name, lines: nap.lines, shard: nap.shard,
+            operadores: nap.operadores, modos: nap.modos, lat: nap.lat, lon: nap.lon
+        });
+    }
+
+    // Mapa y paradas cercanas usan el mismo criterio. Un nombre común no
+    // convierte un transbordo metro-tren en duplicado. Se conserva el
+    // registro NAP debajo de su ficha propia para sumar sus servicios.
+    function filtroNapRail(propias) {
+        const porNombre = new Map(), porCodigo = new Map(), vistas = new Map();
+        const guarda = (indice, k, s) => {
+            if (k) (indice.get(k) || indice.set(k, []).get(k)).push(s);
+        };
+        for (const s of propias) {
+            const modo = modoRailPropio[s.type];
+            if (!modo || !Number.isFinite(s.lat) || !Number.isFinite(s.lon)) continue;
+            const nombre = normNombre(s.name), codigo = codigoEstacion(s);
+            if (nombre) guarda(porNombre, modo + ':' + nombre, s);
+            if (codigo) guarda(porCodigo, modo + ':' + codigo, s);
+        }
+        return s => {
+            if (s.type !== 'nap' || !['train', 'metro', 'tram'].includes(s.modoIcono)) return false;
+            const modo = s.modoIcono, nombre = normNombre(s.name), codigo = codigoEstacion(s);
+            const k = modo + ':' + nombre;
+            const distancia = p => distM(s.lat, s.lon, p.lat, p.lon);
+            const codigoCerca = codigo && (porCodigo.get(modo + ':' + codigo) || []).filter(p => distancia(p) <= 900);
+            const nombreCerca = nombre && (porNombre.get(k) || []).filter(p => distancia(p) <= 300);
+            const gemelas = codigoCerca?.length ? codigoCerca : nombreCerca;
+            if (gemelas?.length) {
+                gemelas.forEach(p => absorbeNap(p, s));
+                return true;
+            }
+            if (!nombre) return false;
+            const previa = (vistas.get(k) || []).find(p => distancia(p) <= 300);
+            if (previa) {
+                if (previa.code !== s.code) absorbeNap(previa, s);
+                return true;
+            }
+            guarda(vistas, k, s);
+            return false;
+        };
+    }
+
     let generacionPinta = 0;
     async function pinta() {
         const m = elMapa();
@@ -821,66 +939,14 @@
                 if (ocupadas.has((a + i) + '_' + (b + j))) return true;
             return false;
         };
-        // v180 regla general (Altafulla): estación NAP rail/metro/tram que
-        // duplica una propia (mismo nombre normalizado a <=300 m o mismo
-        // código de estación) no se pinta; queda la propia como tren.
-        // Entre NAP tampoco dos iconos rail del mismo modo y nombre a
-        // <=300 m. Bus real (modoIcono nap) junto a estación NO se toca,
-        // ni bus+metro del mismo nombre: son intercambiadores reales.
-        const propiasRail = new Map(), codigosRail = new Map(), napRailPuestas = [];
-        for (const s of lista) {
-            if (s.type === 'nap' || s.lat == null) continue;
-            if (!['train','fgc','metro','tram'].includes(s.type)) continue;
-            if (!activo(capaDe(s))) continue;
-            const n = normNombre(s.name);
-            if (!propiasRail.has(n)) propiasRail.set(n, []);
-            propiasRail.get(n).push(s);
-            if (s.code) {
-                const c = String(s.code).replace(/^0+(?=\d)/, '');
-                if (!codigosRail.has(c)) codigosRail.set(c, []);
-                codigosRail.get(c).push(s);
-            }
-        }
-        const codigoEstacion = s => {
-            const m = String(s.code || '').split(':').pop()
-                .replace(/^(reg|rod|rbu|renfe|fgc)[_-]?/i, '').match(/^(\d+)$/);
-            return m ? m[1].replace(/^0+(?=\d)/, '') : null;
-        };
-        /* La parada del NAP que no se pinta NO se tira: sus servicios pasan a
-         * la propia que la tapa.
-         *
-         * En Barcelona Sants hay dos paradas del NAP: una con las R de
-         * Rodalies y el TGV de OUIGO, y otra con AVE, AVLO, AVANT, AVANT
-         * EXP, Euromed, Intercity y LAV. Las dos caen a menos de 300 m de la
-         * parada propia de Rodalies y se descartaban por duplicadas, así que
-         * en la app NO HABÍA ALTA VELOCIDAD en toda Catalunya: el dato
-         * estaba compilado y se tiraba al pintar. Lo mismo en Camp de
-         * Tarragona, Girona o Lleida. */
-        const absorbe = (propia, nap) => {
-            if (!propia || !nap) return;
-            if (!propia.napAbsorbidas) propia.napAbsorbidas = [];
-            if (propia.napAbsorbidas.some(x => x.code === nap.code)) return;
-            propia.napAbsorbidas.push({
-                code: nap.code, name: nap.name, lines: nap.lines, shard: nap.shard,
-                operadores: nap.operadores, modos: nap.modos, lat: nap.lat, lon: nap.lon
-            });
-        };
-        const duplicadaRail = s => {
-            if (s.type !== 'nap' || !s.modoIcono || s.modoIcono === 'nap') return false;
-            const cod = codigoEstacion(s);
-            if (cod && codigosRail.has(cod)) {
-                codigosRail.get(cod).forEach(p => absorbe(p, s));
-                return true;
-            }
-            const gemelas = propiasRail.get(normNombre(s.name)) || [];
-            const pegadas = gemelas.filter(p => distM(s.lat, s.lon, p.lat, p.lon) <= 300);
-            if (pegadas.length) { pegadas.forEach(p => absorbe(p, s)); return true; }
-            if (napRailPuestas.some(p => p.modoIcono === s.modoIcono &&
-                normNombre(p.name) === normNombre(s.name) &&
-                distM(s.lat, s.lon, p.lat, p.lon) <= 300)) return true;
-            napRailPuestas.push(s);
-            return false;
-        };
+        const duplicadaRail = filtroNapRail(lista.filter(s => activo(capaDe(s))));
+        // Absorbe primero, antes de copiar una ficha a sus accesos. De
+        // lo contrario una boca recién pintada podía quedar sin el NAP.
+        const absorbidas = new Set(lista.filter(s => s.type === 'nap' && s.lat != null
+            && activo('nap') && z >= (s.desde || DESDE.nap || 14)
+            && b.contains([s.lat, s.lon])
+            && (!window.Nap?.modoVisible || window.Nap.modoVisible(s))
+            && duplicadaRail(s)));
         const candidatos = [];
         for (const s of lista) {
             const elegida = seleccion && claveBase(s) === seleccion;
@@ -905,16 +971,17 @@
                 continue;
             }
             if (!b.contains([s.lat, s.lon])) continue;
-            if (duplicadaRail(s)) continue;
-            if (s.type === 'nap') {
-                // Donde solapa con fuente propia manda la propia.
+            if (absorbidas.has(s)) continue;
+            if (s.type === 'nap' && esBus(s)) {
+                // Un poste ajeno encima de otro: manda la fuente propia.
+                // No se compara una boca ferroviaria con un bus vecino.
                 const a = Math.round(s.lat * 4000), bb = Math.round(s.lon * 3000);
                 let encima = false;
                 for (let i = -1; i <= 1 && !encima; i++)
                     for (let j = -1; j <= 1; j++)
                         if (propias.has((a + i) + '_' + (bb + j))) { encima = true; break; }
                 if (encima) continue;
-            } else {
+            } else if (s.type !== 'nap' && esBus(s)) {
                 propias.add(celda(s.lat, s.lon));
             }
             if (esBus(s)) {
@@ -979,11 +1046,17 @@
         const m = elMapa();
         if (!m || encendido) return;
         encendido = true;
+        m.on('movestart zoomstart', () => window.Nap?.cancelaIndicador?.('mapa'));
         m.on('moveend zoomend', luego);
         // v221: cambiar capas invalida YA el repintado en vuelo: una
         // lista pedida con bus/metro encendidos no puede aterrizar
         // después de apagarlos y resucitar sus paradas.
         window.addEventListener('capaschange', () => { generacionPinta++; aplicaLineas(); luego(); });
+        window.addEventListener('capaschange', () => {
+            if (!activo('nap')) window.Nap?.cancelaIndicador?.();
+            else if (window.Capas?.verParadas && !window.Capas.verParadas())
+                window.Nap?.cancelaIndicador?.('mapa');
+        });
         pinta();
     }
 
@@ -1194,7 +1267,7 @@
     const desde = tipo => DESDE[tipo] || 14;
 
     window.Paradas = { omitida: s => omitidas.has(claveBase(s)), pinta, refresca: luego, aplicaLineas, pintada, icono, grandor, desde,
-                       puntosPantalla, separaSolapadas,
+                       puntosPantalla, separaSolapadas, filtroNapRail,
                        get cuantas() { return puestas.size; } };
 
     let intentosEspera = 0;

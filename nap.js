@@ -88,13 +88,17 @@
     const norm = x => String(x || '').toLowerCase().normalize('NFD')
         .replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 
+    const descargaNap = (url, ms = 15000) =>
+        typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+            ? fetch(url, { signal: AbortSignal.timeout(ms) }) : fetch(url);
+
     // --- manifiesto y caché -------------------------------------------------
     function cargaManifiesto() {
         if (manifiesto) return Promise.resolve(manifiesto);
         if (!manifiestoReq) {
             manifiestoReq = (async () => {
                 try {
-                    const r = await fetch(BASE + 'celdas.json');
+                    const r = await descargaNap(BASE + 'celdas.json');
                     if (!r.ok) throw new Error('sin manifiesto');
                     const m = await r.json();
                     // Sin versión o sin celdas no es un manifiesto: no pisa
@@ -132,7 +136,7 @@
             if (deEstaVersion(guardado)) return guardado;
             if (guardado) window.DB.setJSON(claveIdb, null);   // de otra versión
         }
-        const r = await fetch(conVersion(url));
+        const r = await descargaNap(conVersion(url));
         if (!r.ok) return null;
         const datos = await r.json();
         // Despliegue a medias (manifiesto nuevo, celdas aún viejas) o
@@ -224,38 +228,104 @@
         return out;
     }
 
+    // Los rectángulos de REGIONES solo sirven para precarga, no para
+    // poner nombre a un lugar. Los polígonos respetan islas y enclaves.
+    function comunidadEn(datos, lat, lon) {
+        if (!datos || !Array.isArray(datos.regiones)) return null;
+        const x = lon * datos.escala, y = lat * datos.escala;
+        const dentro = anillo => {
+            let si = false;
+            for (let i = 0, j = anillo.length - 1; i < anillo.length; j = i++) {
+                const [xi, yi] = anillo[i], [xj, yj] = anillo[j];
+                if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) si = !si;
+            }
+            return si;
+        };
+        return datos.regiones.find(([, , polis]) => polis.some(([exterior, ...huecos]) =>
+            dentro(exterior) && !huecos.some(dentro)))?.[1] || null;
+    }
+
+    let limitesReq = null, avisoActivo = null;
+    function cargaLimites() {
+        if (!limitesReq) limitesReq = descargaNap('./assets/ccaa-limites.json', 5000)
+            .then(r => r.ok ? r.json() : null)
+            .catch(() => null).then(d => { if (!d) limitesReq = null; return d; });
+        return limitesReq;
+    }
+    function cancelaIndicador(tipo) {
+        if (!avisoActivo || (tipo && avisoActivo.tipo !== tipo)) return;
+        clearTimeout(avisoActivo.timer);
+        avisoActivo.el.hidden = true;
+        avisoActivo.el.textContent = '';
+        avisoActivo = null;
+    }
+    function iniciaIndicador(tipo, lat, lon) {
+        const el = typeof document !== 'undefined' && document.getElementById?.('napZonaCarga');
+        if (!el) return () => {};
+        cancelaIndicador();
+        // Evita descargar siquiera los límites al mirar fuera de España.
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)
+            || lat < 27 || lat > 44.1 || lon < -19 || lon > 4.7) return () => {};
+        const aviso = { tipo, el, timer: null, fase: 'cargando' };
+        avisoActivo = aviso;
+        const zona = cargaLimites().then(d => comunidadEn(d, lat, lon), () => null);
+        const pinta = async (mensaje, fase) => {
+            const nombre = await zona;
+            if (avisoActivo !== aviso || aviso.fase !== fase) return;
+            if (!nombre) { cancelaIndicador(); return; }
+            el.dataset.estado = fase;
+            el.textContent = T(mensaje, { zona: T(nombre) });
+            el.hidden = false;
+        };
+        aviso.timer = setTimeout(() => pinta('Cargando transporte en {zona}…', 'cargando'), 280);
+        return (fallo, vacio) => {
+            if (avisoActivo !== aviso) return;
+            if (!fallo && !vacio) { cancelaIndicador(); return; }
+            clearTimeout(aviso.timer);
+            aviso.fase = 'aviso';
+            pinta(fallo ? 'No se pudieron cargar todos los datos de {zona}.'
+                       : 'Sin datos de transporte para esta zona de {zona}.', 'aviso');
+            aviso.timer = setTimeout(() => { if (avisoActivo === aviso) cancelaIndicador(); }, 5000);
+        };
+    }
+
     async function aseguraViewport(bounds, zoom) {
-        if (!bounds || zoom < 11) return;
-        await cargaManifiesto();
-        if (!manifiesto) return;
-        const grado = manifiesto.celda_grados || 0.2;
-        let claves = clavesEnCaja(bounds.getSouth(), bounds.getNorth(),
-                                  bounds.getWest(), bounds.getEast());
+        if (!bounds || zoom < 11) { cancelaIndicador('mapa'); return; }
         const centro = bounds.getCenter();
+        const termina = iniciaIndicador('mapa', centro.lat, centro.lng);
+        await cargaManifiesto();
+        if (!manifiesto) { termina(true, false); return; }
+        const grado = manifiesto.celda_grados || 0.2;
+        const enCaja = clavesEnCaja(bounds.getSouth(), bounds.getNorth(),
+                                   bounds.getWest(), bounds.getEast());
         const dist = clave => {
             const base = (manifiesto.celdas[clave] || {}).celda || clave;
             const [la, lo] = base.split('_').map(Number);
             return Math.abs((la + 0.5) * grado - centro.lat) +
                    Math.abs((lo + 0.5) * grado - centro.lng);
         };
-        claves = claves.filter(c => !cargadas.has(c))
+        const claves = enCaja.filter(c => !cargadas.has(c))
             .sort((a, b) => dist(a) - dist(b))
             .slice(0, TOPE_CELDAS_VISTA);
-        if (!claves.length) return;
         // En tandas, no 24 peticiones de golpe contra el hosting estático.
         for (let i = 0; i < claves.length; i += 6) {
             await Promise.all(claves.slice(i, i + 6).map(cargaCelda));
         }
-        window.dispatchEvent(new CustomEvent('napcargado'));
-        if (window.Paradas && window.Paradas.refresca) window.Paradas.refresca();
+        termina(claves.some(c => !cargadas.has(c)), !enCaja.length);
+        // paradas.js ya espera esta promesa y pinta con las celdas que
+        // llegaron. No volver a llamar allí: borraba el aviso de fallo
+        // parcial y reintentaba la misma celda durante el mismo movimiento.
+        if (claves.some(c => cargadas.has(c))) window.dispatchEvent(new CustomEvent('napcargado'));
     }
 
-    async function aseguraZona(lat, lon) {
+    async function aseguraZona(lat, lon, muestraIndicador = false) {
+        const termina = muestraIndicador ? iniciaIndicador('busqueda', lat, lon) : () => {};
         await cargaManifiesto();
-        if (!manifiesto) return;
-        const claves = clavesEnCaja(lat - 0.02, lat + 0.02, lon - 0.03, lon + 0.03)
-            .filter(c => !cargadas.has(c)).slice(0, 9);
+        if (!manifiesto) { termina(true, false); return; }
+        const enCaja = clavesEnCaja(lat - 0.02, lat + 0.02, lon - 0.03, lon + 0.03);
+        const claves = enCaja.filter(c => !cargadas.has(c)).slice(0, 9);
         await Promise.all(claves.map(cargaCelda));
+        termina(claves.some(c => !cargadas.has(c)), !enCaja.length);
     }
 
     // --- paradas cargadas, en el objeto que entiende la app -----------------
@@ -798,7 +868,7 @@
     }
 
     window.Nap = {
-        aseguraViewport, aseguraZona, paradasCargadas, salidas, itinerario, busca, pintaPanel,
+        aseguraViewport, aseguraZona, cancelaIndicador, paradasCargadas, salidas, itinerario, busca, pintaPanel,
         precargaRegion, olvidaRegion, resumenRegion, cargaManifiesto,
         get region() { return region; },
         get regionElegida() { return regionElegida; },
