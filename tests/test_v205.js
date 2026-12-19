@@ -24,9 +24,9 @@ assert(css.includes('.pi-vehiculo-pulse {') &&
     'pulse de ciclo de colores');
 assert(css.includes('.pi-vehiculo.estimado .pi-vehiculo-core { border-style: dashed; }'),
     'sin GPS: borde discontinuo honesto');
-assert(html.includes('>v261<') && html.includes('app.js?v=261') &&
-       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v261') &&
-       fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v261'),
+assert(html.includes('>v262<') && html.includes('app.js?v=262') &&
+       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v262') &&
+       fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v262'),
     'v214 coherente');
 
 // --- Comportamiento: R15 entre Vilanova y Sants, como la captura ---
@@ -78,7 +78,7 @@ const ctx = vm.createContext({
     fmtTime: () => '10:49', lang: 'ca',
     setTimeout: () => 0
 });
-vm.runInContext(app.slice(iDesde, iHasta), ctx);
+vm.runInContext(app.slice(app.indexOf('const esRotuloRegional'), app.indexOf('// Modelo unificado de salida')) + app.slice(iDesde, iHasta), ctx);
 
 // La función de posición: centros de columna 16,67 / 50 / 83,33 %.
 const pos = ctx.posicionVehiculoInterior;

@@ -509,8 +509,10 @@
         // el panel de Adif. Agrupar por línea+destino escondía trenes
         // reales (Altafulla 10:05/11:05/12:05 tras el de las 09:35).
         // El bus frecuente sigue agrupado: ahí manda «próximo por línea».
-        const esTren = stop.modoIcono === 'train' ||
-            (stop.modos || []).map(String).some(m => ES_RAIL[m]);
+        // Favoritas guardadas por versiones anteriores no incluían los
+        // modos. El propio horario conserva el route_type de cada línea.
+        const modos = stop.modos?.length ? stop.modos : grupos.map(([li]) => datos.lines[li]?.[5]);
+        const esTren = stop.modoIcono === 'train' || modos.map(String).some(m => ES_RAIL[m]);
         const encontradas = [];
         for (const [li, hi, svc, mins, pi, k] of grupos) {
             for (const dia of dias) {

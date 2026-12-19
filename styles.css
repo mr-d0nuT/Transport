@@ -4570,3 +4570,18 @@ body.buscando:has(.sheet-content .dest-panel:not([hidden])) .welcome { display: 
     #piEspera .wait-backup { padding: 3px 6px; }
     #piEspera .wait-backup b { margin-top: 1px; }
 }
+
+/* Elegir origen sin GPS: conserva el destino a la vista sin cerrar el mapa. */
+.origen-busca-aviso {
+    flex: 0 0 100%; padding: 3px 4px; color: var(--text-soft);
+    font-size: .79rem; line-height: 1.3; font-weight: 650;
+    white-space: normal; overflow-wrap: anywhere;
+}
+.origen-busca-aviso[hidden] { display: none; }
+.search-bar:has(.origen-busca-aviso:not([hidden])) { flex-wrap: wrap; }
+
+.bus-line.sin-linea-publicada {
+    background: var(--card-muted, var(--card)) !important;
+    color: var(--text) !important;
+    border-color: var(--border-strong);
+}
