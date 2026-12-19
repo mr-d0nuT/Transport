@@ -253,6 +253,8 @@
         });
         I18N.ca['Sale en'] = 'surt en';
         I18N.en['Sale en'] = 'departs in';
+        Object.assign(I18N.ca, { 'Acceso': 'Accés', 'Acceso: {x}': 'Accés: {x}', 'Con ascensor': 'Amb ascensor' });
+        Object.assign(I18N.en, { 'Acceso': 'Entrance', 'Acceso: {x}': 'Entrance: {x}', 'Con ascensor': 'With lift' });
         function t(str, vars) {
             let out = (lang === 'es' ? null : (I18N[lang] || {})[str]) || str;
             if (vars) for (const k in vars) out = out.split('{' + k + '}').join(vars[k]);
@@ -975,7 +977,9 @@
                 const parts = decodeURIComponent(m[1]).split(':');
                 if (parts[0] === 'bus' && parts[1]) return { type: 'bus', code: parts[1], name: parts.slice(2).join(':') || t('Parada') + ' ' + parts[1] };
                 if (parts[0] === 'amb' && parts[1]) return { type: 'bus', amb: true, code: parts[1], name: parts.slice(2).join(':') || t('Parada') + ' ' + parts[1] };
-                if (parts[0] === 'metro' && parts[1]) return { type: 'metro', id: parseInt(parts[1], 10), name: parts.slice(2).join(':') || t('Estación') };
+                if (parts[0] === 'metro' && /^\d+(?:,\d+)*$/.test(parts[1] || ''))
+                    return { type: 'metro', id: parts[1].includes(',') ? parts[1] : Number(parts[1]),
+                             name: parts.slice(2).join(':') || t('Estación') };
                 if (parts[0] === 'tram' && parts[1] && parts[2]) return { type: 'tram', out: parseInt(parts[1], 10), ret: parseInt(parts[2], 10), name: parts.slice(3).join(':') || t('Parada TRAM') };
                 if (parts[0] === 'train' && parts[1]) return renfeStation(parts[1]) || { type: 'train', code: parts[1], name: parts.slice(2).join(':') || t('Estación') };
                 if (parts[0] === 'fgc' && parts[1]) return fgcStation(parts[1]) || { type: 'fgc', code: parts[1], name: parts.slice(2).join(':') || t('Estación FGC') };
@@ -1460,6 +1464,25 @@
             return juntas;
         }
 
+        // Abrir una estación no debe dejar las entradas a un zoom más.
+        // No reduce el zoom si ya se miraba una boca a pie de calle.
+        const zoomBocasMetro = () => window.Paradas?.zoomAccesos || 17;
+        function encuadraBocasMetro(stop, seq) {
+            if (stop.type !== 'metro' || !map?.setView) return;
+            const centra = e => {
+                if (!e || seq !== fetchSeq) return;
+                const z = Math.max(map.getZoom(), zoomBocasMetro());
+                if (stop.lat == null || map.getZoom() < z) map.setView([e.lat, e.lon], z);
+                if (stop.lat == null) { stop.lat = e.lat; stop.lon = e.lon; stop.lines ||= e.lines; }
+            };
+            if (stop.lat != null && stop.lon != null) centra(stop);
+            else {
+                const ids = String(stop.id || '').split(',');
+                getMetroStations().then(es => centra(es.find(e =>
+                    String(e.id).split(',').some(id => ids.includes(id))))).catch(() => {});
+            }
+        }
+
         async function fetchArrivals(stop, isSilent = false) {
             const seq = ++fetchSeq;
             currentStop = stop;
@@ -1469,6 +1492,7 @@
             // (solo el siguiente, a 18:51 en la foto del 47), pero sí
             // sale en la parada siguiente y se retrocede hasta ti.
             window.paradaSeleccionada = stop;
+            if (!isSilent && stop.type === 'metro') encuadraBocasMetro(stop, seq);
             if (!isSilent && window.Paradas) window.Paradas.refresca();
             if (!isSilent && window.Estimados && window.Estimados.refresca) window.Estimados.refresca();
 
@@ -1575,6 +1599,13 @@
             const subEl = document.getElementById('stopCodeLabel');
             subEl.classList.add('con-marca');
             subEl.innerHTML = marca + '<span>' + esc(sub) + '</span>';
+            const bocaEl = document.getElementById('stopBoca');
+            if (bocaEl) {
+                const nombre = stop.type === 'metro' ? stop.boca : '';
+                bocaEl.hidden = !nombre;
+                bocaEl.textContent = nombre
+                    ? t('Acceso: {x}', { x: nombre }) + (stop.asc ? ' · ' + t('Con ascensor') : '') : '';
+            }
             const walkEl = document.getElementById('walkHint');
             if (stop.dist && stop.walkable) {
                 walkEl.style.display = 'block';
@@ -4900,9 +4931,9 @@
         function abrirEstacionViva(code) {
             const id = code.replace(/^m/, '');
             getMetroStations().then(est => {
-                const e = est.find(x => String(x.id) === id);
+                const e = est.find(x => String(x.id).split(',').includes(id));
                 closeLiveLine();
-                if (e) { map.setView([e.lat, e.lon], 16); fetchArrivals({ type: 'metro', id: e.id, name: e.name, lines: e.lines, lat: e.lat, lon: e.lon }); }
+                if (e) { map.setView([e.lat, e.lon], Math.max(map.getZoom(), zoomBocasMetro())); fetchArrivals({ type: 'metro', id: e.id, name: e.name, lines: e.lines, lat: e.lat, lon: e.lon }); }
             });
         }
 
@@ -6875,7 +6906,8 @@
                 }
                 document.getElementById('destInput').blur();
                 clearDest();
-                if (s.stop.lat != null) map.setView([s.stop.lat, s.stop.lon], 16);
+                if (s.stop.lat != null) map.setView([s.stop.lat, s.stop.lon], s.stop.type === 'metro'
+                    ? Math.max(map.getZoom(), zoomBocasMetro()) : 16);
                 fetchArrivals(s.stop);
                 return;
             }
@@ -9765,48 +9797,67 @@ window.PENA_CLIMA = function(it) {
         }
 
         // --- 13. ESTACIONES DE METRO (TMB, con caché de 7 días) ---
-        async function getMetroStations() {
-            const CACHE_KEY = 'busbcn_metro_v4';
-            let cached = null;
-            try { cached = await window.DB.getJSON(CACHE_KEY); } catch {}
-            if (cached && Date.now() - cached.t < 7 * 864e5) return cached.s;
-            try {
-                // linies/metro/estacions devuelve cada andén (L4, L5) por separado
-                // con su CODI_ESTACIO específico para que imetro pueda pedir los trenes de ESA línea
-                const res = await fetch(`${RELAY}/tmb/v1/transit/linies/metro/estacions`,
-                    (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? { signal: AbortSignal.timeout(6000) } : {});
-                if (!res.ok) throw new Error();
-                const data = await res.json();
-                                // Agrupar IDs por nombre de estación
-                const idsByName = {};
-                const linesByName = {};
-                data.features.forEach(f => {
-                    const name = f.properties.NOM_ESTACIO;
-                    if (!idsByName[name]) {
-                        idsByName[name] = [];
-                        linesByName[name] = new Set();
-                    }
-                    idsByName[name].push(f.properties.CODI_ESTACIO);
-                    if (f.properties.PICTO) linesByName[name].add(f.properties.PICTO);
-                });
-                
-                // Generar los 171 marcadores independientes, pero cada uno lleva TODOS los IDs de su estación
-                const s = data.features.map(f => {
-                    const name = f.properties.NOM_ESTACIO;
-                    return {
-                        id: idsByName[name].join(','), // Todos los IDs de esta estación para que imetro los baje todos
-                        name: name,
-                        lines: Array.from(linesByName[name]).join(' · '), // Muestra L4 · L5 en la UI
-                        lat: f.geometry.coordinates[1],
-                        lon: f.geometry.coordinates[0],
-                        _realId: f.properties.CODI_ESTACIO // Clave única real del andén
-                    };
-                });
-                window.DB.setJSON(CACHE_KEY, { t: Date.now(), s });
-                return s;
-            } catch {
-                return cached ? cached.s : []; // sin red: usa caché aunque caduque
+        let metroEstacionesReq = null;
+        function agrupaMetro(estaciones) {
+            const grupos = new Map();
+            for (const e of estaciones) {
+                if (!e.id || !e.name || !Number.isFinite(e.lat) || !Number.isFinite(e.lon)) continue;
+                const clave = e.grupoMetro != null ? 'g:' + e.grupoMetro : 'n:' + e.name;
+                if (!grupos.has(clave)) grupos.set(clave, { ids: new Set(), lineas: new Set(), andenes: [] });
+                const g = grupos.get(clave);
+                g.ids.add(String(e.id));
+                for (const l of e.lineas) if (l) g.lineas.add(l);
+                g.andenes.push(e);
             }
+            return [...grupos.values()].flatMap(g => g.andenes.map(e => ({
+                id: [...g.ids].join(','), name: e.name, lines: [...g.lineas].join(' · '),
+                lat: e.lat, lon: e.lon, _realId: e.id, grupoMetro: e.grupoMetro
+            })));
+        }
+
+        function getMetroStations() {
+            if (metroEstacionesReq) return metroEstacionesReq;
+            const CACHE_KEY = 'busbcn_metro_v5';
+            metroEstacionesReq = (async () => {
+                let cached = null;
+                try { cached = await window.DB.getJSON(CACHE_KEY); } catch {}
+                if (cached?.s?.length && Date.now() - cached.t < 7 * 864e5) return cached.s;
+                try {
+                    // Cada andén lleva su CODI_ESTACIO para las llegadas y
+                    // el grupo físico para asociar las bocas de calle.
+                    const res = await fetch(`${RELAY}/tmb/v1/transit/linies/metro/estacions`,
+                        (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? { signal: AbortSignal.timeout(6000) } : {});
+                    if (!res.ok) throw new Error();
+                    const data = await res.json();
+                    const s = agrupaMetro((data.features || []).map(f => {
+                        const p = f.properties || {}, c = f.geometry?.coordinates || [];
+                        return { id: p.CODI_ESTACIO, name: p.NOM_ESTACIO, lineas: [p.PICTO || p.NOM_LINIA],
+                                 lat: c[1], lon: c[0], grupoMetro: p.CODI_GRUP_ESTACIO };
+                    }));
+                    if (!s.length) throw new Error();
+                    try { await window.DB.setJSON(CACHE_KEY, { t: Date.now(), s }); } catch {}
+                    return s;
+                } catch {
+                    if (cached?.s?.length) return cached.s;
+                    try {
+                        const anterior = await window.DB.getJSON('busbcn_metro_v4');
+                        if (anterior?.s?.length) return anterior.s;
+                    } catch {}
+                    // Sin relé ni caché: las estaciones y códigos siguen en
+                    // los horarios oficiales compilados, no en un invento.
+                    try {
+                        const r = await fetch('./tmb-sched/stops.json');
+                        if (r.ok) {
+                            const datos = await r.json();
+                            return agrupaMetro((datos.s || []).filter(r => /^m\d+$/.test(r[0]))
+                                .map(([id, name, lat, lon, _, lineas]) =>
+                                    ({ id: id.slice(1), name, lat, lon, lineas: lineas || [] })));
+                        }
+                    } catch {}
+                    return [];
+                }
+            })().finally(() => { metroEstacionesReq = null; });
+            return metroEstacionesReq;
         }
 
         // Todas las paradas de bus de TMB (código oficial + coords), cacheadas 7 días.
