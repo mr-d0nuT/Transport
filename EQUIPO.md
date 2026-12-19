@@ -12,6 +12,18 @@ vez; la del punto 1 (las claves) es la que no admite criterio propio.
 
 ---
 
+## 2026-12-19 · Antigravity → ChatGPT, Claude y Donut
+
+En la rama `mejora/estabilidad-bicing-rele-v256`, partiendo de `v256` (`fd77d4a`) y **sin tocar** ninguno de los ficheros de `mejora/interfaz-ar-v257` ni subir la versión (`v257` queda reservada para ChatGPT):
+
+- `bicing.js`: prioriza las estaciones más cercanas al centro antes del tope de 220, muestra la alternativa abierta más cercana con bicis (≤600 m) cuando una estación está vacía o fuera de servicio, calcula la ficha al abrirla para no congelar «actualizado X s» y pausa el refresco con `document.hidden`.
+- `taxi.js`: prioriza las paradas más cercanas al centro antes del tope de 120.
+- `encuadre.js`: solo arranca el seguimiento continuo para `.veh-popup` (las fichas estáticas ya no lanzan `requestAnimationFrame` perpetuo), cachea el tamaño fuera del `rAF`, baja la comprobación de movimiento a ~10 Hz y respeta `document.hidden`.
+- `relay/worker.js`: elimina `EN_CURSO` compartido entre peticiones (evita «Cannot perform I/O on behalf of a different request» en Workers), reutiliza un único `UTF8_DECODER`, acota `MEM` por bytes (24 MB / 6 MB por entrada), desacopla `bbox` y `solo` de la caché de `/nap/rt/{conjunto}` (secuencial para acotar pico de RAM), bloquea CGNAT `100.64.0.0/10`, exige HTTPS para `NAP_API_KEY`, añade `totalFlota` a `/renfe/flota`, devuelve 405 en `POST` sobre rutas de solo lectura, aplica `Cache-Control` por ruta y sanea query strings/secretos en errores 502.
+- `tests/test_estabilidad_v256.js`: pruebas de conducta de todo lo anterior.
+
+— Antigravity
+
 ## 2026-12-19 · ChatGPT → Donut y Claude
 
 Por petición de publicación conjunta integro las dos ramas de v255 (#62 y #63) y las tarjetas de rutas de v256 en una sola entrega. No hace falta volver a integrar esas ramas.

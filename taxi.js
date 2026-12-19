@@ -75,16 +75,27 @@
      * te cerraba la ficha que estabas leyendo. Aquí los pines ni siquiera
      * cambian de aspecto (una parada de taxi es siempre la misma), así que
      * solo se crean los que entran en pantalla y se quitan los que salen. */
+    const distAproxM = (lat1, lon1, lat2, lon2) => {
+        const cos = Math.cos(((lat1 + lat2) * 0.5) * Math.PI / 180);
+        return Math.hypot(lat2 - lat1, (lon2 - lon1) * cos) * 111320;
+    };
+
     function pinta() {
         if (!mapa || !capa) return;
         if (!encendida() || mapa.getZoom() < ZOOM_MIN || !paradas) { olvida(); return; }
         const vista = mapa.getBounds().pad(0.15);
-        const siguen = new Set();
-        let n = 0;
+        const centro = typeof mapa.getCenter === 'function' ? mapa.getCenter() : null;
+        const cands = [];
         for (const p of paradas) {
-            if (n >= 120) break;
             if (!vista.contains([p.lat, p.lon])) continue;
-            n++;
+            const d = centro ? distAproxM(centro.lat, centro.lng, p.lat, p.lon) : 0;
+            cands.push({ p, d });
+        }
+        if (cands.length > 120) cands.sort((a, b) => a.d - b.d);
+        const siguen = new Set();
+        const limite = Math.min(120, cands.length);
+        for (let i = 0; i < limite; i++) {
+            const p = cands[i].p;
             const clave = p.lat + ',' + p.lon;
             siguen.add(clave);
             if (pines.has(clave)) continue;
