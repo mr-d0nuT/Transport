@@ -215,9 +215,9 @@ const T = sandbox.Vehiculos._test;
     // --- zoom regional y versión ---
     assert(T.ZOOM_MIN <= 8, 'zoom regional 8: trenes visibles');
     const idx = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-    assert(idx.includes('>v282<') && idx.includes('?v=282'), 'index v221');
-    assert(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v282'), 'sw v221');
-    assert(fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v282'), 'intro v221');
+    assert(idx.includes('>v283<') && idx.includes('?v=283'), 'index v221');
+    assert(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v283'), 'sw v221');
+    assert(fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v283'), 'intro v221');
     console.log('ok v221 coherente');
     console.log('test_v221 OK');
 })().catch(e => { console.error(e); process.exit(1); });

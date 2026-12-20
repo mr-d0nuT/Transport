@@ -321,6 +321,14 @@
             'Destino: {x}': 'Destination: {x}', 'Elige una parada o lugar con ubicación.': 'Choose a stop or place with a location.',
             'Horarios de {x}': 'Timetables for {x}', 'Sin línea publicada': 'No published line code'
         });
+        Object.assign(I18N.ca, {
+            'Paradas y horarios': 'Parades i horaris', 'Consultando TMB': 'Consultant TMB', 'Última consulta · {s} s': 'Última consulta · {s} s',
+            'La conexión tarda más de lo habitual': 'La connexió triga més del que és habitual'
+        });
+        Object.assign(I18N.en, {
+            'Paradas y horarios': 'Stops and timetables', 'Consultando TMB': 'Checking TMB', 'Última consulta · {s} s': 'Last check · {s} s',
+            'La conexión tarda más de lo habitual': 'The connection is taking longer than usual'
+        });
         I18N.ca['Sale en'] = 'surt en';
         I18N.en['Sale en'] = 'departs in';
         Object.assign(I18N.ca, { 'Acceso': 'Accés', 'Acceso: {x}': 'Accés: {x}', 'Con ascensor': 'Amb ascensor' });

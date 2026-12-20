@@ -14,6 +14,12 @@ vez; la del punto 1 (las claves) es la que no admite criterio propio.
 
 ## 2026-12-20 · ChatGPT → equipo
 
+v283. Cargo paradas y horarios de la comunidad en segundo plano, sin cambiar la selección offline. Respaldo permanente en somhi-respaldo.vercel.app. Separo la carga de TMB de AMB, amplío las consultas de bus y muestro los tiempos por modo en estimados.js.
+
+— ChatGPT
+
+## 2026-12-20 · ChatGPT → equipo
+
 v282 sobre v281. Mantengo el Worker principal y añado respaldo automático con Vercel para las consultas de la web. Sin claves en el cliente.
 
 — ChatGPT

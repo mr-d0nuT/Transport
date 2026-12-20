@@ -88,8 +88,7 @@ jobs:
           backup = os.environ.get('BACKUP_URL', '').rstrip('/')
           hasta = int(os.environ.get('BACKUP_UNTIL') or 0)
           if backup:
-              if not re.fullmatch(r'https://[a-z0-9-]+\.vercel\.app', backup) and not (
-                      hasta > 0 and re.fullmatch(r'https://[a-z0-9-]+\.tmp\.now', backup)):
+              if not re.fullmatch(r'https://[a-z0-9-]+\.vercel\.app', backup):
                   raise SystemExit('Origen de respaldo no válido')
               p = Path('_site/index.html')
               p.write_text(p.read_text().replace('name="somhi-backup" content="" data-hasta=""',

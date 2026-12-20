@@ -4,8 +4,8 @@
    El build de CI (scripts/build_nap.py) compila los 160 GTFS del Punto de
    Acceso Nacional en nap/: celdas.json (manifiesto ligero), <celda>.json
    con las paradas de cada celda de 0,2° y h/<celda>.json con sus horarios.
-   Aquí solo se baja lo que se mira: las celdas que intersectan el viewport
-   (con margen y tope), cacheadas en IndexedDB con la versión del manifiesto
+   Primero se carga la vista y después las paradas y horarios de la comunidad
+   en lotes, cacheados en IndexedDB con la versión del manifiesto
    y poda por tamaño. Volver a una zona no re-descarga; una compilación
    nueva invalida por versión.
 
@@ -323,10 +323,32 @@
         return termina;
     }
 
+    const regionesCompletas = new Set();
+    // Se comparte la caché con la descarga manual, sin cambiar la región
+    // elegida por la persona ni bloquear el primer pintado de la vista.
+    async function completaComunidad(nombre, vigente, progreso) {
+        const claves = clavesDeRegion(nombre);
+        let ok = true;
+        for (let i = 0; i < claves.length && vigente(); i += 4) {
+            const lote = claves.slice(i, i + 4);
+            await Promise.all(lote.map(async clave => {
+                const filas = await cargaCelda(clave);
+                if (!cargadas.has(clave)) ok = false;
+                for (const id of new Set(filas.map(p => p[4]).filter(Boolean))) {
+                    if (!vigente()) return;
+                    if (!(await cargaHorario(id))) ok = false;
+                }
+            }));
+            if (vigente()) progreso(i + lote.length, claves.length);
+        }
+        if (ok && vigente()) regionesCompletas.add(nombre);
+        return ok;
+    }
+
     async function aseguraViewport(bounds, zoom) {
-        if (!bounds || zoom < 11) { cancelaIndicador('mapa'); window.RedNap?.invalida(true); return; }
+        if (!bounds || zoom < 8) { cancelaIndicador('mapa'); window.RedNap?.invalida(true); return; }
         const red = window.RedNap;
-        const turno = red?.turno();
+        let turno = red?.turno();
         const centro = bounds.getCenter();
         cargaCuenca(centro.lat, centro.lng);
         let termina = !manifiesto && iniciaIndicador('mapa', centro.lat, centro.lng);
@@ -360,8 +382,11 @@
         if (red) {
             const region = await zona;
             if (!vigente()) return;
-            if (!region || region === 'Cataluña' || !enCaja.length ||
-                window.Capas?.verTransportes?.() === false) red.invalida(true);
+            if (!region || zoom < 11 || region === 'Cataluña' || !enCaja.length ||
+                window.Capas?.verTransportes?.() === false) {
+                red.invalida(true);
+                turno = red.turno();
+            }
             else {
                 const progreso = (n, total) => {
                     if (!vigente()) return;
@@ -373,6 +398,16 @@
                     if (!vigente()) return;
                     if (!ok) fallo = true;
                 } catch { fallo = true; }
+            }
+            const nombre = ({'Comunidad de Madrid':'Madrid', 'Región de Murcia':'Murcia'})[region] || region;
+            if (nombre && !regionesCompletas.has(nombre) && clavesDeRegion(nombre).length) {
+                if (!termina) termina = iniciaIndicador('mapa', centro.lat, centro.lng);
+                const inicio = Date.now();
+                const paso = (n, total) => termina.paso?.(T('Paradas y horarios') + ' · ' + n + '/' + total
+                    + ' · ' + Math.floor((Date.now() - inicio) / 1000) + ' s');
+                paso(0, clavesDeRegion(nombre).length);
+                if (!await completaComunidad(nombre, vigente, paso)) fallo = true;
+                if (!vigente()) return;
             }
         }
         if (termina) termina(fallo, !enCaja.length);
@@ -823,11 +858,11 @@
         // La caja de Castilla-La Mancha rodea Madrid: las celdas que el
         // manifiesto atribuye a otra comunidad no entran, aunque caigan
         // dentro de la caja. Las sin atribuir (feeds nacionales) sí.
-        return clavesEnCaja(caja[0], caja[1], caja[2], caja[3])
-            .filter(clave => {
-                const coms = manifiesto.celdas[clave].comunidades || [];
-                return !coms.length || coms.includes(nombre);
-            });
+        const zona = new Set(clavesEnCaja(...caja));
+        return Object.keys(manifiesto.celdas).filter(clave => {
+            const coms = manifiesto.celdas[clave].comunidades || [];
+            return coms.length ? coms.includes(nombre) : zona.has(clave);
+        });
     }
     function resumenRegion(nombre) {
         const claves = clavesDeRegion(nombre);

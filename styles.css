@@ -4746,3 +4746,26 @@ body.en-viaje:has(#tripPanel.espera-directa) :is(#envivo-estado,#installFab) { d
     border:1px solid white; box-shadow:0 1px 4px #0005; pointer-events:none;
 }
 .pd-boca .pd-av { font-size:9px; top:0; line-height:12px; }
+
+/* Estado de las consultas TMB que siguen pendientes en el encuadre. */
+#tmb-carga:not([hidden]) {
+  position: fixed; z-index: 1250; left: 50%; transform: translateX(-50%);
+  bottom: calc(26px + env(safe-area-inset-bottom, 0px));
+  width: min(230px, 67vw); padding: 11px 15px; border-radius: 18px;
+  pointer-events: none; background: var(--card); color: var(--text);
+  box-shadow: var(--shadow-lg); border: 1px solid var(--border);
+  font-size: 13px; font-variant-numeric: tabular-nums;
+}
+#tmb-carga strong { display: flex; align-items: center; gap: 8px; }
+#tmb-carga strong::before { content: ''; width: 10px; height: 10px; border-radius: 50%;
+  border: 2px solid var(--border); border-top-color: var(--primary, #da291c); }
+@media (prefers-reduced-motion: no-preference) {
+  #tmb-carga strong::before { animation: esperaTmb .85s linear infinite; }
+}
+@keyframes esperaTmb { to { transform: rotate(360deg); } }
+#tmb-carga div { display: grid; grid-template-columns: 1fr auto; margin-top: 6px; }
+#tmb-carga small { grid-column: 1 / -1; opacity: .8; }
+body:has(#tmb-carga:not([hidden])) #envivo-estado,
+body[data-vista-mapa="paradas"] #tmb-carga:not([hidden]),
+body.vehiculo-sheet-abierta #tmb-carga:not([hidden]),
+body.coger-abierta #tmb-carga:not([hidden]) { display: none; }

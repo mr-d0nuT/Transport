@@ -6,8 +6,9 @@ const inicio = src.indexOf('const UNA =');
 const fin = src.indexOf('async function fetchJson', inicio);
 const llamadas = [];
 const contexto = {
+    vivos: new Map(),
     RELAY: 'https://example.test',
-    TABLA: { tmb: { rec: new Map([['L1|Fondo', { stops: ['m1', 'm2'] }]]) } },
+    TABLA: { tmb: { rec: new Map([['L1|Fondo', { stops: ['m1', 'm2'], acum: [0, 2] }]]) } },
     tmbSchedArrivals: async () => [
         { line: 'L1', dest: 'Fondo', arriveAt: Date.now(), sched: true },
         { line: 'L1', dest: 'Fondo', arriveAt: Date.now(), sched: true, caducado: true }

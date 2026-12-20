@@ -24,7 +24,7 @@
     const FIN_AVANCE = REFRESCO + 2000;
     const ZOOM_MIN = 13;      // más lejos no se distingue una parada de otra
     const SONDAS_METRO = 5;
-    const SONDAS_BUS = 5;
+    const SONDAS_BUS = 10;
     const SONDAS_AMB = 5;
     const CADUCA = 65000;     // 1 vuelta de margen si una petición falla, sin acumular fantasmas
     // El metro da segundos RELATIVOS: repetir el mismo payload lo hace
@@ -69,6 +69,55 @@
         if (gen != null && gen !== refrescaGen) return;   // sondas de una vista relevada no cuentan
         sondasTotales += res.length;
         sondasCaidas += res.filter(x => x == null).length;
+    }
+    // El indicador sigue la consulta de cada modo, aunque Renfe o el TRAM
+    // ya estén pintados. Solo se muestra si faltan vehículos en esta vista.
+    const pendientes = new Map(), duraciones = new Map();
+    let relojCarga = null;
+    function muestraCarga() {
+        const panel = document.getElementById('tmb-carga');
+        if (!panel) return;
+        panel.hidden = !pendientes.size;
+        if (!pendientes.size) {
+            clearInterval(relojCarga);
+            relojCarga = null;
+            return;
+        }
+        const ahora = Date.now();
+        const filas = [...pendientes].map(([modo, inicio]) => {
+            const segundos = Math.floor((ahora - inicio) / 1000);
+            const previa = duraciones.get(modo);
+            const nombre = modo === 'metro' ? 'Metro' : 'Bus';
+            const nota = segundos >= Math.max(6, (previa || 0) + 2)
+                ? T('La conexión tarda más de lo habitual')
+                : previa ? T('Última consulta · {s} s', { s: previa }) : '';
+            return '<div><b>' + nombre + '</b><span>' + segundos + ' s</span>'
+                + (nota ? '<small>' + esc(nota) + '</small>' : '') + '</div>';
+        });
+        panel.innerHTML = '<strong>' + esc(T('Consultando TMB')) + '</strong>' + filas.join('');
+        if (!relojCarga) relojCarga = setInterval(muestraCarga, 1000);
+    }
+    function iniciaCarga(modo, gen) {
+        if (gen !== refrescaGen || !document.getElementById('tmb-carga')) return;
+        const m = elMapa();
+        if (!m || m.getZoom() < ZOOM_MIN) return;
+        const b = m.getBounds();
+        for (const x of vivos.values()) {
+            if (x.datos.red === 'tmb' && x.datos.modo === modo && !x.datos.horarioTmb
+                && b.contains(x.marker.getLatLng())) return;
+        }
+        pendientes.set(modo, Date.now());
+        muestraCarga();
+    }
+    function terminaCarga(modo, gen, ok) {
+        if (gen !== refrescaGen || !pendientes.has(modo)) return;
+        if (ok) duraciones.set(modo, Math.max(1, Math.ceil((Date.now() - pendientes.get(modo)) / 1000)));
+        pendientes.delete(modo);
+        muestraCarga();
+    }
+    function limpiaCarga() {
+        pendientes.clear();
+        muestraCarga();
     }
     function pintaContador(estado) {
         try {
@@ -139,7 +188,7 @@
         return { rec, lista, par: new Map(par.map(x => [x[0], [x[1], x[2], x[3]]])) };
     }
 
-    async function cargaHorario() {
+    async function cargaTmb() {
         if (!TABLA.tmb.rec && typeof ensureTmbLines === 'function' && typeof ensureTmbStops === 'function') {
             const [lin, par] = await Promise.all([
                 ensureTmbLines().catch(() => null), ensureTmbStops().catch(() => null)]);
@@ -149,6 +198,8 @@
                 if (lin && lin.r && par) { TABLA.tmb = indexa(lin, par); if (par.length) ULTIMAS.tmb = par; }
             } catch (e) { console.warn('[estimados] horario TMB', e && e.message); }
         }
+    }
+    async function cargaAmb() {
         if (!TABLA.amb.rec && typeof ensureAmbLines === 'function' && typeof ensureAmbStops === 'function') {
             const [lin, par] = await Promise.all([
                 ensureAmbLines().catch(() => null), ensureAmbStops().catch(() => null)]);
@@ -156,7 +207,7 @@
                 if (lin && lin.r && par) { TABLA.amb = indexa(lin, par); if (par.length) ULTIMAS.amb = par; }
             } catch (e) { console.warn('[estimados] horario AMB', e && e.message); }
         }
-        return !!(TABLA.tmb.rec || TABLA.amb.rec);
+
     }
 
     // Empareja línea + destino ignorando mayúsculas/acentos ("CANYELLES" vs
@@ -1118,6 +1169,12 @@
                 if (!d.sched || d.caducado || !Number.isFinite(d.arriveAt)) continue;
                 const ruta = TABLA.tmb.rec.get(d.line + '|' + d.dest);
                 if (!ruta || ruta.stops.indexOf(cod) < 1) continue;
+                // Un fallo aislado no sustituye un coche aún reciente
+                // por otro inferido del horario de la misma expedición.
+                const salida0 = d.arriveAt / 60000 - ruta.acum[ruta.stops.indexOf(cod)];
+                const reciente = [...vivos.values()].some(x => x.r === ruta && !x.datos.horarioTmb
+                    && Date.now() - x.visto < CADUCA && Math.abs(x.datos.salida0 - salida0) < 2);
+                if (reciente) continue;
                 salida.push({ red: 'tmb', modo, cod, linea: d.line, destino: d.dest,
                     at: d.arriveAt, horarioTmb: true, matricula: false });
             }
@@ -1357,7 +1414,11 @@
     async function deMetro(b, salida, gen) {
         if (!window.Capas || !window.Capas.on('metro')) return;
         if (typeof getMetroStations !== 'function' || (typeof RELAY === 'undefined' || !RELAY)) return;
-        const todas = await getMetroStations().catch(() => []);
+        // Los códigos de andén ya están en el GTFS local. No esperar a
+        // descargar de nuevo todas las estaciones para consultar iMetro.
+        const locales = (ULTIMAS.tmb || []).filter(x => /^m\d+$/.test(x[0]));
+        const todas = locales.length ? locales.map(([id, name, lat, lon]) =>
+            ({ id: id.slice(1), name, lat, lon })) : await getMetroStations().catch(() => []);
         const dentro = [];
         const puestas = new Set();
         todas.forEach(s => {
@@ -1372,6 +1433,7 @@
         if (!dentro.length) return;
 
         const sondas = conSeleccionada('tmb', reparte(dentro, SONDAS_METRO, b), 'metro');
+        iniciaCarga('metro', gen);
         const res = await sondeaVivo('metro', sondas);
         apuntaSondas(res, gen);
         if (res.length && res.every(x => x == null)) return horarioTmb('metro', sondas, salida);
@@ -1444,6 +1506,7 @@
         if (!dentro.length) return;
 
         const sondas = conSeleccionada('tmb', reparte(dentro, SONDAS_BUS, b), 'bus');
+        iniciaCarga('bus', gen);
         const res = await sondeaVivo('bus', sondas);
         apuntaSondas(res, gen);
         if (res.length && res.every(x => x == null)) return horarioTmb('bus', sondas, salida);
@@ -1808,17 +1871,21 @@
         if (pidiendo && !(opc && opc.vista)) { refrescoPendiente = true; return; }
         pidiendo = true;
         const gen = ++refrescaGen;
+        limpiaCarga();
         vueloGen = gen;
         refrescoPendiente = false;
         sondasCaidas = 0; sondasTotales = 0;
         let plazoVencido = false, falloFuente = false;
         if (!yaPinto) pintaContador('carga');
         try {
-            const hayHorario = await cargaHorario();
-            if (!hayHorario && typeof TRAM_LINES === 'undefined') { falloFuente = true; return; }
-            if (gen !== refrescaGen) return;   // relevado mientras cargaba el horario
+            const tmb = cargaTmb(), amb = cargaAmb();
             const b = parada ? L.latLng(parada.lat, parada.lon).toBounds(1600) : m.getBounds().pad(0.25);
             ultimaZona = b;
+            // El mismo centro y zoom conservan las sondas al cambiar de
+            // pantalla. Se cubre un margen para los vehículos que se acercan.
+            const centro = b.getCenter?.();
+            const radio = Math.max(700, 5000 * 2 ** (13 - m.getZoom()));
+            const zonaTmb = !parada && centro?.toBounds ? centro.toBounds(2 * radio) : b;
             // Plazo total ajustable (window.ESTIMADOS_PLAZO_MS, como en
             // v163): en producción 25 s; quien lo necesita corto es quien
             // comprueba que el plazo duro existe sin esperarlo de verdad
@@ -1828,9 +1895,11 @@
             // Cada fuente con su salida y su catch: la que lanza pinta lo
             // que hubiera acumulado y no descarta a las demás; la que se
             // cuelga no retiene a las que ya llegaron.
-            const fuente = (modo, fn) => {
+            const fuente = (modo, fn, lista) => {
                 const crudos = [];
-                return Promise.resolve().then(() => fn(b, crudos, gen))
+                return Promise.resolve(lista).then(() => {
+                        if (gen === refrescaGen) return fn(lista === tmb ? zonaTmb : b, crudos, gen);
+                    })
                     .then(() => { if (gen === refrescaGen) pintaCrudos(crudos, modo); })
                     .catch(e => {
                         falloFuente = true;
@@ -1839,13 +1908,12 @@
                             try { pintaCrudos(crudos, modo); }
                             catch (e2) { console.warn('[estimados] parcial ' + modo, e2 && e2.message); }
                         }
-                    });
+                    }).finally(() => terminaCarga(modo, gen, crudos.some(x => !x.horarioTmb)));
             };
             let temporizador = null;
             const llego = await Promise.race([
-                Promise.all([fuente('tram', deTram), ...(hayHorario ? [
-                    fuente('metro', deMetro), fuente('bus', deBus), fuente('amb', deAmb)
-                ] : [])]).then(() => true),
+                Promise.all([fuente('tram', deTram), fuente('metro', deMetro, tmb),
+                    fuente('bus', deBus, tmb), fuente('amb', deAmb, amb)]).then(() => true),
                 new Promise(r => { temporizador = setTimeout(() => r(false), plazo); })
             ]);
             clearTimeout(temporizador);
@@ -1861,6 +1929,7 @@
             console.warn('[estimados] ciclo', e && e.message);
         } finally {
             if (vueloGen === gen) {
+                limpiaCarga();
                 vueloGen = 0;
                 pidiendo = false;
                 // v216: contador solo en carga/cero/fallo, con texto
@@ -1876,6 +1945,7 @@
     }
 
     function limpia() {
+        limpiaCarga();
         if (!capa) return;
         if (window.Fichas && window.Fichas.cierraVehiculo) {
             vivos.forEach(x => window.Fichas.cierraVehiculo(x.marker));

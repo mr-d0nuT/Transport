@@ -4,8 +4,7 @@
     const meta = document.querySelector('meta[name="somhi-backup"]');
     const secundario = meta?.content;
     const hasta = Number(meta?.dataset.hasta || 0);
-    if (!/^https:\/\/[a-z0-9-]+\.vercel\.app$/.test(secundario)
-        && !(/^https:\/\/[a-z0-9-]+\.tmp\.now$/.test(secundario) && hasta > Date.now())) return;
+    if (!/^https:\/\/[a-z0-9-]+\.vercel\.app$/.test(secundario)) return;
     const principal = 'https://transport-bcn-relay.mr-d0nut.workers.dev';
     const original = window.fetch.bind(window);
     let pausa = 0;
@@ -24,7 +23,7 @@
         const ctrl = new AbortController();
         const cancela = () => ctrl.abort();
         opts.signal?.addEventListener('abort', cancela, { once: true });
-        const reloj = setTimeout(cancela, 1600);
+        const reloj = setTimeout(cancela, 1000);
         let fallo;
         try {
             const res = await original(primero + ruta, { ...opts, signal: ctrl.signal });

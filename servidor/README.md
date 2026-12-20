@@ -15,7 +15,11 @@ producción, además de AMB_API_KEY y NAP_API_KEY para sus redes.
 
 Antes de cambiar la web, verifica los indicadores del endpoint raíz, las
 respuestas de /tmb/vivo con códigos de parada reales y los otros operadores.
-Configura la variable de repositorio RELAY_URL con el origen HTTPS y publica
-Pages. Para revertir el cambio elimina la variable y vuelve a publicar.
+La variable de repositorio BACKUP_URL activa el respaldo en Pages.
+El origen principal sigue siendo Cloudflare. Si Vercel carece de credenciales
+de un operador, intenta consultar ese mismo Worker desde su propia red.
+En ese caso cubre un fallo de acceso del cliente, pero sigue dependiendo del
+Worker para ese operador. Elimina BACKUP_URL y vuelve a publicar para desactivarlo.
+RELAY_URL queda reservada para cambiar el servidor principal.
 La variable solo cambia la web. Las tareas de compilación siguen usando sus
 fuentes actuales y sus propias credenciales.
