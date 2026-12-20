@@ -14,6 +14,12 @@ vez; la del punto 1 (las claves) es la que no admite criterio propio.
 
 ## 2026-12-20 · ChatGPT → equipo
 
+v281 sobre v280. Preparo un servidor alternativo sin claves en cliente, respaldo de metro y bus TMB en network.js y estimados.js, y retiro la acción duplicada de transporte del menú contextual.
+
+— ChatGPT
+
+## 2026-12-20 · ChatGPT → equipo
+
 v280 en `mejora/carga-regional-v280` sobre v279. Distingo en red-nap.js los patrones de una sola parada del funicular de Artxanda de los errores reales de descarga en cualquier comunidad.
 
 — ChatGPT

@@ -819,9 +819,9 @@
             linea: v.linea, destino: v.destino, origen: v.origen,
             color: c, tinta: tinta(c),
             sobre: window.VehiculoSobreBlanco ? window.VehiculoSobreBlanco(c) : c,
-            estadoTipo: 'estimado',
+            estadoTipo: v.horarioTmb ? 'horario' : 'estimado',
             // v216: edad real del dato y umbral de obsoleto, como trenes GPS.
-            estadoDesde: v.datoDesde || null,
+            estadoDesde: v.horarioTmb ? null : v.datoDesde || null,
             estadoUmbral: 75000,
             estadoObsoleto: !!v.obsoletoRele,
             paradoEn: v.parado ? (v.enParada || (prox[0] && prox[0].nom) || '') : '',
@@ -1036,7 +1036,7 @@
             // cambiado de sentido (identidad nueva); no dejar el fantasma
             // 65 s junto al que sale en sentido contrario.
             const enTerminal = x.r && x.datos && x.datos.u >= x.r.stops.length - 1 - 1e-6;
-            if (modo === 'tram' || ahora - x.visto > (enTerminal ? 12000 : CADUCA)) {
+            if (modo === 'tram' || x.datos?.horarioTmb || ahora - x.visto > (enTerminal ? 12000 : CADUCA)) {
                 if (window.Fichas && window.Fichas.cierraVehiculo)
                     window.Fichas.cierraVehiculo(x.marker);
                 if (capa) capa.removeLayer(x.marker);
@@ -1106,33 +1106,52 @@
      * siempre, y tras tres intentos en balde se deja de probar.
      */
     const UNA = { metro: '/tmb/v1/imetro/estacions/', bus: '/tmb/v1/itransit/bus/parades/' };
-    let fallosTanda = 0;
-    async function sondeaVivo(tipo, sondas) {
-        const unaAUna = () => Promise.all(sondas.map(x =>
-            fetchJson(`${RELAY}${UNA[tipo]}${x.id}`)));
-        if (fallosTanda >= 3 || sondas.length < 2) return unaAUna();
-        const ids = sondas.map(x => String(x.id));
-        const tanda = await fetchJson(`${RELAY}/tmb/vivo?${tipo}=${encodeURIComponent(ids.join(','))}`);
-        if (!tanda || !tanda[tipo]) { fallosTanda++; return unaAUna(); }
-        fallosTanda = 0;
-        const ahora = Date.now();
-        return ids.map(id => {
-            const e = tanda[tipo][id];
-            const dato = e && e.d;
-            if (!dato || typeof dato !== 'object') return null;
-            const edadSeg = Number(e.edadSeg) || 0;
-            dato._frescura = { obsoleto: !!e.obsoleto, edadSeg, desde: ahora - edadSeg * 1000 };
-            return dato;
+    // Solo si falla el modo entero. Una respuesta válida sin llegadas se respeta.
+    async function horarioTmb(modo, sondas, salida) {
+        if (typeof tmbSchedArrivals !== 'function') return;
+        const metro = modo === 'metro';
+        const grupos = await Promise.all(sondas.map(({ id }) =>
+            tmbSchedArrivals({ type: modo, id, code: id }, 15).catch(() => [])));
+        grupos.forEach((filas, i) => {
+            const cod = (metro ? 'm' : '') + sondas[i].id;
+            for (const d of filas) {
+                if (!d.sched || d.caducado || !Number.isFinite(d.arriveAt)) continue;
+                const ruta = TABLA.tmb.rec.get(d.line + '|' + d.dest);
+                if (!ruta || ruta.stops.indexOf(cod) < 1) continue;
+                salida.push({ red: 'tmb', modo, cod, linea: d.line, destino: d.dest,
+                    at: d.arriveAt, horarioTmb: true, matricula: false });
+            }
         });
     }
 
-    async function fetchJson(url) {
+    let fallosTanda = 0, ultimoFalloTanda = 0;
+    async function sondeaVivo(tipo, sondas) {
+        if (Date.now() - ultimoFalloTanda > 120000) fallosTanda = 0;
+        const unaAUna = () => Promise.all(sondas.map(x =>
+            fetchJson(`${RELAY}${UNA[tipo]}${x.id}`, 5000)));
+        if (fallosTanda >= 3 || sondas.length < 2) return unaAUna();
+        const ids = sondas.map(x => String(x.id));
+        const tanda = await fetchJson(`${RELAY}/tmb/vivo?${tipo}=${encodeURIComponent(ids.join(','))}`, 5000);
+        if (!tanda || !tanda[tipo]) { fallosTanda++; ultimoFalloTanda = Date.now(); return unaAUna(); }
+        fallosTanda = 0;
+        const ahora = Date.now();
+        return Promise.all(ids.map(async id => {
+            const e = tanda[tipo][id];
+            const dato = e && e.d;
+            if (!dato || typeof dato !== 'object') return fetchJson(`${RELAY}${UNA[tipo]}${id}`, 5000);
+            const edadSeg = Number(e.edadSeg) || 0;
+            dato._frescura = { obsoleto: !!e.obsoleto, edadSeg, desde: ahora - edadSeg * 1000 };
+            return dato;
+        }));
+    }
+
+    async function fetchJson(url, plazo = 9000) {
         let ctrl = null, timer = null;
         const opts = { cache: 'no-store' };
         if (typeof AbortController !== 'undefined') {
             ctrl = new AbortController();
             opts.signal = ctrl.signal;
-            timer = setTimeout(() => ctrl.abort(), 9000);
+            timer = setTimeout(() => ctrl.abort(), plazo);
         }
         try {
             const r = await fetch(url, opts);
@@ -1355,6 +1374,7 @@
         const sondas = conSeleccionada('tmb', reparte(dentro, SONDAS_METRO, b), 'metro');
         const res = await sondeaVivo('metro', sondas);
         apuntaSondas(res, gen);
+        if (res.length && res.every(x => x == null)) return horarioTmb('metro', sondas, salida);
 
         const porTren = new Map();
         const ahoraM = Date.now();
@@ -1426,6 +1446,7 @@
         const sondas = conSeleccionada('tmb', reparte(dentro, SONDAS_BUS, b), 'bus');
         const res = await sondeaVivo('bus', sondas);
         apuntaSondas(res, gen);
+        if (res.length && res.every(x => x == null)) return horarioTmb('bus', sondas, salida);
 
         const ahora = Date.now();
         res.forEach((d, i) => {

@@ -16,9 +16,9 @@ const assert = require('assert');
 const ROOT = path.join(__dirname, '..');
 const rd = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
-assert(rd('index.html').includes('>v280<') && rd('index.html').includes('app.js?v=280') &&
-    rd('sw.js').includes('transport-bcn-v280') && rd('sw.js').includes("const VER = 'v=280'") &&
-    rd('intro.js').includes('somhi_intro_v280'), 'v243 coherente index/sw/intro');
+assert(rd('index.html').includes('>v281<') && rd('index.html').includes('app.js?v=281') &&
+    rd('sw.js').includes('transport-bcn-v281') && rd('sw.js').includes("const VER = 'v=281'") &&
+    rd('intro.js').includes('somhi_intro_v281'), 'v243 coherente index/sw/intro');
 assert(require('./ci_ejecuta')(rd('.github/workflows/ci.yml'), 'test_v243.js'), 'CI v243');
 
 // --- 1. El fichero de cobertura -----------------------------------------

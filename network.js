@@ -430,12 +430,45 @@
     // con la clave del worker): la clave ya no vive en el cliente, así que
     // no hay vía directa de respaldo. Sin relé, error declarado y la app
     // tira de los trazados compilados.
+    // El GTFS conserva el orden de las paradas, no la forma de la calle.
+    // Se dibuja discontinuo y fuera del registro de geometrías reales.
+    async function redTmbAproximada(modo) {
+        if (typeof ensureTmbLines !== 'function' || typeof ensureTmbStops !== 'function') return;
+        const [lin, par] = await Promise.all([ensureTmbLines(), ensureTmbStops()]);
+        if (!lin?.r || !par?.length) return;
+        const ambito = 'tmb-aprox-' + modo;
+        let existe = false;
+        capa.eachLayer(l => { if (l._ambito === ambito) existe = true; });
+        if (existe) return;
+        const puntos = new Map(par.map(([id, , lat, lon]) => [id, [lon, lat]]));
+        for (const [nombre, , ids] of lin.r) {
+            if (!ids?.length || String(ids[0]).startsWith('m') !== (modo === 'metro')) continue;
+            const coords = ids.map(id => puntos.get(id));
+            if (coords.some(c => !c)) continue;
+            const color = modo === 'metro' ? metroColor(nombre) : busColor(nombre);
+            traza(coords, color, 0, nombre, modo, { ambito, sinTrazado: true });
+        }
+        aplicaCapas();
+        aplicaZoom();
+    }
+    function retiraAproximacion(modo) {
+        const fuera = [];
+        capa.eachLayer(l => { if (l._ambito === 'tmb-aprox-' + modo) fuera.push(l); });
+        fuera.forEach(l => capa.removeLayer(l));
+    }
     async function geoTmb(ruta) {
-        const rele = typeof RELAY !== 'undefined' ? RELAY : null;
-        if (!rele) throw new Error('sin vía TMB (falta el relé)');
-        const r = await fetchConTimeout(`${rele}/tmb/v1/transit/linies/${ruta}`, 8000);
-        if (!r.ok) throw new Error('TMB por el relé: ' + r.status);
-        return r.json();
+        try {
+            const rele = typeof RELAY !== 'undefined' ? RELAY : null;
+            if (!rele) throw new Error('sin vía TMB (falta el relé)');
+            const r = await fetchConTimeout(`${rele}/tmb/v1/transit/linies/${ruta}`, 8000);
+            if (!r.ok) throw new Error('TMB por el relé: ' + r.status);
+            const d = await r.json();
+            if (!d?.features?.some(f => f.geometry?.coordinates?.length)) throw new Error('TMB sin trazas');
+            return d;
+        } catch (e) {
+            await redTmbAproximada(ruta);
+            throw e; // mantener activos los reintentos de geometría oficial
+        }
     }
 
     let metroPidiendo = null;
@@ -456,7 +489,7 @@
             // El metro va por su eje: es el que manda en el plano de Barcelona.
             tramos.forEach(t => { try { if (traza(t, color, 0, p.NOM_LINIA || '', 'metro', { ambito: 'tmb' + (p.SENTIT != null ? '-' + p.SENTIT : '') })) n++; } catch {} });
         });
-        if (n > 0) metroHecho = true;
+        if (n > 0) { metroHecho = true; retiraAproximacion('metro'); }
         return n;
     }
 
@@ -497,7 +530,7 @@
                     const tramos = g.type === 'MultiLineString' ? g.coordinates : [g.coordinates];
                     tramos.forEach(t => { try { if (traza(t, color, 0, p.NOM_LINIA || '', 'bus', { ambito: 'tmb' + (p.SENTIT != null ? '-' + p.SENTIT : '') })) n++; } catch {} });
                 });
-                if (n > 0) busHecho = true;
+                if (n > 0) { busHecho = true; retiraAproximacion('bus'); }
                 // Sin trazas no se cachea el fracaso: la próxima llamada
                 // reintenta. Antes la promesa quedaba guardada toda la
                 // sesión y ni vehículos ni trazas volvían jamás.
@@ -619,7 +652,7 @@
     // ni el metro ni Renfe ni FGC ni Tram aunque ya estuvieran dibujados,
     // y el bus ni se pedía hasta el final. Ahora la capa entra ya, cada
     // fuente pinta en cuanto llega y el bus se pide desde el arranque.
-    let reintentos = 0, vigilante = null, rescates = 0;
+    let reintentos = 0, vigilante = null, rescates = 0, reintentoRed = null;
     function reafirma() {
         paneOkHasta = 0;
         aseguraCapa();
@@ -637,6 +670,7 @@
             m.on('moveend', reafirma);
             m.on('moveend zoomend', miraFueraDeCatalunya);
             window.addEventListener('capaschange', aplicaCapas);
+            window.addEventListener('online', () => { reintentos = 0; pinta(); });
             // v180 vigilante: vehículos sí y líneas no (v177) no puede
             // quedarse así en silencio. Cada 5 s se reafirman pane,
             // renderer y capa; si hay CERO trazas se reintentan las
@@ -683,10 +717,15 @@
             pintando = null;
             aplicaCapas();
             aplicaZoom();
+            clearTimeout(reintentoRed);
+            // Si el servidor vuelve tras un corte largo también recuperamos el metro.
+            if (!metroHecho && reintentos >= 4) {
+                reintentoRed = setTimeout(() => { if (!metroHecho) pinta(); }, 120000);
+            }
             // Lo que falló se reintenta solo, sin tocar nada.
             if (fuentesHechas.size < fuentes.length && reintentos < 4) {
                 reintentos++;
-                setTimeout(pinta, 12000);
+                reintentoRed = setTimeout(pinta, 12000);
             }
         });
         return pintando;

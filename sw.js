@@ -3,8 +3,8 @@
 // Los datos en tiempo real (iBus, iMetro, iTransit, TRAM, FGC, AMB, relé)
 // NUNCA se cachean: sin red deben fallar al instante para que la app active
 // el respaldo de horarios GTFS compilados.
-const CACHE = 'transport-bcn-v280';
-const VER = 'v=280';
+const CACHE = 'transport-bcn-v281';
+const VER = 'v=281';
 const DATA_CACHE = 'transport-bcn-data-v2';
 // Carcasa versionada: el HTML pide cada JS/CSS con ?v=169 y el SW guarda
 // exactamente esas URL. Un HTML viejo pide ?v=163 (o sin query): no está en
@@ -202,8 +202,7 @@ self.addEventListener('fetch', e => {
     // La red de TMB ahora llega por el relé (/tmb/v1/transit/…): sin esta
     // excepción, la regla del relé la mandaba a red siempre y se perdía la
     // caché de metadatos que tenía cuando iba directa a api.tmb.cat.
-    const transitRele = esHost(url.hostname, 'workers.dev')
-        && url.pathname.includes('/tmb/v1/transit/');
+    const transitRele = url.pathname.startsWith('/tmb/v1/transit/');
 
     // 1. Tiempo real y planificador: directo a red, jamás desde caché
     if (esHost(url.hostname, 'tram.cat') ||

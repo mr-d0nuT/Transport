@@ -76,6 +76,22 @@ jobs:
             cp -a nap _site/nap
           fi
 
+      - name: Configurar el servidor público de Som-hi!
+        env:
+          RELAY_URL: ${{ vars.RELAY_URL }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          url = os.environ.get('RELAY_URL', '').rstrip('/')
+          if url:
+              if not re.fullmatch(r'https://[a-zA-Z0-9.-]+', url):
+                  raise SystemExit('RELAY_URL debe ser un origen HTTPS sin rutas ni credenciales')
+              for nombre in ('index.html', 'app.js'):
+                  p = Path('_site', nombre)
+                  p.write_text(p.read_text().replace('https://transport-bcn-relay.mr-d0nut.workers.dev', url))
+          PY
+
       - name: Empaquetar la copia pública de las bocas TMB
         run: python3 scripts/build_metro_access.py --out _site/accesos-metro-tmb.json
 
