@@ -214,6 +214,10 @@
         }
         if (filas.length) h += `<div class="vp-tramo">${filas.join('')}</div>`;
 
+        if (d.esFgc && d.siguiente && !Number.isFinite(d.llegaEn) && d.pasoLinea > Date.now()) {
+            const texto = T('Próximo paso programado de la línea en {p}', {p: d.siguiente});
+            h += `<div class="vp-paso-linea"><span>${esc(texto)}</span><b>${esc(horaTexto(d.pasoLinea))}</b></div>`;
+        }
         const prox = (d.proximas || []).filter(p => p && p.nombre);
         if (prox.length) {
             h += `<div class="vp-tit">${esc(T('Próximas paradas'))}</div>`;

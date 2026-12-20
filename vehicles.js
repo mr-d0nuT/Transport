@@ -39,6 +39,8 @@
         S6: '#00A19A', S7: '#A6093D', S8: '#E6007E', S9: '#95C11F',
         L6: '#8F4199', L7: '#B5651D', L8: '#E94E9C', L12: '#B0D2E8',
         R5: '#003B7E', R6: '#9B4F96', R50: '#003B7E', R60: '#9B4F96',
+        M1: '#202830', M2: '#202830', MM: '#202830', FV: '#0A57A3',
+        R53: '#003B7E', R63: '#9B4F96', S81: '#E6007E',
         RL1: '#F39200', RL2: '#009640', RT1: '#39D4CC', RT2: '#F965DE'
     };
 
@@ -224,6 +226,7 @@
     // cremalleras, y el nombre de la línea es quien lo sabe.
     function tipoDe(red, linea) {
         const n = String(linea || '');
+        if (red === 'fgc' && n === 'FV') return 'funi';
         if (/funicular|funi\b/i.test(n)) return 'funi';
         if (/(aeri|telef)/i.test(n)) return 'cable';
         if (/cremallera/i.test(n)) return 'trenc';
@@ -524,6 +527,7 @@
             llegaEn: sinPosicionActual ? null : verdadFicha && verdadFicha.llegaEn != null ? verdadFicha.llegaEn
                 : etaUtil(etaMs(v), Date.now(),
                     eSig ? distM(v.lat, v.lon, eSig.lat, eSig.lon) : null),
+            pasoLinea: !sinPosicionActual && !verdadFicha ? v.pasoLinea : null,
             fuenteHora: !sinPosicionActual ? v.fuenteHora : null,
             anteriorFgc: !sinPosicionActual && !verdadFicha ? v.siguientes?.[0]?.anterior : null,
             proximas: v.red === 'fgc' && v.siguientes?.length
@@ -562,6 +566,8 @@
     // no pintaba. La etiqueta conserva la línea real; el filtro usa la base.
     const lineaFiltroFgc = l => {
         const n = String(l || '?').trim().toUpperCase();
+        if (/^M[12]$/.test(n)) return 'MM';
+        if (n === 'S81') return 'S8';
         if (/^R6[123R]$/.test(n)) return 'R6';
         if (/^R5[3R]$/.test(n)) return 'R5';
         return n;
@@ -654,16 +660,47 @@
             // La siguiente estación debe ser inminente y el resto idéntico.
             const idx = horario.stops.findIndex(x => x[0] === 'FGC:' + ruta[0].codigo);
             if (idx < 0) return;
-            const candidatas = scheduleDepartures(horario, idx, {
-                mode:'fgcsched', horizon:10, individuales:true
-            }).filter(d => {
-                const {pi, k} = d.itin, seq = horario.pats[pi][2];
-                if (d.line !== v.linea || seq.length - k !== ruta.length) return false;
-                const cum = horario._cum[pi];
-                if (!k || d.arriveAt < ahora || d.arriveAt - ahora > (cum[k] - cum[k-1] + 1) * 60000) return false;
-                return ruta.every((p,i) => horario.stops[seq[k+i]][0] === 'FGC:' + p.codigo);
+            let pasos;
+            if (ruta.length === 1) {
+                // La terminal no tiene salidas en ese sentido. Recuperar la
+                // hora de llegada desde el último tramo de la expedición.
+                pasos = [];
+                const anteriores = new Set(horario.pats.filter(p => p[2].length >= 2 &&
+                    p[2].at(-1) === idx).map(p => p[2].at(-2)));
+                for (const ant of anteriores) {
+                    const salidas = scheduleDepartures(horario, ant, {
+                        mode:'fgcsched', horizon:120, recientesMin:60, individuales:true
+                    });
+                    for (const d of salidas) {
+                        const {pi,k} = d.itin, cum = horario._cum[pi];
+                        if (horario.pats[pi][2][k+1] !== idx) continue;
+                        pasos.push({...d, itin:{...d.itin,k:k+1},
+                            arriveAt:d.arriveAt+(cum[k+1]-cum[k])*60000});
+                    }
+                }
+            } else pasos = scheduleDepartures(horario, idx, {
+                mode:'fgcsched', horizon:120, individuales:true
             });
-            if (candidatas.length !== 1) return;
+            const compatibles = pasos.filter(d => {
+                const {pi, k} = d.itin, seq = horario.pats[pi][2];
+                const equivalente = {M1:'MM', M2:'MM', S81:'S8'}[v.linea];
+                if ((d.line !== v.linea && d.line !== equivalente) || seq.length - k !== ruta.length) return false;
+                if (!k || d.arriveAt < ahora) return false;
+                if (equivalente === 'MM' && v.origenFgc && horario.stops[seq[0]][0] !== 'FGC:' + v.origenFgc) return false;
+                const anterior = horario.stops[seq[k-1]][0];
+                if (v.codigoParado && anterior !== 'FGC:' + v.codigoParado) return false;
+                return ruta.every((p,i) => horario.stops[seq[k+i]][0] === 'FGC:' + p.codigo);
+            }).sort((a,b) => a.arriveAt-b.arriveAt);
+            const candidatas = compatibles.filter(d => {
+                const {pi,k} = d.itin, cum = horario._cum[pi];
+                return d.arriveAt - ahora <= (cum[k] - cum[k-1] + (v.codigoParado ? 5 : 1)) * 60000;
+            });
+            if (candidatas.length !== 1) {
+                // Un paso de la línea no es la ETA de este vehículo.
+                // Mostrarlo por separado sin enviarlo a la guía de viaje.
+                if (compatibles.length && !v.eta) v.pasoLinea = compatibles[0].arriveAt;
+                return;
+            }
             const d = candidatas[0], {pi,k} = d.itin, cum = horario._cum[pi];
             horas = ruta.map((p,i) => d.arriveAt + (cum[k+i] - cum[k]) * 60000);
             fuente = 'Horario FGC';
@@ -698,7 +735,7 @@
     async function deFgc() {
         const pasos = datosPasoFgc();
         const base = `${fgcApi()}/posicionament-dels-trens/records?limit=100`;
-        const campos = 'id,lin,geo_point_2d,desti,properes_parades,estacionat_a,en_hora,ut,'
+        const campos = 'id,lin,geo_point_2d,origen,desti,properes_parades,estacionat_a,en_hora,ut,'
             + 'ocupacio_mi_percent,ocupacio_ri_percent,ocupacio_m1_percent,ocupacio_m2_percent';
         // v174: ODS a veces tarda >8 s en navegador con todo lo demás
         // cargando; el plazo corto de v173 abortaba FGC en cada ciclo y
@@ -749,6 +786,7 @@
                 _estacionat: x.estacionat_a || '',
                 red: 'fgc', linea: String(x.lin || '?').trim().toUpperCase(),
                 lineaFiltro: lineaFiltroFgc(x.lin), lat, lon,
+                origenFgc: x.origen || '',
                 destino: nombreFgc(x.desti) || x.desti || '',
                 siguiente: primera?.nombre || '', sigCodigo: primera?.codigo || '', eta: primera?.hora || '',
                 siguientes,

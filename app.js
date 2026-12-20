@@ -88,6 +88,7 @@
 
         Object.assign(I18N.ca, {
             'Previsión anterior': 'Previsió anterior',
+            'Próximo paso programado de la línea en {p}': 'Proper pas programat de la línia a {p}',
             'Previsión FGC': 'Previsió FGC',
             'Horario FGC': 'Horari FGC',
             'Sin previsión de paso': 'Sense previsió de pas',
@@ -112,6 +113,7 @@
         });
         Object.assign(I18N.en, {
             'Previsión anterior': 'Last prediction',
+            'Próximo paso programado de la línea en {p}': 'Next scheduled service at {p}',
             'Previsión FGC': 'FGC forecast',
             'Horario FGC': 'FGC timetable',
             'Sin previsión de paso': 'No arrival forecast',
@@ -3836,8 +3838,9 @@
             const now = new Date();
             const h = now.getHours() < 4 ? now.getHours() + 24 : now.getHours();
             const horas = [h, h + 1, h + 2].map(x => `startswith(departure_time,"${String(x).padStart(2, '0')}:")`).join(' OR ');
-            const where = `parent_station="${stop.code}" AND (${horas})`;
-            const url = `${FGC_API}/viajes-de-hoy/records?select=date,route_short_name,trip_headsign,departure_time,route_color,platform_code,shape_id,stop_sequence` +
+            // Algunas cabeceras llegan sin parent_station (NA1, NA2…).
+            const where = `(parent_station="${stop.code}" OR (parent_station IS NULL AND startswith(stop_id,"${stop.code}"))) AND (${horas})`;
+            const url = `${FGC_API}/viajes-de-hoy/records?select=date,route_short_name,trip_headsign,departure_time,route_color,platform_code,shape_id,stop_sequence,parent_station,stop_id` +
                 `&where=${encodeURIComponent(where)}&order_by=departure_time,route_short_name,shape_id&limit=100`;
             const norm = x => String(x || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
             const salidas = new Map();
@@ -3846,6 +3849,7 @@
                 if (!res.ok) throw new Error('FGC');
                 const data = await res.json();
                 for (const x of data.results || []) {
+                    if (!x.parent_station && x.stop_id && x.stop_id.replace(/\d+$/, '') !== stop.code) continue;
                     if (!x.departure_time || norm(x.trip_headsign) === norm(stop.name)) continue;
                     const [hh, mm, ss = 0] = x.departure_time.split(':').map(Number);
                     const dep = new Date(x.date + 'T00:00:00');
@@ -3922,6 +3926,8 @@
                 usados.add(cand.v);
                 asignados.add(x);
                 const retraso = Math.round((cand.hora - x.arriveAt) / 60000);
+                x.horarioFgc = x.arriveAt;
+                x.pasosFgc = cand.v.paradas;
                 x.arriveAt = cand.hora;
                 x.mins = Math.max(0, Math.round((cand.hora - Date.now()) / 60000));
                 x.sched = false;
@@ -5350,7 +5356,7 @@
                 if (d.itin.mode === 'bus') nodes = await busItinerary(d.itin);
                 else if (d.itin.mode === 'metro') nodes = await metroItinerary(d.itin);
                 else if (d.itin.mode === 'train') nodes = await renfeItinerary(d.itin);
-                else if (d.itin.mode === 'fgc') nodes = await fgcItinerary(d.itin);
+                else if (d.itin.mode === 'fgc') nodes = await fgcItinerary(d.itin, d);
                 else if (d.itin.mode === 'amb' || d.itin.mode === 'tmbs') nodes = await ambItinerary(d.itin);
                 else if (d.itin.mode === 'hbus') nodes = await hbusItinerary(d.itin);
                 else if (d.itin.mode === 'rsched') nodes = await hbusItinerary(d.itin, ensureRenfeMD);
@@ -5373,10 +5379,14 @@
                     throw new Error(t('No he podido situar tu parada en este recorrido.'));
                 // Los dos horarios ferroviarios dan minutos del día de
                 // servicio. Anclar a la salida conserva el día tras las 24 h.
-                if ((d.itin.mode === 'rsched' || d.itin.vehiculo === 'tren') &&
+                if ((d.itin.mode === 'rsched' || d.itin.mode === 'fgcsched' || d.itin.vehiculo === 'tren') &&
                     Number.isFinite(d.arriveAt) && Number.isFinite(nodes[iAqui].horaMin)) {
                     for (const n of nodes) if (Number.isFinite(n.horaMin) && !Number.isFinite(n.en))
                         n.en = d.arriveAt + (n.horaMin - nodes[iAqui].horaMin) * 60000;
+                }
+                if (d.itin.mode === 'fgc' || d.itin.mode === 'fgcsched') {
+                    await horasRecorridoFgc(nodes, d);
+                    if (activeRoute !== seleccion || currentStop !== parada) return;
                 }
                 window._itin = { key: d.itinKey, nodes, linea: d.line, dest: d.dest, color: d.color,
                     modo: d.itin.mode, vehiculo: d.itin.vehiculo, arriveAt: d.arriveAt,
@@ -6018,7 +6028,76 @@
 
         // Recorrido de un tren de FGC: paradas reales del patrón (shape) según el
         // open data del día, desde esta estación hasta el final
-        async function fgcItinerary(itin) {
+        // Los viajes del día identifican el trazado pero no llevan el
+        // trip_id. Solo aceptar tiempos del mismo recorrido y salida.
+        async function horasRecorridoFgc(nodes, salida) {
+            if (!salida || !nodes.length) return;
+            const itin = salida.itin, rt = salida.pasosFgc || [];
+            const inicio = nodes.findIndex(n => n.hl);
+            if (inicio < 0) return;
+            const resto = nodes.slice(inicio);
+            const k = rt.findIndex(p => p.estacion === resto[0].code);
+            if (k >= 0 && resto.length === rt.length - k &&
+                resto.every((n,i) => n.code === rt[k+i].estacion)) {
+                resto.forEach((n,i) => {
+                    const p = rt[k+i];
+                    n.en = i === 0 ? salida.arriveAt : p.llega ?? p.sale;
+                });
+                return;
+            }
+            if (itin.mode !== 'fgc') return;
+            const d = await ensureFgcSched().catch(() => null);
+            if (!d) return;
+            const idx = d.stops.findIndex(s => s[0] === 'FGC:' + itin.code);
+            if (idx < 0) return;
+            const opciones = scheduleDepartures(d, idx, {
+                mode:'fgcsched', individuales:true, recientesMin:15, horizon:150
+            }).filter(x => {
+                if (x.line !== salida.line || Math.abs(x.arriveAt - (salida.horarioFgc ?? salida.arriveAt)) > 60000) return false;
+                const {pi,k} = x.itin, sec = d.pats[pi][2].slice(k);
+                return sec.length === resto.length &&
+                    sec.every((si,i) => d.stops[si][0] === 'FGC:' + resto[i].code);
+            });
+            if (opciones.length !== 1) return;
+            const {pi, k: pos} = opciones[0].itin, cum = d._cum[pi];
+            resto.forEach((n,i) => { n.en = salida.arriveAt + (cum[pos+i] - cum[pos]) * 60000; });
+        }
+
+        // El identificador de trazado se comparte entre trenes completos
+        // y parciales. Resolver cada posición por su secuencia oficial,
+        // nunca intercalar dos servicios (p. ej. R5 desde Espanya y Olesa).
+        async function ordenFgc(filas, me, itin, salida) {
+            const posiciones = new Map();
+            for (const r of filas) {
+                if (r.stop_sequence <= me.stop_sequence) continue;
+                if (!posiciones.has(r.stop_sequence)) posiciones.set(r.stop_sequence, new Map());
+                posiciones.get(r.stop_sequence).set(r.parent_station, r);
+            }
+            const opciones = [...posiciones.values()];
+            if (opciones.every(m => m.size === 1)) return [me, ...opciones.map(m => m.values().next().value)];
+            const d = await ensureFgcSched();
+            const idx = d.stops.findIndex(s => s[0] === 'FGC:' + itin.code);
+            const hora = salida?.horarioFgc ?? salida?.arriveAt;
+            const patrones = new Set();
+            if (Number.isFinite(hora)) {
+                for (const v of scheduleDepartures(d, idx, {mode:'fgcsched', individuales:true, recientesMin:15, horizon:150})) {
+                    if (v.line === itin.line && Math.abs(v.arriveAt - hora) <= 60000) patrones.add(v.itin.pi);
+                }
+            }
+            const validas = new Map();
+            d.pats.forEach(([li,hi,seq], pi) => {
+                if (d.lines[li][0] !== itin.line || (patrones.size && !patrones.has(pi))) return;
+                const inicio = seq.indexOf(idx);
+                if (inicio < 0 || inicio + 1 !== me.stop_sequence || inicio === seq.length-1) return;
+                const resto = seq.slice(inicio+1).map(i => d.stops[i][0].replace(/^FGC:/, ''));
+                const tramos = resto.map((code,i) => opciones[i]?.get(code));
+                if (tramos.every(Boolean)) validas.set(resto.join(','), [me,...tramos]);
+            });
+            if (validas.size !== 1) throw new Error(t('No tengo el recorrido de este tren ahora mismo.'));
+            return validas.values().next().value;
+        }
+
+        async function fgcItinerary(itin, salida) {
             const now = new Date();
             let h = now.getHours();
             if (h < 4) h += 24;
@@ -6026,11 +6105,13 @@
             // El trayecto de esta salida puede continuar fuera de la franja consultada.
             const filtro = Number.isInteger(itin.shapeId) ? `shape_id=${itin.shapeId}` : `(${hourFilters})`;
             const where = `route_short_name="${itin.line}" AND trip_headsign="${itin.headsign}" AND ${filtro}`;
-            const url = `${FGC_API}/viajes-de-hoy/records?select=shape_id,stop_sequence,stop_name,stop_lat,stop_lon,parent_station&where=${encodeURIComponent(where)}` +
-                `&group_by=shape_id,stop_sequence,stop_name,stop_lat,stop_lon,parent_station&order_by=stop_sequence&limit=100`;
+            const url = `${FGC_API}/viajes-de-hoy/records?select=shape_id,stop_sequence,stop_name,stop_lat,stop_lon,parent_station,stop_id&where=${encodeURIComponent(where)}` +
+                `&group_by=shape_id,stop_sequence,stop_name,stop_lat,stop_lon,parent_station,stop_id&order_by=stop_sequence&limit=100`;
             const res = await fetch(url);
             if (!res.ok) throw new Error(t('El open data de FGC no responde ahora mismo.'));
-            const rows = (await res.json()).results || [];
+            const rows = ((await res.json()).results || []).map(r => ({
+                ...r, parent_station: r.parent_station || r.stop_id?.replace(/\d+$/, '')
+            }));
             // el patrón con más paradas distintas es el de este tren
             const byShape = new Map();
             rows.forEach(r => (byShape.get(r.shape_id) || byShape.set(r.shape_id, []).get(r.shape_id)).push(r));
@@ -6038,11 +6119,10 @@
             if (!shapeRows || shapeRows.length < 2) throw new Error(t('No tengo el recorrido de este tren ahora mismo.'));
             const me = shapeRows.find(r => r.parent_station === itin.code && (itin.secuencia == null || r.stop_sequence === itin.secuencia));
             if (!me) throw new Error(t('No he podido situar tu parada en este recorrido.'));
-            const nodes = shapeRows
-                .filter(r => r.stop_sequence >= me.stop_sequence)
-                .map(r => ({ name: r.stop_name, lat: r.stop_lat, lon: r.stop_lon, hl: r.parent_station === itin.code }));
+            const orden = await ordenFgc(shapeRows, me, itin, salida);
+            const nodes = orden.map(r => ({ code: r.parent_station, name: r.stop_name,
+                lat: r.stop_lat, lon: r.stop_lon, hl: r === me }));
             if (nodes.length < 2) throw new Error(t('No tengo el recorrido de este tren ahora mismo.'));
-            nodes[nodes.length - 1].hl = true;
             nodes._shapeId = shapeRows[0].shape_id; // para pintar el trazado real de la vía
             return nodes;
         }
@@ -6116,13 +6196,14 @@
             if (!p) throw new Error(t('No encuentro el recorrido de este bus.'));
             const cum = d._cum[itin.pi] || [];
             const k = Math.max(0, itin.k || 0);
-            const tren = itin.mode === 'rsched';
+            const tren = itin.mode === 'rsched' || itin.mode === 'fgcsched';
             const inicio = tren ? 0 : k;
             const nodes = p[2].slice(inicio).map((si, j, arr) => {
                 const s = d.stops[si];
                 const horaMin = itin.dep != null && cum[inicio + j] != null && cum[k] != null
                     ? itin.dep + (cum[inicio + j] - cum[k]) : null;
                 return { name: s[1], lat: s[2], lon: s[3],
+                    ...(itin.mode === 'fgcsched' ? {code: String(s[0]).replace(/^FGC:/, '')} : {}),
                     hl: tren ? j === k : j === 0 || j === arr.length - 1, horaMin };
             });
             if (nodes.length < 2) throw new Error(t('No encuentro el recorrido de este bus.'));

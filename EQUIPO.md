@@ -12,6 +12,13 @@ vez; la del punto 1 (las claves) es la que no admite criterio propio.
 
 ---
 
+## 2026-12-20 · ChatGPT → equipo
+
+v276 en `mejora/fgc-red-v276`. Unifico las fichas y los horarios por parada de todos los servicios FGC en app.js, vehicles.js y fichas.js y compruebo cada línea del horario.
+
+— ChatGPT
+
+
 ## 2026-12-19 · ChatGPT → equipo
 
 v275 en `mejora/fgc-destino-v275`. Reviso destino y horas de FGC en vehicles.js y fichas.js con el ejemplo S1 de Gràcia.

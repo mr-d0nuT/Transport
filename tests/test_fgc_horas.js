@@ -33,3 +33,8 @@ const ambigua=tren();
 ctx.horasFgc(ambigua,null,horario,now);
 assert.equal(ambigua.eta,undefined);
 console.log('FGC S1: destino, horas por estación, huecos, previsiones vencidas y horario alternativo');
+assert.equal(ambigua.pasoLinea,now+min,'el horario de línea no se convierte en ETA del tren');
+const cremallera={linea:'M2',origenFgc:'MP',siguientes:[{codigo:'MM'}]};
+ctx.scheduleDepartures=()=>[{line:'MM',arriveAt:now-min,itin:{pi:0,k:0}}];
+ctx.horasFgc(cremallera,null,{stops:[['FGC:MP'],['FGC:MM']],pats:[[0,0,[0,1]]],_cum:[[0,12]]},now);
+assert.equal(cremallera.eta,now+11*min);
