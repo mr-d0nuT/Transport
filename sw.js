@@ -3,8 +3,8 @@
 // Los datos en tiempo real (iBus, iMetro, iTransit, TRAM, FGC, AMB, relé)
 // NUNCA se cachean: sin red deben fallar al instante para que la app active
 // el respaldo de horarios GTFS compilados.
-const CACHE = 'transport-bcn-v281';
-const VER = 'v=281';
+const CACHE = 'transport-bcn-v282';
+const VER = 'v=282';
 const DATA_CACHE = 'transport-bcn-data-v2';
 // Carcasa versionada: el HTML pide cada JS/CSS con ?v=169 y el SW guarda
 // exactamente esas URL. Un HTML viejo pide ?v=163 (o sin query): no está en
@@ -12,7 +12,7 @@ const DATA_CACHE = 'transport-bcn-data-v2';
 // (v163 en producción: indicador de v162 sin segundos colgado 40 s).
 const SHELL = [
     './', './index.html', './assets/ccaa-limites.json',
-    ...['styles.css', 'app.js', 'db.js', 'fichas.js', 'intro.js', 'pwa.js',
+    ...['styles.css', 'app.js', 'respaldo.js', 'db.js', 'fichas.js', 'intro.js', 'pwa.js',
         'nap-rt.js', 'viaje.js', 'trayecto.js', 'bottom_sheet.js', 'capas.js',
         'linea.js', 'network.js', 'paradas.js', 'cuenca.js', 'nap.js', 'vehicles.js',
         'estimados.js', 'red-nap.js', 'encuadre.js', 'logos.js', 'timeline.js',

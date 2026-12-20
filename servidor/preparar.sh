@@ -6,5 +6,5 @@ dest=$(mktemp -d)
 mkdir "$dest/relay" "$dest/api"
 cp ../relay/worker.js ../relay/nap-rt.js "$dest/relay/"
 cp index.mjs "$dest/api/"
-cp vercel.json "$dest/"
+cp package.json vercel.json "$dest/"
 printf '%s\n' "$dest"

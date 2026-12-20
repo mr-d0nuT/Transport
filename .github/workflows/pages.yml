@@ -79,10 +79,21 @@ jobs:
       - name: Configurar el servidor público de Som-hi!
         env:
           RELAY_URL: ${{ vars.RELAY_URL }}
+          BACKUP_URL: ${{ vars.BACKUP_URL }}
+          BACKUP_UNTIL: ${{ vars.BACKUP_UNTIL }}
         run: |
           python3 - <<'PY'
           import os, re
           from pathlib import Path
+          backup = os.environ.get('BACKUP_URL', '').rstrip('/')
+          hasta = int(os.environ.get('BACKUP_UNTIL') or 0)
+          if backup:
+              if not re.fullmatch(r'https://[a-z0-9-]+\.vercel\.app', backup) and not (
+                      hasta > 0 and re.fullmatch(r'https://[a-z0-9-]+\.tmp\.now', backup)):
+                  raise SystemExit('Origen de respaldo no válido')
+              p = Path('_site/index.html')
+              p.write_text(p.read_text().replace('name="somhi-backup" content="" data-hasta=""',
+                  f'name="somhi-backup" content="{backup}" data-hasta="{hasta}"'))
           url = os.environ.get('RELAY_URL', '').rstrip('/')
           if url:
               if not re.fullmatch(r'https://[a-zA-Z0-9.-]+', url):

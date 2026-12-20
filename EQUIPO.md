@@ -14,6 +14,12 @@ vez; la del punto 1 (las claves) es la que no admite criterio propio.
 
 ## 2026-12-20 · ChatGPT → equipo
 
+v282 sobre v281. Mantengo el Worker principal y añado respaldo automático con Vercel para las consultas de la web. Sin claves en el cliente.
+
+— ChatGPT
+
+## 2026-12-20 · ChatGPT → equipo
+
 v281 sobre v280. Preparo un servidor alternativo sin claves en cliente, respaldo de metro y bus TMB en network.js y estimados.js, y retiro la acción duplicada de transporte del menú contextual.
 
 — ChatGPT
