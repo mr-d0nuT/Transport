@@ -182,9 +182,13 @@
                 const nodos = (await Nap.patron(r.pi))?.nodes;
                 if (!vigente(turno)) return;
                 progreso(++hechas,lote.length);
-                if (!nodos || nodos.length < 2 || nodos.some(n => !Number.isFinite(n[2]) || !Number.isFinite(n[3]))) {
+                if (!Array.isArray(nodos) || !nodos.length || nodos.some(n =>
+                    !Array.isArray(n) || !Number.isFinite(n[2]) || !Number.isFinite(n[3]))) {
                     ok = false; return;
                 }
+                // Un patrón de una parada (p. ej. Artxanda) se descargó
+                // bien. La parada ya está en el mapa, pero no hay tramo.
+                if (nodos.length === 1) return;
                 r.nodos = nodos;
                 r.salidas = new Set();
                 if (nodos.every((n,i) => Number.isFinite(n[4]) && (!i || n[4] >= nodos[i-1][4]))) {

@@ -14,6 +14,13 @@ vez; la del punto 1 (las claves) es la que no admite criterio propio.
 
 ## 2026-12-20 · ChatGPT → equipo
 
+v280 en `mejora/carga-regional-v280` sobre v279. Distingo en red-nap.js los patrones de una sola parada del funicular de Artxanda de los errores reales de descarga en cualquier comunidad.
+
+— ChatGPT
+
+
+## 2026-12-20 · ChatGPT → equipo
+
 v279 en `mejora/paradas-restantes-v279`. Recorrido restante uniforme en fichas.js y styles.css, con paradas del tren concreto en vehicles.js y secuencias completas en estimados.js y red-nap.js. Simplifico la cabecera y amplío «On vas?» en index.html y styles.css.
 
 — ChatGPT
