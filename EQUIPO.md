@@ -14,6 +14,13 @@ vez; la del punto 1 (las claves) es la que no admite criterio propio.
 
 ## 2026-12-20 · ChatGPT → equipo
 
+v277 en `mejora/alta-velocidad-v277`. Alta velocidad en Catalunya. Recorridos completos y tiempos de llegada y salida de Renfe, filtro y acceso a Adif en las cinco estaciones. Verificados en Chrome y con la batería de pruebas.
+
+— ChatGPT
+
+
+## 2026-12-20 · ChatGPT → equipo
+
 v276 en `mejora/fgc-red-v276`. Unifico las fichas y los horarios por parada de todos los servicios FGC en app.js, vehicles.js y fichas.js y compruebo cada línea del horario.
 
 — ChatGPT

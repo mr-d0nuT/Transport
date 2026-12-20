@@ -123,6 +123,7 @@ class Acumulador:
         self.dates = collections.defaultdict(set)
         self.patrones = collections.defaultdict(list)
         self.numeros = collections.defaultdict(set)
+        self.estancias = collections.defaultdict(set)
 
     def linea(self, clave, datos):
         if clave not in self.line_idx:
@@ -233,6 +234,8 @@ def compilar(zf, fuente, acc, horizon):
                 anden_a_estacion[s["stop_id"]] = padre
 
     stops_meta = {}
+    dentro = set()
+    completos = fuente.get("recorridos_completos")
     for s in crudo:
         if s.get("stop_id") in anden_a_estacion:
             continue
@@ -241,12 +244,17 @@ def compilar(zf, fuente, acc, horizon):
         except (ValueError, KeyError, TypeError):
             continue
         if bbox and not (bbox[0] <= lat <= bbox[2] and bbox[1] <= lon <= bbox[3]):
-            continue
+            if not completos:
+                continue
+        else:
+            dentro.add(s["stop_id"])
         stops_meta[s["stop_id"]] = (s.get("stop_name") or "?", lat, lon)
 
     trip_stops = collections.defaultdict(list)
     for st in rows("stop_times.txt"):
         sid = anden_a_estacion.get(st["stop_id"], st["stop_id"])
+        if completos and st.get("pickup_type") == st.get("drop_off_type") == "1":
+            continue  # paso técnico sin servicio de viajeros
         if st["trip_id"] in trips and sid in stops_meta:
             trip_stops[st["trip_id"]].append(
                 (int(st["stop_sequence"]), sid, to_min(st.get("departure_time")), to_min(st.get("arrival_time"))))
@@ -256,10 +264,15 @@ def compilar(zf, fuente, acc, horizon):
         t = trips[tid]
         if t["service_id"] not in activos:
             continue
+        completo = completos and completos(routes[t["route_id"]][0], seq)
+        if completos and not completo:
+            seq = [r for r in seq if r[1] in dentro]
+            if len(seq) < 2:
+                continue
         seq.sort()
         head = t.get("trip_headsign") or stops_meta.get(seq[-1][1], ("?",))[0]
         hi = acc.destino(head)
-        paradas, tiempos = [], []
+        paradas, tiempos, estancias = [], [], []
         prev = None
         for _, sid, dep, arr in seq:
             when = dep if dep is not None else arr
@@ -271,6 +284,8 @@ def compilar(zf, fuente, acc, horizon):
             nombre, lat, lon = stops_meta[sid]
             paradas.append(acc.parada(pref + sid, nombre, lat, lon))
             tiempos.append(when)
+            if completo:
+                estancias.append(max(0, when - arr) if arr is not None else 0)
         if len(paradas) < 2:
             continue
         # la línea se indexa por su contenido, no por route_id: Renfe publica el
@@ -281,6 +296,8 @@ def compilar(zf, fuente, acc, horizon):
         patron = (li, hi, tuple(paradas), saltos)
         salida = (acc.servicio(pref + t["service_id"]), tiempos[0])
         acc.patrones[patron].append(salida)
+        if completo:
+            acc.estancias[patron, salida].add(tuple(estancias))
         if fuente.get("numero_tren"):
             numero = fuente["numero_tren"](t)
             if numero:

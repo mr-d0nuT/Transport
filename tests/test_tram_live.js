@@ -44,6 +44,7 @@ const contexto = vm.createContext({
 });
 vm.runInContext(
     recorte('        const horaCivilTram =', '        // --- 10B. RODALIES') +
+    recorte('        const estacionesAV =', '        const servicioAV =') +
     recorte('        async function fetchArrivals(', '        // La ficha de la parada'),
     contexto
 );

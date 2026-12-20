@@ -7,8 +7,8 @@
 const fs = require('fs'), path = require('path'), assert = require('assert'), vm = require('vm');
 const ROOT = path.join(__dirname, '..'), rd = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const html = rd('index.html'), app = rd('app.js'), css = rd('styles.css');
-assert(html.includes('>v276<') && html.includes('app.js?v=276') &&
-    rd('sw.js').includes('transport-bcn-v276') && rd('intro.js').includes('somhi_intro_v276'),
+assert(html.includes('>v277<') && html.includes('app.js?v=277') &&
+    rd('sw.js').includes('transport-bcn-v277') && rd('intro.js').includes('somhi_intro_v277'),
     'v221 coherente');
 assert(!app.includes('OK · Ya voy en este') && !app.includes('Ja vaig en aquest') &&
     !app.includes('itin-ya') && !css.includes('itin-ya'),
@@ -55,7 +55,7 @@ function monta() {
         requestAnimationFrame: cb => cb()
     };
     vm.createContext(sandbox);
-    vm.runInContext(app.slice(app.indexOf('const esRotuloRegional'), app.indexOf('// Modelo unificado de salida')) + app.slice(ini, fin), sandbox);
+    vm.runInContext(app.slice(app.indexOf('const esRotuloRegional'), app.indexOf('// Modelo unificado de salida')) + app.slice(app.indexOf('const estacionesAV ='), ini) + app.slice(ini, fin), sandbox);
     return { sandbox, container, panel, tarjeta };
 }
 
