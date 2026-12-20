@@ -231,13 +231,17 @@
     // Una consulta para toda la red de RENFE_STATIONS, reutilizable por el
     // service worker. Nunca enviamos la posición del usuario a Overpass.
     const BOCAS_RENFE = {};
-    let estadoRenfe = 'pendiente', reintentoRenfe = 0;
+    const consultaPorCodigo = new Map();
     function consultaBocas(estaciones) {
         const lat = estaciones.map(s => s[2]), lon = estaciones.map(s => s[3]);
         const caja = [Math.min(...lat) - .01, Math.min(...lon) - .01,
             Math.max(...lat) + .01, Math.max(...lon) + .01].map(x => x.toFixed(3)).join(',');
         // out body conserva las coordenadas, los miembros y los nodos de
         // los edificios. out tags solo devolvía id y nombre, sin posición.
+        // El extremo norte de Camí de l'Estació no figura como puerta.
+        // Se comprueba su geometría actual, sin fijar una coordenada.
+        const alta = estaciones.some(s => String(s[0]) === '71502')
+            ? 'way(115911809);out body;node(1308233255);out body;' : '';
         return '[out:json][timeout:20][bbox:' + caja + '];'
             + '(rel["public_transport"="stop_area"]["ref"~"^[0-9]{5}$"];'
             + 'rel["public_transport"="stop_area"]["operator"~"Adif|Renfe|Rodalies",i];)->.areas;'
@@ -245,7 +249,8 @@
             + 'way(r.areas:"platform")->.andenes;.andenes out body;'
             + 'node(w.andenes)->.puntos;'
             + 'way(bn.puntos)["highway"~"^(footway|steps|pedestrian|path)$"]->.caminos;'
-            + '.caminos out body;node(w.caminos);out skel;'
+            + '.caminos out body;node(w.caminos)->.v;.v out skel;'
+            + 'way(bn.v)["highway"]["name"];out body;' + alta
             + 'way["building"="train_station"]->.est;.est out body center;('
             + 'node(r.areas)["railway"~"subway_entrance|train_station_entrance"];'
             + 'node(r.areas)["entrance"];node(w.est)["entrance"];'
@@ -343,11 +348,27 @@
                 else if (andenes.get(n)?.[0] !== estacion[0]) andenes.set(n, null);
             }
         }
+        // Si el extremo exterior conecta con una calle identificada, usa
+        // su nombre y su punto en la calle en vez del extremo del andén.
+        const calles = new Map();
+        const restringido = t => /^(no|private|staff|customers_only)$/.test(t?.access) || t?.foot === 'no';
+        for (const v of vias.values()) {
+            if (!v.tags?.highway || !v.tags.name || restringido(v.tags)) continue;
+            for (const id of v.nodes || []) calles.set(id, v);
+        }
+        const alta = porCodigo.get('71502'), norte = nodos.get(1308233255), camino = vias.get(115911809);
+        if (alta && camino?.tags?.name && camino.tags.highway && norte &&
+            [camino.nodes?.[0], camino.nodes?.at(-1)].includes(norte.id) &&
+            !restringido(camino.tags) && !restringido(norte.tags) &&
+            distM(norte.lat, norte.lon, alta[2], alta[3]) <= 200) {
+            const lista = resultado[alta[0]] ||= [];
+            if (!lista.some(k => distM(norte.lat, norte.lon, k.lat, k.lon) <= 12))
+                lista.push({ id: norte.id, nom: camino.tags.name, lat: norte.lat, lon: norte.lon });
+        }
         for (const via of vias.values()) {
             const t = via.tags || {}, refs = via.nodes || [];
             if (refs.length < 2 || !/^(footway|steps|pedestrian|path)$/.test(t.highway)
-                || /^(no|private|staff|customers_only)$/.test(t.access) || t.foot === 'no'
-                || t.footway === 'crossing') continue;
+                || restringido(t) || t.footway === 'crossing') continue;
             const a = refs[0], b = refs[refs.length - 1];
             if (andenes.has(a) === andenes.has(b)) continue;
             const id = andenes.has(a) ? a : b, estacion = andenes.get(id);
@@ -358,19 +379,38 @@
                 || distM(n.lat, n.lon, estacion[2], estacion[3]) > 450
                 || distM(n.lat, n.lon, exterior.lat, exterior.lon) > 160) continue;
             const lista = resultado[estacion[0]] ||= [];
-            if (lista.some(k => k.id === id || distM(n.lat, n.lon, k.lat, k.lon) <= 12)) continue;
-            lista.push({ id, nom: t.name || T('Acceso a andén'), lat: n.lat, lon: n.lon, asc: false });
+            if (restringido(exterior.tags) || restringido(n.tags)) continue;
+            const calle = calles.get(exterior.id);
+            const punto = calle && calle !== via ? exterior : n;
+            if (lista.some(k => k.id === punto.id || distM(n.lat, n.lon, k.lat, k.lon) <= 12 ||
+                distM(punto.lat, punto.lon, k.lat, k.lon) <= 12)) continue;
+            lista.push({ id: punto.id, nom: calle?.tags.name || t.name || T('Acceso a andén'),
+                lat: punto.lat, lon: punto.lon, asc: false });
         }
         return resultado;
     }
 
-    async function cargaBocasRenfe(b) {
-        if (estadoRenfe !== 'pendiente' || Date.now() < reintentoRenfe ||
-            typeof RENFE_STATIONS === 'undefined' || !activo('renfe')) return;
-        if (!RENFE_STATIONS.some(([, , lat, lon]) => lat >= b.getSouth() - .006 &&
-            lat <= b.getNorth() + .006 && lon >= b.getWest() - .008 && lon <= b.getEast() + .008)) return;
-        estadoRenfe = 'cargando';
-        const q = encodeURIComponent(consultaBocas(RENFE_STATIONS));
+    async function cargaBocasRenfe(b, lista = []) {
+        const cerca = (lat, lon) => lat >= b.getSouth() - .006 && lat <= b.getNorth() + .006 &&
+            lon >= b.getWest() - .008 && lon <= b.getEast() + .008;
+        const pendientes = new Map();
+        const ahora = Date.now();
+        const falta = codigo => (consultaPorCodigo.get(codigo) || 0) <= ahora;
+        const red = typeof RENFE_STATIONS !== 'undefined' ? RENFE_STATIONS : [];
+        if (activo('renfe') && red.some(([id,,lat,lon]) => cerca(lat,lon) && falta(String(id)))) {
+            for (const s of red) if (falta(String(s[0]))) pendientes.set(String(s[0]), s);
+        }
+        // Fuera de la red propia, consulta solo las estaciones de Renfe
+        // visibles con código de estación, nunca una caja de toda España.
+        for (const s of lista) {
+            if (s.type !== 'nap' || s.modoIcono !== 'train' || !cerca(s.lat, s.lon)) continue;
+            const id = codigoRenfeNap(s);
+            if (id && falta(id) && !pendientes.has(id)) pendientes.set(id, [id, s.name, s.lat, s.lon]);
+        }
+        if (!pendientes.size) return;
+        for (const id of pendientes.keys()) consultaPorCodigo.set(id, Infinity);
+        const estaciones = [...pendientes.values()];
+        const q = encodeURIComponent(consultaBocas(estaciones));
         for (const host of ['overpass.openstreetmap.fr', 'overpass-api.de', 'overpass.kumi.systems']) {
             try {
                 const r = await fetch('https://' + host + '/api/interpreter?data=' + q,
@@ -379,15 +419,12 @@
                 if (!r.ok) continue;
                 const d = await r.json();
                 if (d.remark || !Array.isArray(d.elements)) continue;
-                const datos = accesosRenfe(d.elements, RENFE_STATIONS);
-                if (!Object.keys(datos).length) continue;
+                const datos = accesosRenfe(d.elements, estaciones);
                 Object.assign(BOCAS_RENFE, datos);
-                estadoRenfe = 'listo';
-                return true;
+                return Object.keys(datos).length > 0;
             } catch { /* siguiente servidor, sin retirar el icono de estación */ }
         }
-        estadoRenfe = 'pendiente';
-        reintentoRenfe = Date.now() + 60000;
+        for (const id of pendientes.keys()) consultaPorCodigo.set(id, Date.now() + 60000);
     }
 
     // Las líneas de una parada, con su color oficial. Hasta cuatro para que
@@ -490,10 +527,12 @@
     // `dentro` es HTML extra que se mete en la señal (la aureola de la parada
     // elegida, el aviso de parada anulada): lo usa app.js, que ya no tiene
     // iconos propios y pinta con estos.
+    const esAV = s => s.type === 'train' && typeof codigoAV === 'function' && !!codigoAV(s);
     function icono(s, grande, dentro) {
+        const av = esAV(s) ? '<span class="pd-av">AV</span>' : '';
         const { cols } = lineasDe(s);
         const principal = cols[0] || COLOR[s.type] || '#888';
-        if (s.boca && s.type === 'train') {
+        if (s.boca && tipoIcono(s) === 'train') {
             // Boca de Renfe: anagrama de la casa en pequeño, como la del
             // metro con su M: se lee «acceso a la estación», no estación.
             const barras = cols.length > 1
@@ -503,7 +542,7 @@
                 html: `<div class="pd pd-past pd-boca pd-boca-renfe${grande >= 2 ? ' pd-boca-xl' : ''}" style="--c:${principal}">`
                     + `<i class="pd-panel pd-marca" style="--p:${PANEL.train}">`
                     + (window.Logos ? window.Logos.marca('train', TINTA.train, 'pd-svg pd-mk pd-mk-train') : '')
-                    + '</i>' + barras
+                    + '</i>' + barras + av
                     + (s.asc ? `<i class="pd-asc" title="${esc(T('Con ascensor'))}"></i>` : '')
                     + (dentro || '') + '</div>',
                 iconSize: [0, 0], iconAnchor: [0, 0]
@@ -559,7 +598,7 @@
                   + '<circle cx="5.5" cy="13" r="1.4"/><circle cx="10.5" cy="13" r="1.4"/></svg>');
         return L.divIcon({
             className: 'pd-wrap',
-            html: `<div class="pd pd-${FORMA[ti]}${grande >= 1 ? ' pd-xl' : ''}${grande >= 2 ? ' pd-xxl' : ''}${ciclo ? ' pd-ciclo' : ''}" style="--c:${principal}${estiloCiclo(ciclo, principal)}">${rombo}${glifo}${barra}${dentro || ''}</div>`,
+            html: `<div class="pd pd-${FORMA[ti]}${grande >= 1 ? ' pd-xl' : ''}${grande >= 2 ? ' pd-xxl' : ''}${ciclo ? ' pd-ciclo' : ''}" style="--c:${principal}${estiloCiclo(ciclo, principal)}">${rombo}${glifo}${barra}${av}${dentro || ''}</div>`,
             iconSize: [0, 0], iconAnchor: [0, 0]
         });
     }
@@ -787,7 +826,7 @@
         // línea suelta, y una parada a la que ya no llega nada sobra.
         Object.assign(mk, datosLineas(s));
         mk._nombre = s.boca
-            ? `<b>${esc(s.boca)}</b><span>${esc(s.name || '')}${s.asc ? ' · ' + esc(T('Con ascensor')) : ''}</span>`
+            ? `<b>${esc(s.name || s.boca)}</b><span>${esc(s.name ? s.boca : '')}${s.asc ? ' · ' + esc(T('Con ascensor')) : ''}</span>`
             : esc(s.name || '');
         if (s.boca) mk._boca = true;
         // Sin zoom el nombre estorba, así que solo sale al pasar por encima;
@@ -827,7 +866,7 @@
         // han separado. Si se solapan textos, sigue disponible al pasar
         // el puntero. No se suprime el acceso para hacer sitio al nombre.
         const m = elMapa(), cajas = [], posiciones = new Map();
-        if (fijo || resaltadas) puestas.forEach(mk => {
+        if (fijo || resaltadas || z >= 8) puestas.forEach(mk => {
             if (capa && !capa.hasLayer(mk)) return;
             const { x, y } = m.latLngToContainerPoint(mk.getLatLng());
             const el = mk.getElement && mk.getElement();
@@ -840,8 +879,8 @@
         });
         const cabe = mk => {
             const s = mk._stop, p = posiciones.get(mk);
-            const w = Math.max((s.name || '').length * (s.boca ? 3 : 3.8) + (s.asc ? 45 : 0),
-                (s.boca || '').length * 3.6) + 10;
+            const w = Math.max((s.name || '').length * 3.8,
+                (s.boca || '').length * 3 + (s.asc ? 45 : 0)) + 10;
             const h = s.boca ? 17 : 13;
             const x = p.x, y = p.y + alto(mk, mk._grande) - h - 2;
             if (cajas.some(c => Math.abs(c.x - x) < c.w + w && Math.abs(c.y - y) < c.h + h)) return false;
@@ -851,7 +890,7 @@
         puestas.forEach(mk => {
             if (capa && !capa.hasLayer(mk)) return;   // v221: oculta = sin nombre fijo
             const esBusMk = !!ES_BUS[mk._tipoIcono || mk._tipo];
-            const quiero = (mk._stop.bocaFoco || (fijo && (!(mk._boca || esBusMk) || z >= ZOOM_NOMBRE + 1))) && cabe(mk);
+            const quiero = ((esAV(mk._stop) && !mk._boca) || mk._stop.bocaFoco || (fijo && (!(mk._boca || esBusMk) || z >= ZOOM_NOMBRE + 1))) && cabe(mk);
             const tt = mk.getTooltip();
             if (!tt || !mk._nombre) return;
             if (!!tt.options.permanent === quiero) return;
@@ -878,7 +917,7 @@
             if (!visible(datos)) continue;
             const elegida = claveBase(s) === seleccion;
             const conexiones = Math.min(6, datos._lineas.length);
-            const prioridad = elegida || s.bocaFoco ? 100 : s.boca ? 90 :
+            const prioridad = elegida || s.bocaFoco ? 100 : s.boca ? 90 : esAV(s) ? 80 :
                 (esBus(s) ? 0 : 10) + conexiones + (s.mixta ? 1 : 0);
             orden.push({ s, prioridad, k: clave(s) });
         }
@@ -898,7 +937,7 @@
                         }
                     }
                 }
-                if (cerca) { omitidas.add(claveBase(s)); continue; }
+                if (cerca && !(z < 11 && esAV(s))) { omitidas.add(claveBase(s)); continue; }
                 const celda = i + ':' + j;
                 if (!ocupadas.has(celda)) ocupadas.set(celda, []);
                 ocupadas.get(celda).push({ x, y });
@@ -914,6 +953,11 @@
             .replace(/^(reg|rod|rbu|renfe|fgc|ave)[_-]?/i, '').match(/^(\d+)$/);
         return m ? m[1].replace(/^0+(?=\d)/, '') : null;
     };
+    function codigoRenfeNap(s) {
+        if (s.type !== 'nap' || s.modoIcono !== 'train' ||
+            !s.operadores?.some(o => /\b(renfe|rodalies)\b/i.test(o))) return null;
+        return String(s.code).match(/(?:^|:)(?:(?:reg|rod|rbu|renfe|ave)[_-]?)?(\d{5})$/i)?.[1];
+    }
     function absorbeNap(propia, nap) {
         const mismo = (propia.napAbsorbidas ||= []).some(x => x.code === nap.code);
         if (!mismo) propia.napAbsorbidas.push({
@@ -985,6 +1029,7 @@
         // v191 «solo transportes»: fuera señales sin pedir fuentes; al
         // volver a paradas/ambos, capaschange repinta desde cero.
         if (window.Capas && window.Capas.verParadas && !window.Capas.verParadas()) {
+            if (cargarNap && activo('nap') && window.Nap) cargaNapMapa(m.getBounds(), m.getZoom());
             puestas.forEach(mk => capa.removeLayer(mk));
             puestas.clear();
             celdasPuestas = new Set();
@@ -1014,11 +1059,6 @@
                 if (nuevas && miGeneracion === generacionPinta) pinta(false);
             });
         }
-        if (z >= ZOOM_BOCA) {
-            // Bocas Renfe de OSM sin bloquear: si tardan, la estación sigue
-            // de una pieza y al llegar se repinta.
-            cargaBocasRenfe(b).then(n => { if (n && elMapa() && elMapa().getZoom() >= ZOOM_BOCA) pinta(); });
-        }
         // v223: el índice catalán (2,6 MB) solo se baja si estás MIRANDO
         // Catalunya. Antes bastaba con tener el bus encendido, así que quien
         // abriera el mapa en Sevilla se descargaba las paradas de Girona para
@@ -1029,6 +1069,11 @@
         const lista = await listado();
         if (miGeneracion !== generacionPinta) return;
         if (window.Capas && window.Capas.verParadas && !window.Capas.verParadas()) return;
+        if (z >= ZOOM_BOCA) {
+            // Bocas Renfe de OSM sin bloquear: si tardan, la estación sigue
+            // de una pieza y al llegar se repinta.
+            cargaBocasRenfe(b, lista).then(n => { if (n && elMapa() && elMapa().getZoom() >= ZOOM_BOCA) pinta(false); });
+        }
         const seleccion = window.paradaSeleccionada && claveBase(window.paradaSeleccionada);
         // Las paradas de bus vienen de cuatro listas que se solapan: la misma
         // marquesina está en TMB, en AMB y en el fichero del Ministerio con tres
@@ -1054,17 +1099,18 @@
         const candidatos = [];
         for (const s of lista) {
             const elegida = seleccion && claveBase(s) === seleccion;
-            const minimo = esBus(s) ? DESDE.bus : (s.desde || DESDE[s.type] || 14);
+            const minimo = esAV(s) ? 8 : esBus(s) ? DESDE.bus : (s.desde || DESDE[s.type] || 14);
             if (!elegida && z < minimo) continue;
             if (!activo(capaDe(s))) continue;
             if (s.type === 'nap' && window.Nap && window.Nap.modoVisible && !window.Nap.modoVisible(s)) continue;
-            if (s.lat == null) continue;
+            if (s.lat == null || absorbidas.has(s)) continue;
             // A pie de calle la estación de metro se abre en sus bocas: cada
             // una donde está, que equivocarse de esquina en Verdaguer son dos
             // manzanas. La que no tenga accesos publicados sigue de una pieza.
             const bocaFoco = s.type === 'metro' && (elegida || esMetroDeDestino(s, destino));
             const bocas = z >= (bocaFoco ? DESDE.metro : ZOOM_BOCA_METRO) && s.type === 'metro' ? bocasMetro(s)
-                : z >= ZOOM_BOCA && s.type === 'train' ? BOCAS_RENFE[s.code] : null;
+                : z >= ZOOM_BOCA && tipoIcono(s) === 'train'
+                    ? BOCAS_RENFE[s.type === 'train' ? s.code : codigoRenfeNap(s)] : null;
             if (bocas && bocas.length) {
                 for (const k of bocas) {
                     if (!b.contains([k.lat, k.lon])) continue;
@@ -1076,7 +1122,6 @@
                 continue;
             }
             if (!b.contains([s.lat, s.lon])) continue;
-            if (absorbidas.has(s)) continue;
             if (s.type === 'nap' && esBus(s)) {
                 // Un poste ajeno encima de otro: manda la fuente propia.
                 // No se compara una boca ferroviaria con un bus vecino.
@@ -1159,6 +1204,7 @@
             clearTimeout(pendiente);
             consultaNap = null;
             window.Nap?.cancelaIndicador?.('mapa');
+            window.RedNap?.invalida();
         });
         m.on('dragstart', () => window.Nap?.cancelaIndicador?.());
         m.on('moveend zoomend', luego);
@@ -1170,9 +1216,9 @@
         // después de apagarlos y resucitar sus paradas.
         window.addEventListener('capaschange', () => { generacionPinta++; aplicaLineas(); luego(); });
         window.addEventListener('capaschange', () => {
-            if (!activo('nap')) window.Nap?.cancelaIndicador?.();
-            else if (window.Capas?.verParadas && !window.Capas.verParadas())
-                window.Nap?.cancelaIndicador?.('mapa');
+            consultaNap = null;
+            window.RedNap?.invalida(true);
+            window.Nap?.cancelaIndicador?.('mapa');
         });
         pinta();
     }

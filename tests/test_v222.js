@@ -18,9 +18,9 @@ const ROOT = path.join(__dirname, '..');
 const rd = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const app = rd('app.js');
 
-assert(rd('index.html').includes('>v277<') && rd('index.html').includes('app.js?v=277') &&
-    rd('sw.js').includes('transport-bcn-v277') && rd('sw.js').includes("const VER = 'v=277'") &&
-    rd('intro.js').includes('somhi_intro_v277'), 'v222 coherente index/sw/intro');
+assert(rd('index.html').includes('>v278<') && rd('index.html').includes('app.js?v=278') &&
+    rd('sw.js').includes('transport-bcn-v278') && rd('sw.js').includes("const VER = 'v=278'") &&
+    rd('intro.js').includes('somhi_intro_v278'), 'v222 coherente index/sw/intro');
 assert(require('./ci_ejecuta')(rd('.github/workflows/ci.yml'), 'test_v222.js'), 'CI v222');
 assert.strictEqual((app.match(/function confirmaBajada\(/g) || []).length, 1,
     'una sola confirmaBajada: la de He baixat');

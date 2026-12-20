@@ -22,9 +22,9 @@ assert(css.includes('@keyframes user-vehicle-pulse') &&
        css.includes('border-color: #ff375f') &&
        css.includes('prefers-reduced-motion'),
     'pulse con ciclo de colores y respeto a reduced-motion');
-assert(html.includes('>v277<') && html.includes('app.js?v=277') &&
-       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v277') &&
-       fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v277'),
+assert(html.includes('>v278<') && html.includes('app.js?v=278') &&
+       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v278') &&
+       fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v278'),
     'v201 coherente');
 
 // --- Comportamiento real de pintaMiPosicion con Leaflet simulado ---

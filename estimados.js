@@ -81,6 +81,7 @@
             }
             const trenes = (window.Vehiculos && window.Vehiculos.cuantos) || 0;
             const n = vivos.size + trenes;
+            if (window.RedNap?.cuantos) { el.className = ''; return; }
             // Solo carga / cero / fallo: con vehículos pintados se retira.
             if (estado === 'pintado' && n > 0) { el.className = ''; return; }
             el.className = 'on ' + (estado === 'fallo' ? 'mal' : '');
@@ -694,6 +695,7 @@
     const DIBUJO = () => window.VehiculoDibujo || {};
 
     function colorDe(v) {
+        if (v.red === 'nap' && /^#[a-f0-9]{6}$/i.test(v.color)) return v.color;
         if (v.modo === 'tram') return TRAM_COLOR;
         if (v.modo === 'metro' && typeof METRO_COLORS !== 'undefined' && METRO_COLORS[v.linea])
             return METRO_COLORS[v.linea];
@@ -745,7 +747,7 @@
             if (window.registraCogible) window.registraCogible(null, clave);
         };
         if (window.Fichas && window.Fichas.enganchaVehiculo)
-            window.Fichas.enganchaVehiculo(mk, getHTML, abre, cierra);
+            window.Fichas.enganchaVehiculo(mk, getHTML, abre, cierra, clave);
         else if (mk.bindPopup) mk.bindPopup(getHTML, { className: 'veh-popup', closeButton: false });
     }
 
@@ -833,7 +835,8 @@
             // v230: la pastilla de arriba ya dice «Posició calculada · actualitzat
             // fa 1 min», con la edad del dato y su explicación al tocarla. Este
             // chip de abajo repetía lo mismo con menos información.
-            chips: v.modo === 'tram' ? [{ texto: T(v.horarioTram ? 'Según horario' : 'Previsión de parada') }] : []
+            chips: v.red === 'nap' ? [{ texto: T('Recorrido aproximado · Posición según horario') }]
+                : v.modo === 'tram' ? [{ texto: T(v.horarioTram ? 'Según horario' : 'Previsión de parada') }] : []
         };
         const vivoF = vivos.get(v.clave);
         if (datos.coger && (registra || (vivoF && fichaAbierta(vivoF.marker))))
@@ -2039,6 +2042,7 @@
     }
 
     window.Estimados = {
+        icono, ficha, actualizaFicha, fichaAbierta,
         refresca, apaga, aplicaCapas, destaca, marcadoresVisibles,
         abreFicha, posicionDe, claveParaParada, etaEnParada, tramoTram,
         get cuantos() { return vivos.size; },

@@ -87,6 +87,7 @@
         if (!LANGS[lang]) lang = 'ca';
 
         Object.assign(I18N.ca, {
+            'Alta velocidad': 'Alta velocitat',
             'Alta velocidad y larga distancia': 'Alta velocitat i llarga distància',
             'Vías y salidas en Adif': 'Vies i sortides a Adif',
             'Directo': 'Directe',
@@ -120,6 +121,7 @@
             'Buscar parada o destino': 'Cerca una parada o destinació'
         });
         Object.assign(I18N.en, {
+            'Alta velocidad': 'High-speed rail',
             'Alta velocidad y larga distancia': 'High-speed and long-distance',
             'Vías y salidas en Adif': 'Platforms and departures at Adif',
             'Directo': 'Nonstop',
@@ -270,6 +272,9 @@
         });
         Object.assign(I18N.ca, {
             'Cargando transporte de la zona…': 'Carregant transport de la zona…',
+            'Paradas': 'Parades',
+            'Líneas y vehículos': 'Línies i vehicles',
+            'Recorrido aproximado · Posición según horario': 'Recorregut aproximat · Posició segons horari',
             'Transporte cargado · {zona}': 'Transport carregat · {zona}',
             'Transporte cargado': 'Transport carregat',
             'No se pudieron cargar todos los datos.': 'No s’han pogut carregar totes les dades.',
@@ -287,6 +292,9 @@
         });
         Object.assign(I18N.en, {
             'Cargando transporte de la zona…': 'Loading local transport…',
+            'Paradas': 'Stops',
+            'Líneas y vehículos': 'Routes and vehicles',
+            'Recorrido aproximado · Posición según horario': 'Approximate route · Scheduled position',
             'Transporte cargado · {zona}': 'Transport loaded · {zona}',
             'Transporte cargado': 'Transport loaded',
             'No se pudieron cargar todos los datos.': 'Some data could not be loaded.',
@@ -426,6 +434,9 @@
         // v214 («Voy a cogerlo»: dos toques, sin exceso de información)
         Object.assign(I18N.ca, {
             'Voy a cogerlo': 'El vull agafar',
+            'Subida': 'Pujada',
+            'Último GPS hace {n} s': 'Últim GPS fa {n} s',
+            'Última posición en {s}': 'Última posició a {s}',
             '¿Dónde bajas?': 'On baixes?',
             'Sube en {x}': 'Puja a {x}',
             'Cerrar': 'Tanca',
@@ -435,6 +446,9 @@
         Object.assign(I18N.en, {
             'Voy a cogerlo': 'I\'ll take this one',
             '¿Dónde bajas?': 'Where do you get off?',
+            'Subida': 'Boarding',
+            'Último GPS hace {n} s': 'Last GPS fix {n} s ago',
+            'Última posición en {s}': 'Last position at {s}',
             'Sube en {x}': 'Board at {x}',
             'Cerrar': 'Close',
             'No tengo el recorrido de este transporte para elegir destino.':
@@ -1034,12 +1048,13 @@
                 const panel = document.getElementById('tripPanel');
                 if (panel && mr && panel.style.display !== 'none') {
                     const r = panel.getBoundingClientRect();
-                    if (r.height) arriba = Math.max(0, r.bottom - mr.top);
+                    if (r.height && panel.classList?.contains('espera-directa')) abajo = Math.max(0, mr.bottom - r.top);
+                    else if (r.height) arriba = Math.max(0, r.bottom - mr.top);
                 }
                 const contador = document.getElementById('envivo-estado');
                 if (contador && mr) {
                     const r = contador.getBoundingClientRect();
-                    if (r.height && r.top < mr.bottom) abajo = Math.max(0, mr.bottom - r.top);
+                    if (r.height && r.top < mr.bottom) abajo = Math.max(abajo, mr.bottom - r.top);
                 }
                 const zoom = map.getZoom();
                 const punto = map.project(pt, zoom);
@@ -1477,8 +1492,14 @@
         function highlightMarkers() {
             Object.entries(stopMarkers).forEach(([key, marker]) => {
                 if (!marker._stop) return;
-                marker.setIcon(stopPinIcon(marker._stop,
-                    !!(currentStop && stopKey(currentStop) === key), marker._anulada));
+                const elegida = !!(currentStop && stopKey(currentStop) === key);
+                const punto = elegida && currentStop.boca && map.getZoom() >= zoomBocasMetro()
+                    ? currentStop : marker._stop;
+                if (marker._puntoAcceso !== punto.bocaId) {
+                    marker.setLatLng([punto.lat, punto.lon]);
+                    marker._puntoAcceso = punto.bocaId;
+                }
+                marker.setIcon(stopPinIcon(punto, elegida, marker._anulada));
             });
         }
 
@@ -1727,7 +1748,7 @@
             subEl.innerHTML = marca + '<span>' + esc(sub) + '</span>';
             const bocaEl = document.getElementById('stopBoca');
             if (bocaEl) {
-                const nombre = stop.type === 'metro' ? stop.boca : '';
+                const nombre = stop.boca;
                 bocaEl.hidden = !nombre;
                 bocaEl.textContent = nombre
                     ? t('Acceso: {x}', { x: nombre }) + (stop.asc ? ' · ' + t('Con ascensor') : '') : '';
@@ -5324,10 +5345,13 @@
                 const cx = window.Sheet && window.Sheet.centro ? window.Sheet.centro().x : tam.x / 2;
                 const margen = Math.max(-tam.x * .7, Math.min(tam.x * .7, tam.x - 2 * cx));
                 const panel = espera && document.getElementById('tripPanel');
-                const borde = panel ? panel.getBoundingClientRect().bottom - nodo.getBoundingClientRect().top : 0;
-                const sup = L.point(48 + Math.max(0, -margen), borde > 0
+                const inferior = panel && panel.classList?.contains('espera-directa');
+                const borde = panel && !inferior ? panel.getBoundingClientRect().bottom - nodo.getBoundingClientRect().top : 0;
+                const fondo = inferior ? nodo.getBoundingClientRect().bottom - panel.getBoundingClientRect().top + 18 : 0;
+                const lateral = inferior ? Math.min(78, tam.x * .22) : 48;
+                const sup = L.point(lateral + Math.max(0, -margen), borde > 0
                     ? Math.min(tam.y * .72, borde + 72) : Math.min(tam.y * .32, 125));
-                const inf = L.point(48 + Math.max(0, margen), Math.min(tam.y * .15, 60));
+                const inf = L.point(lateral + Math.max(0, margen), Math.min(tam.y * .7, fondo || Math.min(tam.y * .15, 60)));
                 const bounds = L.latLngBounds([p, v]);
                 const cabe = Math.min(18, map.getBoundsZoom(bounds, false, sup.add(inf)));
                 if (anterior == null) {
@@ -5340,7 +5364,7 @@
                 const actual = map.getZoom();
                 if (zoom != null && actual !== zoom) { cancelar(); return; }
                 if (!espera && (distancia > 2500 || (cabe <= actual && zoom == null))) return;
-                const vista = [tam.x, tam.y, sup.x, sup.y].join('/');
+                const vista = [tam.x, tam.y, sup.x, sup.y, inf.y].join('/');
                 const reajuste = espera && espacio !== vista;
                 espacio = vista;
                 if (!reajuste && anterior != null && distancia > anterior + 12) return;
@@ -5723,7 +5747,9 @@
                 .filter(x => x[0] != inicio.code && deLinea(x))
                 .map(x => [x[0], { code: x[0], name: x[1], lat: x[2], lon: x[3] }]));
             quedan.set(term.code, term);
-            const nodes = [{ ...inicio, en: info.eta || null }];
+            // Parado en Torredembarra, la ETA puede ser de Altafulla.
+            // Solo se asigna al nodo que la fuente identifica.
+            const nodes = [{ ...inicio }];
             let cur = inicio;
             for (let i = 0; i < 80 && cur.code != term.code; i++) {
                 const dCurTerm = getDistance(cur.lat, cur.lon, term.lat, term.lon);
@@ -5739,6 +5765,8 @@
                 nodes.push({ ...best });
             }
             if (cur.code != term.code) nodes.push({ ...term });
+            const anunciado = nodes.find(n => info.paradaEta && mismoSitio(n.name, info.paradaEta));
+            if (anunciado && Number.isFinite(info.eta)) anunciado.en = info.eta;
             return nodes.length >= 2 ? nodes : null;
         }
 
@@ -5885,6 +5913,7 @@
 
         // Toque 1: «Voy a cogerlo» -> solo destinos siguientes.
         function cogerVehiculo(clave) {
+            if (clave && window.Espera?.clave === clave) return;
             const info = cogibleActual;
             // v216 P0: el botón valida la clave de su ficha. Si un refresco
             // registró otro vehículo, no se coge ese otro bus por error.
@@ -5939,7 +5968,8 @@
             // `en`/`eta`, que un horario con horaMin no tiene, y el viaje
             // nacía anclado a «ahora» con todas las paradas desplazadas.
             const nSube = sel.nodes[sel.sube] || {};
-            const horaSubida = [nSube.en, nSube.arrival, sel.info.arriveAt, sel.info.eta]
+            const horaSubida = [nSube.en, nSube.arrival, sel.info.arriveAt,
+                sel.info.paradaEta === undefined ? sel.info.eta : null]
                 .find(x => Number.isFinite(x)) || null;
             const directo = window.Viaje && Viaje.itinerarioDirecto({
                 linea: sel.info.linea, dest: sel.info.destino, color: sel.info.color,
@@ -5955,7 +5985,12 @@
                 return;
             }
             if (sel.info.salida) preparaEspera(directo, sel.info, i - sel.sube, horaSubida);
-            else directo.legs[0]._horaSubida = horaSubida;
+            else {
+                const leg = directo.legs[0];
+                leg._horaSubida = horaSubida;
+                leg.numeroTren = sel.info.numeroTren || null;
+                if (sel.info.clave) leg._desdeMapa = true;
+            }
             // De qué vehículo es este viaje: sin esto, la pantalla de espera
             // no sabe a cuál de los trenes de la línea mirarle la cuenta.
             // v232: si la salida no traía vehículo (el caso normal del bus:
@@ -5978,8 +6013,8 @@
             marcaDestino(n.lat, n.lon, n.name);
             cierraPanelDerecho();            // paneles cerrados: guía mínima
             await startTrip(0);              // espera en tu parada, OK al subir
-            // Si vas a esperarlo, la app te lleva a él y le abre la ficha con
-            // la cuenta hasta TU parada. Si ya vas dentro, no hay nada que
+            // Si vas a esperarlo, encuadra vehículo y parada en el mapa.
+            // Si ya vas dentro, no hay nada que
             // esperar: el viaje manda y el mapa se queda en tu posición.
             if (!dentro) {
                 const dondeSubes = nSube0.name || (sel.info && sel.info.parada) || '';
@@ -6747,12 +6782,11 @@
                 if (!vigente()) return;
                 const foco = document.activeElement?.closest?.('.dest-accion');
                 const actual = window._destSugs[foco ? foco.dataset.indice : sugSel];
-                const lista = [...paradas, ...(sitios || [])];
-                // Si ya se navega con flechas, conservar la opción elegida.
-                const visibles = lista.slice(0, 7);
-                if (actual && lista.includes(actual) && !visibles.includes(actual)) {
-                    visibles[visibles.length - 1] = actual;
-                }
+                const lugares = (sitios || []).filter(s => !paradas.some(p => p.esAV &&
+                    normBusca(s.name).replace(/^(estacio|estacion) /, '') === normBusca(p.name) &&
+                    getDistance(s.lat, s.lon, p.stop.lat, p.stop.lon) < 180));
+                const visibles = /\b\d{1,4}\b/.test(q) ? [...lugares, ...paradas]
+                    : [...paradas.slice(0, 4), ...lugares, ...paradas.slice(4)];
                 window._destSugs = visibles;
                 sugSel = visibles.indexOf(actual);
                 const estado = buscandoParadas ? t('Buscando paradas…')
@@ -6775,7 +6809,7 @@
             if (q.length >= 3) {
                 destDebounce = setTimeout(async () => {
                     if (!vigente()) return;
-                    sitios = await buscaDirecciones(q).catch(() => []);
+                    sitios = await buscaDirecciones(q, parciales => { sitios = parciales; publica(); }).catch(() => []);
                     publica();
                 }, 260);
             }
@@ -6807,7 +6841,7 @@
                 const conNumero = p.street && p.housenumber
                     ? `${p.street} ${p.housenumber}` : null;
                 return { name: p.name || conNumero || p.street || t('Sin nombre'), detail,
-                         lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0],
+                         lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], portal: Number(p.housenumber) || null,
                          lugar: p.osm_value || p.type || '',
                          osm: (p.osm_type && p.osm_id) ? { tipo: p.osm_type, id: p.osm_id } : null };
             });
@@ -6820,7 +6854,7 @@
                 return { name: (a.house_number && calle) || a.amenity || a.shop || calle
                                || (x.display_name || '').split(',')[0] || t('Sin nombre'),
                          detail: [a.suburb || a.quarter, a.city || a.town || a.village].filter(Boolean).join(' · '),
-                         lat: +x.lat, lon: +x.lon, lugar: x.type || '', osm: null };
+                         lat: +x.lat, lon: +x.lon, portal: Number(a.house_number) || null, lugar: x.type || '', osm: null };
             });
         }
         /* v236: las direcciones, del IGN (CartoCiudad), que es el callejero
@@ -6868,24 +6902,24 @@
                 .map(x => {
                     // «CALLE DE MALLORCA 40, Andratx» -> calle y municipio aparte
                     const trozos = String(x.address || '').split(',');
-                    const calle = tituloCalle(trozos[0]);
+                    const calle = tituloCalle(trozos[0].replace(/"/g, '’'));
                     const muni = x.muni || (trozos[1] || '').trim();
                     return { name: calle || tituloCalle(x.muni), lat: x.lat, lon: x.lng,
-                             portal: Number.isFinite(x.portalNumber) ? x.portalNumber : null,
+                             portal: /^\d+$/.test(x.portalNumber) ? Number(x.portalNumber) : null,
                              detail: [muni, x.province && x.province !== muni ? x.province : null]
                                  .filter(Boolean).join(' · '),
                              lugar: x.type || '', osm: null };
                 });
         }
 
-        async function buscaDirecciones(q) {
+        async function buscaDirecciones(q, avance) {
             const limpia = lista => {
                 const visto = new Set();
                 return lista.filter(CAJA_CAT).filter(s => {
-                    const k = s.name + '|' + s.detail;
+                    const k = [s.name, s.detail, s.lat, s.lon].join('|');
                     if (visto.has(k)) return false;
                     visto.add(k); return true;
-                }).slice(0, 5);
+                });
             };
             const centro = (typeof map !== 'undefined' && map && map.getCenter) ? map.getCenter() : { lat: 41.39, lng: 2.17 };
             const photon = conTope(`https://photon.komoot.io/api?q=${encodeURIComponent(q)}&lat=${centro.lat}&lon=${centro.lng}&limit=8`, 9000)
@@ -6896,15 +6930,28 @@
             // Con el municipio delante, el IGN da el portal bueno; sin él,
             // da el mismo nombre de calle de cualquier pueblo de España.
             const muni = municipioDelCentro();
-            const qCarto = muni && !normBusca(q).includes(normBusca(muni)) ? `${q}, ${muni}` : q;
+            // El municipio escrito prevalece sobre el mapa, también sin coma.
+            const partes = q.trim().match(/^(.+?\s|.+?,\s*)(\d{1,4})\s*,?\s+(?:de\s+)?([\p{L}][\p{L}'’ .-]*)$/iu);
+            const explicito = partes && !/^(bis|ter|[a-z])$/i.test(partes[3]);
+            const base = explicito ? partes[1].replace(/[,\s]+$/, '') + ' ' + partes[2] + ', ' + partes[3] : q;
+            const qCarto = muni && !explicito && !/,\s*\p{L}/u.test(q) && !normBusca(q).includes(normBusca(muni))
+                ? `${base}, ${muni}` : base;
             // El número que has escrito manda sobre la cercanía: ordenando solo
             // por distancia, «Mallorca 401» devolvía el 404, el 406 y el 408,
             // que están a diez metros del 401 pero no son tu portal.
-            const pedido = (q.match(/\b(\d{1,4})\b/) || [])[1];
+            const pedido = explicito ? partes[2] : (q.match(/\b(\d{1,4})\b/) || [])[1];
             const nPedido = pedido ? parseInt(pedido, 10) : null;
-            const carto = conTope(`${CARTO}?q=${encodeURIComponent(qCarto)}&limit=8`, 9000)
+            const consultaIGN = texto => conTope(`${CARTO}?q=${encodeURIComponent(texto)}&limit=20`, 9000);
+            const carto = consultaIGN(qCarto).then(async filas => {
+                if (!nPedido || filas?.some(x => Number(x.portalNumber) === nPedido)) return filas;
+                const alternativa = qCarto !== q ? q : 'Carrer ' + q;
+                const extra = await consultaIGN(alternativa);
+                return [...(extra || []), ...(filas || [])];
+            })
                 .then(d => limpia(deCarto(d).sort((a, b) => {
                     const exacto = x => (nPedido != null && x.portal === nPedido ? 0 : 1);
+                    const municipio = x => explicito && !normBusca(x.detail).includes(normBusca(partes[3])) ? 1 : 0;
+                    if (municipio(a) !== municipio(b)) return municipio(a) - municipio(b);
                     if (exacto(a) !== exacto(b)) return exacto(a) - exacto(b);
                     return getDistance(centro.lat, centro.lng, a.lat, a.lon)
                          - getDistance(centro.lat, centro.lng, b.lat, b.lon);
@@ -6925,6 +6972,12 @@
             ]);
             const [sitios, calles] = await Promise.all([plazo(photon, 1400), plazo(carto, 1400)]);
             const juntas = mezclaSitios(sitios || [], calles || [], q);
+            if (sitios === null || calles === null) {
+                if (juntas.length && avance) avance(juntas);
+                const [lugares, portales] = await Promise.all([photon, carto]);
+                const finales = mezclaSitios(lugares || [], portales || [], q);
+                if (finales.length) return finales;
+            }
             if (juntas.length) return juntas;
             // Ninguna a tiempo: ahora sí se espera a la primera que traiga algo.
             const primero = await Promise.race([conAlgo(photon), conAlgo(carto), conAlgo(recambio),
@@ -6936,7 +6989,9 @@
          * Es lo que hace cualquiera al leer «Mallorca 401» o «camp nou». */
         function mezclaSitios(sitios, calles, q) {
             const esDireccion = /\d/.test(q);
-            const orden = esDireccion ? [calles, sitios] : [sitios, calles];
+            const portal = Number(q.match(/\b(\d{1,4})\b/)?.[1]);
+            const orden = esDireccion ? [[...calles, ...sitios].sort((a,b) =>
+                Number(b.portal === portal) - Number(a.portal === portal))] : [sitios, calles];
             const visto = new Set();
             const out = [];
             // «Calle Mallorca 401» del IGN y «Carrer de Mallorca 401» de OSM
@@ -6951,19 +7006,20 @@
             };
             const mismoSitio = (a, b) => {
                 if (!(a.lat != null && b.lat != null)) return false;
+                if (a.portal !== b.portal) return false;
                 if (getDistance(a.lat, a.lon, b.lat, b.lon) > 35) return false;
                 const ka = clave(a), kb = clave(b);
                 if (!ka || !kb) return false;
                 return ka.includes(kb) || kb.includes(ka);
             };
             orden.forEach(lista => lista.forEach(s => {
-                const k = (s.name + '|' + (s.detail || '')).toLowerCase();
+                const k = [s.name, s.detail, s.lat, s.lon].join('|').toLowerCase();
                 if (visto.has(k)) return;
                 if (out.some(x => mismoSitio(x, s))) return;
                 visto.add(k);
                 out.push(s);
             }));
-            return out.slice(0, 5);
+            return out;
         }
 
         // Con un número, la sugerencia es esa parada, con su nombre si la conocemos
@@ -7056,25 +7112,33 @@
             // Nivel de manga ancha: empieza cerrado y solo se abre si no
             // aparece nada. Así escribir bien no trae ruido.
             let tolerante = false;
+            const avExplicita = /\b(ave|avlo|avant|alta velocitat|alta velocidad|high speed)\b/.test(n);
+            const lugarAV = n.replace(/\b(ave|avlo|avant|alta velocitat|alta velocidad|high speed|estacion|estacio|tren|renfe|de|del|la)\b/g, ' ').replace(/\s+/g, ' ').trim();
             const casa = nombre => coincideBusca(normBusca(nombre), n, tolerante);
-            const mete = (stop, etiqueta) => {
-                if (out.length >= 40) return;
+            const mete = (stop, etiqueta, esAV = false) => {
+
                 const llave = `${stop.type}:${stop.amb ? 'amb:' : ''}${normBusca(stop.name)}:${stop.code || ''}`;
                 if (vistas.has(llave)) return;
                 vistas.add(llave);
-                out.push({ stop, name: stop.name, detail: etiqueta, icono: MODE_ICON[stop.type] || '🚏' });
+                out.push({ stop, esAV, name: stop.name, detail: etiqueta, icono: MODE_ICON[stop.type] || '🚏' });
             };
-            const peso = x => (normBusca(x.name) === n ? -1 : normBusca(x.name).startsWith(n) ? 0 : 1) + (x.stop.type === 'bus' ? .6 : 0) + (x.stop.type === 'nap' ? .3 : 0);
-            const ordenadas = () => out.slice().sort((a, b) => peso(a) - peso(b)).slice(0, 6);
+            const peso = x => x.esAV && avExplicita ? -3 : x.esAV && normBusca(x.name) === n ? -2 :
+                x.esAV ? -.5 : (normBusca(x.name) === n ? -1 : normBusca(x.name).startsWith(n) ? 0 : 1) + (x.stop.type === 'bus' ? .6 : 0) + (x.stop.type === 'nap' ? .3 : 0);
+            const ordenadas = () => out.slice().sort((a, b) => peso(a) - peso(b));
             const metro = catalogoBusca(getMetroStations);
             const buses = n.length >= 3 && catalogoBusca(getTmbBusStops);
             const amb = n.length >= 3 && catalogoBusca(ensureAmbStops);
+            const cat = n.length >= 4 && !avExplicita && catalogoBusca(ensureCatStops);
             const barre = async () => {
                 FGC_STATIONS.forEach(([code, name, lat, lon]) => {
                     if (casa(name)) mete({ type: 'fgc', code, name, lat, lon }, 'FGC');
                 });
                 RENFE_STATIONS.forEach(([code, name, lat, lon, dirs]) => {
-                    if (casa(name)) mete({ type: 'train', code, name, lat, lon, dirs }, 'Renfe');
+                    const stop = { type: 'train', code, name, lat, lon, dirs };
+                    const av = !!codigoAV(stop);
+                    if (av && (casa(name) || (lugarAV ? coincideBusca(normBusca(name), lugarAV, tolerante) : avExplicita))) {
+                        mete(stop, 'Renfe · ' + t('Alta velocidad'), true);
+                    } else if (casa(name)) mete(stop, 'Renfe');
                 });
                 TRAM_STOPS.forEach(([name, lat, lon, out2, ret]) => {
                     if (casa(name)) mete({ type: 'tram', name, lat, lon, out: out2, ret }, 'TRAM');
@@ -7104,6 +7168,13 @@
                 }
             };
             await barre();
+            if (cat) {
+                if (adelanta && out.length) adelanta(ordenadas());
+                for (const [code,name,lat,lon,shard,lines] of await cat) {
+                    if (casa(name)) mete({ type:'cbus', code, name, lat, lon, shard, lines:(lines || []).join(' ') },
+                        ['Bus', ...(lines || []).slice(0,4)].join(' · '));
+                }
+            }
             // Nada con lo escrito tal cual: se repite admitiendo erratas.
             // Segunda pasada solo en ese caso, que recorrer todas las paradas
             // midiendo distancias de edición no es gratis.
@@ -7112,8 +7183,8 @@
             // etiqueta lo dice. Sin prometer toda España sin bajarla.
             if (window.Nap) {
                 for (const r of window.Nap.busca(q)) {
-                    const llave = 'nap:' + normBusca(r.name);
-                    if (vistas.has(llave) || out.some(x => normBusca(x.name) === normBusca(r.name))) continue;
+                    const llave = 'nap:' + r.stop.code;
+                    if (vistas.has(llave) || out.some(x => normBusca(x.name) === normBusca(r.name) && getDistance(x.stop.lat,x.stop.lon,r.stop.lat,r.stop.lon) < 35)) continue;
                     vistas.add(llave);
                     out.push(r);
                 }
@@ -7191,7 +7262,7 @@
                     </div>${accion}
                 </div>`;
             }).join('');
-            if (sugSel < 0) box.scrollTop = 0;
+            if (sugSel < 0 && !sugs.length) box.scrollTop = 0;
             actualizaSeleccion();
         }
 
@@ -10434,6 +10505,7 @@ window.PENA_CLIMA = function(it) {
         // Busca transporte alrededor de un punto (tu posición o cualquier zona del mapa).
         // walkable = las distancias son desde tu posición real (activa avisos de ir andando)
         async function exploreAt(lat, lon, walkable = false, conLista = true) {
+            const consulta = fetchSeq;
             hideError();
             stopCountdown();
             // v232: fuera el cuadro flotante de «buscando bus, metro y tram en
@@ -10547,6 +10619,9 @@ window.PENA_CLIMA = function(it) {
                 } catch { /* sin NAP seguimos con la red propia */ }
             }
 
+            // Una búsqueda de cercanas lenta no debe cerrar la ficha
+            // que se acaba de elegir mientras llegaban las paradas.
+            if (consulta !== fetchSeq) return;
             const modoCapaDe = s => s.amb ? 'amb'
                 : s.type === 'train' ? 'renfe'
                 : (s.type === 'hbus' || s.type === 'cbus') ? 'altres'
@@ -11229,7 +11304,7 @@ window.PENA_CLIMA = function(it) {
         function relojEspera(leg, pos, eta, ahora, paso) {
             // El inicio sintético de un viaje directo sin horario no es
             // una salida anunciada. El nodo sí conserva la hora de la fuente.
-            const plan = leg._obsoleto ? null : leg._directo
+            const plan = leg._obsoleto || leg._desdeMapa ? null : leg._directo
                 ? (leg._horaSubida ?? leg._stops?.[0]?.arrival) : leg.startTime;
             const actual = pos && Number.isFinite(eta) && eta >= ahora - 5000;
             const parada = paso && paso.leg === leg && Number.isFinite(paso.at) && ahora - paso.desde < 50000;
@@ -11241,8 +11316,13 @@ window.PENA_CLIMA = function(it) {
 
         function datosEspera(it, leg, ahora, paso) {
             const pos = vehiculoDelViaje(it);
-            const eta = pos && cuentaHastaTuParada(it, leg);
-            const { hora, tipo, pasada } = relojEspera(leg, pos, eta, ahora, paso);
+            // Un último GPS de más de 50 s no es posición en vivo. Se
+            // conserva su edad y, si aún es válida, la previsión del tren.
+            const ultimo = !pos && /^v:/.test(it._vehClave || '') && window.Vehiculos?.etaDe(it._vehClave);
+            const reciente = ultimo && !ultimo.obsoleto && !ultimo.estimado &&
+                Number.isFinite(ultimo.desde) && ahora - ultimo.desde <= 150000;
+            const eta = (pos || reciente) && cuentaHastaTuParada(it, leg);
+            const { hora, tipo, pasada } = relojEspera(leg, pos || (reciente && { estimado: true }), eta, ahora, paso);
             const fuente = tipo === 'directo' ? t('En vivo') : tipo === 'estimado' ? t('Previsión') :
                 tipo === 'parada' ? t('Previsión de parada') : t('Según horario');
             const segundos = Math.max(0, Math.ceil((hora - ahora) / 1000));
@@ -11251,6 +11331,7 @@ window.PENA_CLIMA = function(it) {
                 window.Fichas.cuentaLargaTexto(hora, ahora);
             const texto = hora == null ? t(leg._obsoleto ? 'Dato obsoleto' : 'Sin previsión de paso') : fuente + ' · ' + fmtTime(hora);
             const indicios = [];
+            let fuentePos = '';
             if (pos) {
                 if (pos.paradoEn) indicios.push(t('En {s}', { s: pos.paradoEn }));
                 else if (pos.siguiente) indicios.push(t('Próxima: {s}', { s: pos.siguiente }));
@@ -11258,17 +11339,51 @@ window.PENA_CLIMA = function(it) {
                     const dist = getDistance(pos.lat, pos.lon, leg.from.lat, leg.from.lon);
                     if (Number.isFinite(dist)) indicios.push(t('{d} en línea recta', { d: fmtDist(dist) }));
                 }
-                if (pos.estimado) indicios.unshift(t('Posición calculada'));
-                else if (Number.isFinite(pos.desde)) indicios.unshift(t('GPS hace {n} s', { n: Math.max(0, Math.floor((ahora - pos.desde) / 1000)) }));
+                if (pos.estimado) fuentePos = t('Posición calculada');
+                else if (Number.isFinite(pos.desde)) fuentePos = t('GPS hace {n} s', { n: Math.max(0, Math.floor((ahora - pos.desde) / 1000)) });
+            } else if (reciente) {
+                fuentePos = t('Último GPS hace {n} s', { n: Math.floor((ahora - ultimo.desde) / 1000) });
+                if (ultimo.paradoEn) indicios.push(t('Última posición en {s}', { s: ultimo.paradoEn }));
             }
+            if (fuentePos) indicios.unshift(fuentePos);
             const destino = leg._directo ? leg._stops?.at(-1)?.arrival : leg.endTime;
             const { proxima: otra, mejor } = otrasSalidas(leg._otras, ahora);
             const ventaja = mejor ? t('{l} {h} → {f} · {m} min antes', { l: mejor.linea, h: fmtTime(mejor.salida),
                 f: fmtTime(mejor.llegada), m: Math.floor((otra.llegada - mejor.llegada) / 60000) }) : '';
             const alternativa = otra ? t('Otra opción · {l} {h} → {f}', { l: otra.linea, h: fmtTime(otra.salida), f: fmtTime(otra.llegada) }) : '';
-            return { cuenta, texto, tipo, pasada, posicion: indicios.join(' · ') || t('Sin posición en directo'),
+            const estado = reciente && ultimo.paradoEn ? ultimo.paradoEn : pos?.paradoEn ? t('Parado en') + ' ' + pos.paradoEn :
+                pos?.siguiente && !mismoSitio(leg.from.name, pos.siguiente)
+                    ? t('Próxima: {s}', { s: pos.siguiente }) : '';
+            return { cuenta, texto, tipo, pasada, estado, fuentePos, sinHora: hora == null, ahora: segundos === 0,
+                posicion: indicios.join(' · ') || t('Sin posición en directo'),
                 destino: !leg._obsoleto && Number.isFinite(destino) && destino > Math.max(ahora, hora || 0)
                     ? fmtTime(destino) : '', alternativa, ventaja };
+        }
+
+        // Una tarjeta para la espera manual. El reloj se actualiza sin
+        // reconstruir el botón de embarque ni quitarle el foco.
+        function tarjetaEspera(leg, info) {
+            const tren = leg.numeroTren ? t('Tren {n}', { n: leg.numeroTren }) : '';
+            const via = leg._via ? t('Vía {n}', { n: leg._via }) : '';
+            const sentido = leg.headsign || leg.to.name;
+            const rotulo = info.pasada || info.sinHora || info.ahora
+                ? t('Subida') : t('Llega a tu parada en');
+            const detalle = [info.estado, info.fuentePos].filter(Boolean).join(' · ');
+            const fuente = info.tipo === 'directo' && info.fuentePos ? '' : info.texto;
+            return `<div class="wait-head">
+                <b class="wait-line">${esc(lineaVisibleTramo(leg))}</b>
+                <div><small>${esc(t('hacia'))}</small><strong>${esc(sentido)}</strong></div>
+                ${tren ? `<span class="wait-number">${esc(tren)}</span>` : ''}
+            </div>
+            ${detalle ? `<div class="wait-status"><span class="wait-dot"></span>${esc(detalle)}</div>` : ''}
+            <div class="vp-espera">
+                <div class="vp-espera-rotulo">${esc(rotulo)}</div>
+                <b class="vp-espera-cuenta">${esc(info.cuenta)}</b>
+                <strong class="vp-espera-parada">${esc(leg.from.name)}${via ? ' · ' + esc(via) : ''}</strong>
+                ${fuente ? `<small>${esc(fuente)}</small>` : ''}
+            </div>
+            <div class="wait-off">${esc(t('Baja en'))} <b>${esc(leg.to.name)}</b>${info.destino ? ' · ' + esc(info.destino) : ''}</div>
+            ${info.alternativa ? `<div class="wait-backup">${esc(info.alternativa)} · ${esc(t('Según horario'))}${info.ventaja ? '<b>' + esc(info.ventaja) + '</b>' : ''}</div>` : ''}`;
         }
 
         function esperaHTML(leg, info) {
@@ -11291,11 +11406,20 @@ window.PENA_CLIMA = function(it) {
             const li = activeTrip?.estado?.legIdx ?? 0;
             const leg = espera && it.legs.find((l, i) => i >= li && l.transitLeg);
             panel.classList.toggle('esperando', !!leg);
+            const directa = !!(leg && it._esperaOk);
+            panel.classList.toggle('espera-directa', directa);
             if (!leg) { caja.replaceChildren(); return; }
+            if (directa) {
+                const hex = /^[a-f0-9]{6}$/i.test(leg.routeColor) ? leg.routeColor : 'B51E3A';
+                const [r, g, b] = hex.match(/../g).map(x => parseInt(x, 16));
+                panel.style.setProperty('--espera-linea', '#' + hex);
+                panel.style.setProperty('--espera-tinta', r * .299 + g * .587 + b * .114 > 148 ? '#111827' : '#fff');
+            }
             const info = datosEspera(it, leg, Date.now(), activeTrip.vivoProximo);
-            const html = esperaHTML(leg, info);
             for (const el of [caja, document.getElementById('piEspera')]) {
-                if (!el || el._htmlEspera === html && el.firstChild) continue;
+                if (!el) continue;
+                const html = directa && el === caja ? tarjetaEspera(leg, info) : esperaHTML(leg, info);
+                if (el._htmlEspera === html && el.firstChild) continue;
                 el._htmlEspera = html;
                 el.innerHTML = html;
                 el.dataset.fuente = info.tipo;
@@ -11547,9 +11671,7 @@ window.PENA_CLIMA = function(it) {
                     ' <span class="trip-next-badge" style="background:' + c + '">' + esc(lineaVisibleTramo(leg)) + '</span>';
             }
             if (it._esperaOk && (!estado || (estado.fase !== 'bordo' && estado.fase !== 'bajada'))) {
-                return `<div class="wait-board-stop"><span class="trip-next-badge" style="background:${c}">${esc(lineaVisibleTramo(leg))}</span>
-                    <div><b>${esc(leg.from.name)}</b><small>${esc(t('hacia'))} ${esc(leg.headsign || leg.to.name)}</small></div>
-                    <button type="button" class="trip-ok" onclick="confirmaEmbarqueOk()">${esc(t('OK · Ya he subido'))}</button></div>`;
+                return `<button type="button" class="trip-ok" onclick="confirmaEmbarqueOk()">${esc(t('OK · Ya he subido'))}</button>`;
             }
             const tip = wagonTip(it, rt.segLeg[proj.seg]);
             const wagon = tip ? ` <span class="trip-wagon">🚇 ${esc(t(tip.zone.label))}</span>` : '';
@@ -11563,6 +11685,7 @@ window.PENA_CLIMA = function(it) {
             const li = activeTrip.it.legs.findIndex(l => l.transitLeg);
             activeTrip.estado = Viaje.confirmaEmbarque(activeTrip.maquina, li >= 0 ? li : undefined);
             if (window.Espera) limpiaEspera();
+            pintaEspera();
             if (userPos) { pintaMiPosicion(userPos.lat, userPos.lon); centraEnVisible([userPos.lat, userPos.lon]); } // ya eres el tren, centrado
             if (activeTrip.lastProj) updateTripPanel(
                 Math.max(0, Math.min(1, activeTrip.lastProj.along / activeTrip.rt.total)),
@@ -11572,7 +11695,6 @@ window.PENA_CLIMA = function(it) {
             else document.getElementById('tripNext').innerHTML =
                 nextStepHTML(projectOnRoute(activeTrip.rt, activeTrip.rt.pts[0][0], activeTrip.rt.pts[0][1]));
             pintaInterior();
-            pintaEspera();
         }
 
         // «He baixat» (confirmaBajada, sin argumentos): tu palabra cierra el tramo. Si el destino era la
@@ -12771,49 +12893,28 @@ window.PENA_CLIMA = function(it) {
             return v.llegaEn;
         }
 
-        // v232: EL FOCO EN EL QUE ESPERAS.
-        // Elegida la parada, el transporte y el destino, el mapa te deja donde
-        // estabas y tú tenías que buscar tu bus entre los demás. Ahora la app
-        // va a él, le abre su ficha y la ficha dice lo único que importa
-        // mientras esperas: cuánto le falta para llegar A TU PARADA, con
-        // segundos. window.Espera es lo que lee fichas.js para pintar la banda.
-        function posicionDeVehiculo(clave) {
-            if (/^e:/.test(String(clave || ''))) {
-                return (window.Estimados && window.Estimados.posicionDe)
-                    ? window.Estimados.posicionDe(clave) : null;
-            }
-            const v = window.Vehiculos && window.Vehiculos.etaDe ? window.Vehiculos.etaDe(clave) : null;
-            return (v && Number.isFinite(v.lat) && Number.isFinite(v.lon)) ? { lat: v.lat, lon: v.lon } : null;
-        }
+        // La tarjeta de viaje sustituye a la ficha inicial. Seguir el
+        // marcador exacto sin disparar otro clic que abra un segundo panel.
         function enfocaElQueEsperas(clave, parada, hasta) {
-            if (!clave) return;
-            // v234: si la salida no traía hora -desplegando el recorrido no
-            // la hay-, se le pregunta al propio vehículo, que sabe cuándo
-            // llega a tu parada. Sin esto la cuenta en segundos no salía
-            // justo por el camino por el que más se entra.
-            let cuando = Number.isFinite(hasta) ? hasta : null;
-            if (cuando == null && parada) {
-                const fuente = /^e:/.test(clave) ? window.Estimados : window.Vehiculos;
-                if (fuente && fuente.etaEnParada) {
-                    const t = fuente.etaEnParada(clave, parada);
-                    if (Number.isFinite(t)) cuando = t;
+            if (!clave || !activeTrip || !enEspera() || activeTrip.it._vehClave !== clave) return;
+            const it = activeTrip.it;
+            window.Espera = { clave, parada, hasta };
+            pintaEspera();
+            const prefijo = clave.slice(0, 2), id = clave.slice(2);
+            const fuente = prefijo === 'e:' ? window.Estimados : window.Vehiculos;
+            const origen = it.legs.find(l => l.transitLeg)?.from;
+            if (!fuente?.aplicaCapas || !origen) return;
+            const sel = {
+                viaje: it, prefijo, id, fuente, parada: origen,
+                tren: id.match(/^renfe:0*(\d+)$/)?.[1],
+                actualiza(vivos) {
+                    sel.marca = vivos.get(id)?.marker || null;
+                    return sel.marca ? id : null;
                 }
-            }
-            window.Espera = { clave, parada: parada || '', hasta: cuando };
-            const pos = posicionDeVehiculo(clave);
-            if (pos) {
-                // Sheet.focus centra en el trozo de mapa que NO tapa el panel:
-                // centrar a secas lo dejaba debajo de la ficha que acabamos de abrir.
-                const z = Math.max(map.getZoom(), 16);
-                if (window.Sheet && window.Sheet.focus) window.Sheet.focus(pos.lat, pos.lon, z);
-                else map.setView([pos.lat, pos.lon], z);
-            }
-            // La ficha, después del encuadre: abrirla antes y mover el mapa
-            // después la deja fuera de pantalla.
-            const abre = /^e:/.test(clave)
-                ? (window.Estimados && window.Estimados.abreFicha)
-                : (window.Vehiculos && window.Vehiculos.abreFicha);
-            if (abre) setTimeout(() => { try { abre(clave); } catch {} }, 320);
+            };
+            window.salidaMapa = sel;
+            fuente.aplicaCapas();
+            sigueAcercamiento(sel, true);
         }
         function limpiaEspera() {
             if (window.salidaMapa && window.salidaMapa.viaje) sueltaSalidaMapa(window.salidaMapa);

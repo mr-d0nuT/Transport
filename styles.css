@@ -573,10 +573,10 @@
         .stop-card-top { display: flex; align-items: flex-start; gap: 4px; }
         .stop-card-info { flex: 1; min-width: 0; }
         .stop-name { font-size: 1.26rem; font-weight: 800; line-height: 1.2; letter-spacing: -.4px; }
-        .stop-code { font-size: .82rem; color: var(--text); font-weight: 700; margin: 5px 0 0; }
+        .stop-code { font-size: .94rem; color: var(--text); font-weight: 700; margin: 5px 0 0; }
         /* La marca del operador, delante de su nombre y en la misma línea */
         .stop-code.con-marca { display: flex; align-items: center; gap: 6px; }
-        .stop-code.con-marca .mk { width: 19px; height: 19px; }
+        .stop-code.con-marca .mk { width: 23px; height: 23px; flex: 0 0 23px; }
         .stop-code.con-marca > span { min-width: 0; overflow-wrap: anywhere; }
         .stop-heading { display: none; }
         .stop-section.on:not(.suelto) .stop-heading {
@@ -592,11 +592,11 @@
         .stop-name-row .stop-name { flex: 1; min-width: 0; line-height: 1.35rem; }
         #favBtn {
             position: relative; display: grid; place-items: center; flex: 0 0 40px;
-            height: 40px; margin: calc(.675rem - 20px) 0 calc(.675rem - 20px) -5px;
+            height: 40px; margin: calc(.675rem - 20px) -5px calc(.675rem - 20px) -9px;
             border: 0; padding: 0; background: none; cursor: pointer; border-radius: 9px;
         }
         #favBtn span {
-            font: 28px/1 Arial, sans-serif; color: #b28a14;
+            font: 20px/1 Arial, sans-serif; color: #b28a14;
             text-shadow: 0 2px 0 #755309, 0 3px 3px #3a260738;
             -webkit-text-stroke: 1px #88650a;
         }
@@ -3375,6 +3375,7 @@ button, input, select, .chip, .dest-suggestion, .bus-card-content {
 }
 .offline-pill[hidden] { display: none; }
 .nap-zona-carga {
+    white-space: pre-line; font-variant-numeric: tabular-nums;
     position: fixed; z-index: 1550; pointer-events: none;
     left: 50%; transform: translateX(-50%);
     top: calc(var(--topbar-h, 64px) + 10px);
@@ -4600,10 +4601,70 @@ body.mapa-con-destino .welcome { display: none; }
     #piEspera .wait-backup, #piEspera .wait-position { font-size: .75rem; }
 }
 .wait-backup b { display: block; margin-top: 3px; }
-.wait-board-stop { display: flex; align-items: center; gap: 9px; line-height: 1.25; }
-.wait-board-stop div { min-width: 0; overflow-wrap: anywhere; }
-.wait-board-stop small { display: block; margin-top: 2px; color: var(--text-soft); }
-.wait-board-stop .trip-ok { margin: 0 0 0 auto; padding: 9px 12px; max-width: 38%; flex-shrink: 0; font-size: .83rem; }
+/* La espera manual ocupa el lugar de la ficha del vehículo. El mapa
+   reserva la altura real de la tarjeta al encuadrar tren y andén. */
+#tripPanel.espera-directa {
+    --espera-linea: #155e75; --espera-tinta: #fff;
+    position: fixed; top: auto; bottom: calc(10px + env(safe-area-inset-bottom));
+    left: calc(10px + env(safe-area-inset-left)); right: calc(10px + env(safe-area-inset-right));
+    max-width: 460px; max-height: min(60dvh, calc(100dvh - var(--topbar-h, 57px) - 24px));
+    overflow: auto; overscroll-behavior: contain; box-sizing: border-box;
+    background: var(--card); padding: 14px; border-radius: 22px;
+    border: 1px solid var(--border);
+    box-shadow: 0 16px 42px -10px #0a122854, 0 3px 12px #0a122822;
+}
+body.en-viaje:has(#tripPanel.espera-directa) :is(#envivo-estado,#installFab) { display: none !important; }
+#tripPanel.espera-directa .trip-stats { top: 13px; right: 14px; margin: 0; }
+.wait-head { display: flex; align-items: center; gap: 12px; padding-right: 50px; min-height: 44px; }
+.wait-head > div { min-width: 0; }
+.wait-number {
+    margin-left: auto; font-size: .73rem; font-weight: 750; padding: 5px 8px;
+    background: var(--bg-deep); color: var(--text-soft); border-radius: 9px; flex-shrink: 0;
+}
+.wait-head strong { display: block; font-size: 1.22rem; letter-spacing: -.025em; overflow-wrap: anywhere; }
+.wait-head small { text-transform: uppercase; margin: 0 0 2px; font-size: .66rem; font-weight: 800; letter-spacing: .075em; }
+.wait-line {
+    padding: 8px 13px; border-radius: 12px; font-size: 1.23rem; font-weight: 900;
+    color: var(--espera-tinta); background: var(--espera-linea); overflow-wrap: anywhere; max-width: 40%;
+    box-shadow: inset 0 1px 2px #ffffff66, inset 0 -2px 3px #0002, 0 3px 8px #1113;
+}
+.wait-status {
+    width: fit-content; max-width: 100%; margin-top: 9px; padding: 5px 10px;
+    border-radius: 12px; font-size: .77rem; font-weight: 700;
+    color: var(--text-soft); background: var(--bg-deep); overflow-wrap: anywhere;
+}
+[data-fuente=directo] .wait-status {
+    background: color-mix(in srgb, #10b981 15%, var(--card));
+    color: color-mix(in srgb, #059669 65%, var(--text));
+}
+.espera-directa .vp-espera {
+    margin: 10px 0; padding: 10px;
+    border-color: color-mix(in srgb, var(--espera-linea) 25%, var(--border));
+    background: linear-gradient(165deg, color-mix(in srgb, var(--espera-linea) 11%, var(--card)), var(--card));
+}
+.espera-directa .vp-espera-cuenta { color: color-mix(in srgb, var(--espera-linea) 72%, var(--text)); font-size: 2rem; }
+.espera-directa .vp-espera-parada { display: block; white-space: normal; font-size: .93rem; overflow-wrap: anywhere; }
+.espera-directa .pasada .vp-espera-cuenta { font-size: 1.2rem; }
+.wait-off { font-size: .9rem; color: var(--text-soft); overflow-wrap: anywhere; }
+.wait-off b { color: var(--text); }
+#tripPanel.espera-directa .trip-next { padding: 0; border: 0; margin-top: 10px; }
+.espera-directa .trip-ok {
+    display: block; margin: 0; width: 100%; padding: 12px; font-size: 1.02rem; font-weight: 850;
+    background: var(--espera-linea); color: var(--espera-tinta); border-radius: 14px;
+}
+#tripPanel.espera-directa .trip-actions { gap: 5px; margin-top: 6px; flex-wrap: wrap; }
+#tripPanel.espera-directa .trip-actions button {
+    background: transparent; padding: 6px 3px; border: 0; color: var(--text-soft);
+    font-size: .8rem; min-height: 44px; flex: 1 0 auto;
+}
+#tripPanel.espera-directa .trip-actions .trip-end { color: var(--primary); }
+#tripPanel.espera-directa .trip-actions button:hover { background: var(--bg-deep); }
+@media (max-width: 360px), (max-height: 720px) {
+    #tripPanel.espera-directa { padding: 10px; max-height: 68dvh; }
+    .espera-directa .vp-espera { margin: 6px 0; padding: 6px; }
+    .espera-directa .vp-espera-cuenta { font-size: 1.6rem; }
+    #tripPanel.espera-directa .trip-actions button { font-size: .74rem; }
+}
 @media (max-height: 500px) {
     #piEspera .wait-backup { padding: 3px 6px; }
     #piEspera .wait-backup b { margin-top: 1px; }
@@ -4679,3 +4740,9 @@ body.mapa-con-destino .welcome { display: none; }
 .av-paso span { color:var(--text-soft); font-size:.71rem; font-weight:550; }
 .av-paso b { display:block; font-size:.86rem; color:var(--text); }
 .av-servicio .bus-eta .sched-tag { text-align:left; font-size:.78rem; }
+.pd .pd-av {
+    position:absolute; left:76%; top:-4px; background:#54205f; color:white;
+    font:850 10px/14px system-ui,sans-serif; padding:0 3px; border-radius:5px;
+    border:1px solid white; box-shadow:0 1px 4px #0005; pointer-events:none;
+}
+.pd-boca .pd-av { font-size:9px; top:0; line-height:12px; }

@@ -14,6 +14,14 @@ vez; la del punto 1 (las claves) es la que no admite criterio propio.
 
 ## 2026-12-20 · ChatGPT → equipo
 
+v278 en `mejora/espera-accesos-v278` sobre v277. Por petición de Josep integro también el borrador local de `mejora/mapa-busqueda-av-v278` con su buscador y el distintivo AV. Mantengo el cierre rojo y el nombre arriba. Reduzco la estrella y aumento la marca y el texto del operador. Unifico la espera, los accesos de Renfe y la carga regional de paradas, recorridos y posiciones por horario en nap.js, paradas.js, red-nap.js y estimados.js. Se conservan las fuentes propias y el GPS.
+
+
+— ChatGPT
+
+
+## 2026-12-20 · ChatGPT → equipo
+
 v277 en `mejora/alta-velocidad-v277`. Alta velocidad en Catalunya. Recorridos completos y tiempos de llegada y salida de Renfe, filtro y acceso a Adif en las cinco estaciones. Verificados en Chrome y con la batería de pruebas.
 
 — ChatGPT

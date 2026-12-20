@@ -207,9 +207,11 @@
 
     function cargaHorario(trozo) {
         if (horarios.has(trozo)) return Promise.resolve(horarios.get(trozo));
-        return desdeCacheOFetch(claveIdbHorario(trozo), BASE + 'h/' + trozo + '.json')
+        const clave = 'h/' + trozo;
+        if (!pidiendo.has(clave)) pidiendo.set(clave, desdeCacheOFetch(claveIdbHorario(trozo), BASE + clave + '.json')
             .then(d => { if (d) horarios.set(trozo, d); return d; })
-            .catch(() => null);
+            .catch(() => null).finally(() => pidiendo.delete(clave)));
+        return pidiendo.get(clave);
     }
 
     // --- qué celdas tocan ---------------------------------------------------
@@ -279,11 +281,12 @@
         };
         // La descarga del contorno autonómico no bloquea el primer aviso.
         // Si todo está ya en memoria, termina antes de pintar nada.
-        let nombre = '';
+        let nombre = '', paso = '';
         const muestra = () => {
             if (avisoActivo !== aviso || aviso.fase !== 'cargando') return;
-            pinta('cargando', nombre ? T('Cargando transporte en {zona}…', {zona:nombre})
-                                    : T('Cargando transporte de la zona…'));
+            const titulo = nombre ? T('Cargando transporte en {zona}…', {zona:nombre})
+                                  : T('Cargando transporte de la zona…');
+            pinta('cargando', titulo + (paso ? '\n' + paso : ''));
         };
         Promise.resolve().then(muestra);
         cargaLimites().then(d => {
@@ -300,7 +303,7 @@
             ? T(fallo ? 'No se pudieron cargar todos los datos de {zona}.'
                       : 'Sin datos de transporte para esta zona de {zona}.', {zona:nombre})
             : T(fallo ? 'No se pudieron cargar todos los datos.' : 'Sin datos de transporte en esta zona.'));
-        return (falloCarga, vacio) => {
+        const termina = (falloCarga, vacio) => {
             if (avisoActivo !== aviso) return;
             if (falloCarga || vacio) {
                 fallo = falloCarga;
@@ -316,10 +319,14 @@
             pinta('lista', nombre ? T('Transporte cargado · {zona}', {zona:nombre}) : T('Transporte cargado'));
             ocultaEn(1400);
         };
+        termina.paso = texto => { paso = texto; muestra(); };
+        return termina;
     }
 
     async function aseguraViewport(bounds, zoom) {
-        if (!bounds || zoom < 11) { cancelaIndicador('mapa'); return; }
+        if (!bounds || zoom < 11) { cancelaIndicador('mapa'); window.RedNap?.invalida(true); return; }
+        const red = window.RedNap;
+        const turno = red?.turno();
         const centro = bounds.getCenter();
         cargaCuenca(centro.lat, centro.lng);
         let termina = !manifiesto && iniciaIndicador('mapa', centro.lat, centro.lng);
@@ -337,13 +344,38 @@
         const claves = enCaja.filter(c => !cargadas.has(c))
             .sort((a, b) => dist(a) - dist(b))
             .slice(0, TOPE_CELDAS_VISTA);
-        if (!termina && enCaja.length && !claves.length) return;
-        if (!termina) termina = iniciaIndicador('mapa', centro.lat, centro.lng);
+        if (red && !red.vigente(turno)) return;
+        const vigente = () => !red || red.vigente(turno);
+        const zona = red && cargaLimites().then(d => d && comunidadEn(d, centro.lat, centro.lng));
+        if (!termina && enCaja.length && !claves.length && !red) return;
+        if (!termina && (claves.length || !enCaja.length)) termina = iniciaIndicador('mapa', centro.lat, centro.lng);
         // En tandas, no 24 peticiones de golpe contra el hosting estático.
         for (let i = 0; i < claves.length; i += 6) {
+            if (claves.length > 1) termina.paso?.(T('Paradas') + ' · ' + i + '/' + claves.length);
             await Promise.all(claves.slice(i, i + 6).map(cargaCelda));
+            if (!vigente()) return;
+            window.Paradas?.pinta(false).catch(() => {});
         }
-        termina(claves.some(c => !cargadas.has(c)), !enCaja.length);
+        let fallo = claves.some(c => !cargadas.has(c));
+        if (red) {
+            const region = await zona;
+            if (!vigente()) return;
+            if (!region || region === 'Cataluña' || !enCaja.length ||
+                window.Capas?.verTransportes?.() === false) red.invalida(true);
+            else {
+                const progreso = (n, total) => {
+                    if (!vigente()) return;
+                    if (!termina) termina = iniciaIndicador('mapa', centro.lat, centro.lng);
+                    termina.paso?.(T('Líneas y vehículos') + (total ? ' · ' + n + '/' + total : '…'));
+                };
+                try {
+                    const ok = await red.actualiza(turno, bounds, zoom, region, progreso);
+                    if (!vigente()) return;
+                    if (!ok) fallo = true;
+                } catch { fallo = true; }
+            }
+        }
+        if (termina) termina(fallo, !enCaja.length);
         // paradas.js pinta primero sus señales locales y al terminar añade
         // estas celdas sin reiniciar la descarga ni el aviso regional.
         if (claves.some(c => cargadas.has(c))) window.dispatchEvent(new CustomEvent('napcargado'));
@@ -728,22 +760,29 @@
         ':' + String(m % 60).padStart(2, '0');
     function conAviso(lista, aviso) { lista.aviso = aviso; return lista; }
 
+    // Ficha y mapa comparten la misma descarga y validación de versión.
+    async function patron(pi) {
+        if (patrones.has(pi)) return patrones.get(pi);
+        await cargaManifiesto();
+        if (!manifiesto) return null;
+        const clave = 'p/' + pi;
+        if (!pidiendo.has(clave)) pidiendo.set(clave, descargaNap(conVersion(BASE + clave + '.json'))
+            .then(r => r.ok ? r.json() : null)
+            .then(pat => {
+                if (!deEstaVersion(pat)) return null;
+                if (patrones.size >= 300) patrones.delete(patrones.keys().next().value);
+                patrones.set(pi, pat);
+                return pat;
+            }).catch(() => null).finally(() => pidiendo.delete(clave)));
+        return pidiendo.get(clave);
+    }
+
     // Recorrido exacto de una salida NAP: el patrón compilado de esa
     // expedición (p/<id>.json), desde esta parada hasta el final.
     async function itinerario(itin) {
         const completo = itin?.completo === true;
         if (!itin || !itin.pi) return null;   // datos anteriores a v198
-        if (!patrones.has(itin.pi)) {
-            await cargaManifiesto();
-            const r = manifiesto
-                ? await fetch(conVersion(BASE + 'p/' + itin.pi + '.json')).catch(() => null)
-                : null;
-            const pat = r && r.ok ? await r.json().catch(() => null) : null;
-            // Un patrón de otra compilación numera otros nodos: fuera.
-            if (deEstaVersion(pat)) patrones.set(itin.pi, pat);
-            else return null;
-        }
-        const pat = patrones.get(itin.pi);
+        const pat = await patron(itin.pi);
         const nodos = (pat && pat.nodes) || [];
         if (nodos.length < 2) return null;
         let k = Number.isInteger(itin.k) ? itin.k : -1;
@@ -771,7 +810,6 @@
             .filter(p => norm(p.name).includes(n))
             .sort((a, b) => (norm(a.name).startsWith(n) ? 0 : 1) -
                             (norm(b.name).startsWith(n) ? 0 : 1))
-            .slice(0, 6)
             .map(p => ({
                 stop: p, name: p.name, icono: p.modoIcono === 'train' ? '🚆' : '🚌',
                 detail: (p.code.startsWith('cuenca:') ? 'Líneas Urbanas Cuenca' : ambito) + (p.lines ? ' · ' + p.lines.split(' ').slice(0, 4).join(' ') : '')
@@ -952,6 +990,7 @@
     }
 
     window.Nap = {
+        cargaHorario, patron, pastillaLegible, vehiculoDeLinea,
         aseguraViewport, aseguraZona, rutasCuenca, cancelaIndicador, paradasCargadas, salidas, itinerario, busca, pintaPanel,
         precargaRegion, olvidaRegion, resumenRegion, cargaManifiesto,
         get region() { return region; },

@@ -20,9 +20,9 @@ assert(css.includes('font-variant-numeric: tabular-nums'), 'hora tabular legible
 assert(app.includes('pi-hueco-hora'), 'el hueco ··· indica la siguiente parada relevante');
 assert(app.includes('requestFullscreen') && app.includes('exitFullscreen'),
     'fullscreen al abrir con botón y salida al cerrar');
-assert(html.includes('>v277<') && html.includes('app.js?v=277') &&
-       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v277') &&
-       fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v277'),
+assert(html.includes('>v278<') && html.includes('app.js?v=278') &&
+       fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('transport-bcn-v278') &&
+       fs.readFileSync(path.join(ROOT, 'intro.js'), 'utf8').includes('somhi_intro_v278'),
     'v214 coherente');
 
 // La hora real viaja con el directo fijado (horaMin anclada a tu salida)

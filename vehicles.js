@@ -285,7 +285,7 @@
             if (window.registraCogible) window.registraCogible(null, clave);
         };
         if (window.Fichas && window.Fichas.enganchaVehiculo)
-            window.Fichas.enganchaVehiculo(mk, getHTML, abre, cierra);
+            window.Fichas.enganchaVehiculo(mk, getHTML, abre, cierra, clave);
         // Popup perezoso: getHTML registra el cogible, y eso solo debe
         // pasar al abrir ESTA ficha, no al crear cada marcador.
         else if (mk.bindPopup) mk.bindPopup(getHTML, { className: 'veh-popup', closeButton: false });
@@ -552,7 +552,8 @@
                     ? [v.codigoParado, ...v.siguientes.map(p => p.codigo)].filter(Boolean) : null,
                 horasFgc: v.red === 'fgc' && !sinPosicionActual && v.siguientes?.length
                     ? [...(v.codigoParado ? [null] : []), ...v.siguientes.map(p => p.en ?? null)] : null,
-                eta: v.parado && v.red === 'fgc' ? null : datos.llegaEn });
+                eta: v.parado && v.red === 'fgc' ? null : datos.llegaEn, paradaEta: datos.siguiente,
+                numeroTren: v.red === 'renfe' && /^\d{1,8}$/.test(id) ? id : null });
         if (window.Fichas && window.Fichas.vehiculoHTML) return window.Fichas.vehiculoHTML(datos);
         return `<div class="veh-pop" style="--c:${c};--ct:${tinta(c)};--cg:${sobreBlanco(c)}">`
             + `<div class="vp-h"><span class="vp-l">${esc(v.linea)}</span></div></div>`;
@@ -1818,6 +1819,7 @@
         if (!m || !m.latLngToContainerPoint) return;
         const todos = [
             ...marcadoresVisibles(),
+            ...(window.RedNap?.marcadoresVisibles() || []),
             ...((window.Estimados && window.Estimados.marcadoresVisibles) ? window.Estimados.marcadoresVisibles() : [])
         ];
         if (!todos.length) return;

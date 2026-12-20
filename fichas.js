@@ -152,7 +152,7 @@
         // id con ' se salía de la cadena del onclick inline. Va como dato en
         // un atributo escapado y el handler, fijo, lo lee de dataset: el
         // navegador devuelve la clave exacta sin que nunca sea código.
-        if (d.coger) h += '<button type="button" class="vp-coger" '
+        if (d.coger && !esp) h += '<button type="button" class="vp-coger" '
             + `data-coger-clave="${esc(d.cogerClave || '')}" `
             + 'onclick="event.stopPropagation();cogerVehiculo(this.dataset.cogerClave)">'
             + esc(T('Voy a cogerlo')) + '</button>';
@@ -357,7 +357,7 @@
        autoPan); escritorio -> popup Leaflet normal junto al vehículo.
        getHTML se pide al abrir y al refrescar el popup, así la ficha
        nunca nace con datos de cuando apareció el marcador. */
-    function enganchaVehiculo(marker, getHTML, onOpen, onClose) {
+    function enganchaVehiculo(marker, getHTML, onOpen, onClose, clave) {
         if (!marker || typeof marker.on !== 'function') return false;
         let popupAtado = false;
         const opcionesPopup = { className: 'veh-popup', closeButton: false,
@@ -376,6 +376,15 @@
             if (typeof onClose === 'function') onClose();
         });
         marker.on('click', e => {
+            // El panel del viaje ya es la ficha de esta unidad. Retirar
+            // también el manejador que Leaflet enlazó al primer toque.
+            if (clave && window.Espera?.clave === clave) {
+                if (popupAtado && marker.unbindPopup) marker.unbindPopup();
+                popupAtado = false;
+                cierraVehiculo();
+                if (window.map?.closePopup) window.map.closePopup();
+                return;
+            }
             if (esMovilVehiculo()) {
                 if (e && e.originalEvent) {
                     if (e.originalEvent.stopPropagation) e.originalEvent.stopPropagation();
