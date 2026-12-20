@@ -64,12 +64,17 @@ function entorno({ fallaManifiesto = false } = {}) {
     const madrid = caja(40.4168, -3.7038), galicia = caja(42.88, -8.545);
 
     const primero = e.Nap.aseguraViewport(madrid, 13);
+    await tick();
+    assert.equal(e.pill.hidden, false, 'la carga no espera al temporizador anterior');
     await tick(); e.timer(280); await tick();
     assert.equal(e.pill.textContent, 'Cargando transporte en Comunidad de Madrid…');
     e.Nap.cancelaIndicador('mapa');
     assert(e.pill.hidden, 'al iniciar otro movimiento se limpia inmediatamente');
 
     const segundo = e.Nap.aseguraZona(42.88, -8.545, true);
+    await tick();
+    assert.equal(e.pill.dataset.estado, 'cargando');
+    assert.equal(e.pill.hidden, false, 'la búsqueda también indica la descarga desde el principio');
     await tick(); e.timer(280); await tick();
     assert.equal(e.pill.textContent, 'Cargando transporte en Galicia…');
     e.completa('202_-19', false); await primero; await tick();

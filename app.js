@@ -243,6 +243,11 @@
             'Vía {n}': 'Track {n}'
         });
         Object.assign(I18N.ca, {
+            'Cargando transporte de la zona…': 'Carregant transport de la zona…',
+            'Transporte cargado · {zona}': 'Transport carregat · {zona}',
+            'Transporte cargado': 'Transport carregat',
+            'No se pudieron cargar todos los datos.': 'No s’han pogut carregar totes les dades.',
+            'Sin datos de transporte en esta zona.': 'Sense dades de transport en aquesta zona.',
             'Acceso a andén': 'Accés a l’andana',
             'Cargando transporte en {zona}…': 'Carregant transport a {zona}…',
             'No se pudieron cargar todos los datos de {zona}.': 'No s’han pogut carregar totes les dades de {zona}.',
@@ -255,6 +260,11 @@
             'Cantabria': 'Cantàbria', 'Asturias': 'Astúries', 'Navarra': 'Navarra'
         });
         Object.assign(I18N.en, {
+            'Cargando transporte de la zona…': 'Loading local transport…',
+            'Transporte cargado · {zona}': 'Transport loaded · {zona}',
+            'Transporte cargado': 'Transport loaded',
+            'No se pudieron cargar todos los datos.': 'Some data could not be loaded.',
+            'Sin datos de transporte en esta zona.': 'No transport data for this area.',
             'Acceso a andén': 'Platform access',
             'Cargando transporte en {zona}…': 'Loading transport in {zona}…',
             'No se pudieron cargar todos los datos de {zona}.': 'Some transport data for {zona} could not be loaded.',
@@ -7028,7 +7038,7 @@
             if (!s || s.lat == null || s.lon == null) return;
             document.getElementById('destInput').blur();
             clearDest();
-            map.setView([s.lat, s.lon], esCiudad(s) ? 13 : 16);
+            map.setView([s.lat, s.lon], esCiudad(s) ? 14 : 16);
             marcaDestino(s.lat, s.lon, s.name);
         }
 

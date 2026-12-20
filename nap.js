@@ -268,24 +268,53 @@
             || lat < 27 || lat > 44.1 || lon < -19 || lon > 4.7) return () => {};
         const aviso = { tipo, el, timer: null, fase: 'cargando' };
         avisoActivo = aviso;
-        const zona = cargaLimites().then(d => comunidadEn(d, lat, lon), () => null);
-        const pinta = async (mensaje, fase) => {
-            const nombre = await zona;
-            if (avisoActivo !== aviso || aviso.fase !== fase) return;
-            if (!nombre) { cancelaIndicador(); return; }
-            el.dataset.estado = fase;
-            el.textContent = T(mensaje, { zona: T(nombre) });
-            el.hidden = false;
+        const pinta = (estado, texto) => {
+            aviso.fase = estado;
+            aviso.el.dataset.estado = estado;
+            aviso.el.textContent = texto;
+            aviso.el.hidden = false;
         };
-        aviso.timer = setTimeout(() => pinta('Cargando transporte en {zona}…', 'cargando'), 280);
-        return (fallo, vacio) => {
+        const ocultaEn = ms => {
+            aviso.timer = setTimeout(() => { if (avisoActivo === aviso) cancelaIndicador(); }, ms);
+        };
+        // La descarga del contorno autonómico no bloquea el primer aviso.
+        // Si todo está ya en memoria, termina antes de pintar nada.
+        let nombre = '';
+        const muestra = () => {
+            if (avisoActivo !== aviso || aviso.fase !== 'cargando') return;
+            pinta('cargando', nombre ? T('Cargando transporte en {zona}…', {zona:nombre})
+                                    : T('Cargando transporte de la zona…'));
+        };
+        Promise.resolve().then(muestra);
+        cargaLimites().then(d => {
             if (avisoActivo !== aviso) return;
-            if (!fallo && !vacio) { cancelaIndicador(); return; }
-            clearTimeout(aviso.timer);
-            aviso.fase = 'aviso';
-            pinta(fallo ? 'No se pudieron cargar todos los datos de {zona}.'
-                       : 'Sin datos de transporte para esta zona de {zona}.', 'aviso');
-            aviso.timer = setTimeout(() => { if (avisoActivo === aviso) cancelaIndicador(); }, 5000);
+            const region = comunidadEn(d, lat, lon);
+            if (d && !region) { cancelaIndicador(); return; }
+            if (!region) return;
+            nombre = T(region);
+            if (aviso.fase === 'aviso') error();
+            else muestra();
+        });
+        let fallo = false;
+        const error = () => pinta('aviso', nombre
+            ? T(fallo ? 'No se pudieron cargar todos los datos de {zona}.'
+                      : 'Sin datos de transporte para esta zona de {zona}.', {zona:nombre})
+            : T(fallo ? 'No se pudieron cargar todos los datos.' : 'Sin datos de transporte en esta zona.'));
+        return (falloCarga, vacio) => {
+            if (avisoActivo !== aviso) return;
+            if (falloCarga || vacio) {
+                fallo = falloCarga;
+                error();
+                ocultaEn(5000);
+                return;
+            }
+            el.hidden = true;
+            el.textContent = '';
+            const lista = document.querySelector?.('#napZonaLista');
+            if (!lista) { cancelaIndicador(); return; }
+            aviso.el = lista;
+            pinta('lista', nombre ? T('Transporte cargado · {zona}', {zona:nombre}) : T('Transporte cargado'));
+            ocultaEn(1400);
         };
     }
 
@@ -293,8 +322,8 @@
         if (!bounds || zoom < 11) { cancelaIndicador('mapa'); return; }
         const centro = bounds.getCenter();
         cargaCuenca(centro.lat, centro.lng);
-        const termina = iniciaIndicador('mapa', centro.lat, centro.lng);
-        await cargaManifiesto();
+        let termina = !manifiesto && iniciaIndicador('mapa', centro.lat, centro.lng);
+        if (!manifiesto) await cargaManifiesto();
         if (!manifiesto) { termina(true, false); return; }
         const grado = manifiesto.celda_grados || 0.2;
         const enCaja = clavesEnCaja(bounds.getSouth(), bounds.getNorth(),
@@ -308,6 +337,8 @@
         const claves = enCaja.filter(c => !cargadas.has(c))
             .sort((a, b) => dist(a) - dist(b))
             .slice(0, TOPE_CELDAS_VISTA);
+        if (!termina && enCaja.length && !claves.length) return;
+        if (!termina) termina = iniciaIndicador('mapa', centro.lat, centro.lng);
         // En tandas, no 24 peticiones de golpe contra el hosting estático.
         for (let i = 0; i < claves.length; i += 6) {
             await Promise.all(claves.slice(i, i + 6).map(cargaCelda));
@@ -320,8 +351,8 @@
 
     async function aseguraZona(lat, lon, muestraIndicador = false) {
         cargaCuenca(lat, lon);
-        const termina = muestraIndicador ? iniciaIndicador('busqueda', lat, lon) : () => {};
-        await cargaManifiesto();
+        let termina = !muestraIndicador ? () => {} : !manifiesto && iniciaIndicador('busqueda', lat, lon);
+        if (!manifiesto) await cargaManifiesto();
         if (!manifiesto) { termina(true, false); return; }
         const enCaja = clavesEnCaja(lat - 0.02, lat + 0.02, lon - 0.03, lon + 0.03);
         // Una celda urbana puede ocupar varios ficheros. Sus trenes
@@ -332,6 +363,8 @@
         const pendientes = enCaja.filter(c => !cargadas.has(c));
         const claves = pendientes.filter(local);
         claves.push(...pendientes.filter(c => !local(c)).slice(0, Math.max(0, 9 - claves.length)));
+        if (!termina && enCaja.length && !claves.length) { cancelaIndicador(); return; }
+        if (!termina) termina = iniciaIndicador('busqueda', lat, lon);
         await Promise.all(claves.map(cargaCelda));
         termina(claves.some(c => !cargadas.has(c)), !enCaja.length);
     }

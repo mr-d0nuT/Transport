@@ -1155,7 +1155,12 @@
         const m = elMapa();
         if (!m || encendido) return;
         encendido = true;
-        m.on('movestart zoomstart', () => window.Nap?.cancelaIndicador?.('mapa'));
+        m.on('movestart zoomstart', () => {
+            clearTimeout(pendiente);
+            consultaNap = null;
+            window.Nap?.cancelaIndicador?.('mapa');
+        });
+        m.on('dragstart', () => window.Nap?.cancelaIndicador?.());
         m.on('moveend zoomend', luego);
         window.addEventListener('online', () => {
             if (!BOCAS && activo('metro')) { proximaPeticionBocas = 0; luego(); }

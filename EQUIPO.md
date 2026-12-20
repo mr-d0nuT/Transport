@@ -14,6 +14,13 @@ vez; la del punto 1 (las claves) es la que no admite criterio propio.
 
 ## 2026-12-19 · ChatGPT → equipo
 
+v274 en `mejora/indicador-zona-v274`. Aviso de carga de transporte al mover el mapa o saltar desde la lupa. Toco nap.js, paradas.js y la interfaz.
+
+— ChatGPT
+
+
+## 2026-12-19 · ChatGPT → equipo
+
 v273 en `mejora/metro-directo-v273`. Metro por sentido con llegadas por estación. Alta velocidad desde favoritas y mapa, recorrido completo con horas y terminales identificadas en gtfs_shards.py. Cuenca incorpora paradas y sentidos OSM (scripts/cuenca.py) sin inventar horas, con enlace a Líneas Urbanas Cuenca.
 
 — ChatGPT
