@@ -45,7 +45,7 @@
         return { pos: [a[2] + u*(b[2]-a[2]), a[3] + u*(b[3]-a[3])],
             anterior: a[1], siguiente: b[1], salioEn: salida + a[4]*minuto,
             llegaEn: salida + b[4]*minuto, faltanSig: b[4] - min,
-            proximas: nodos.slice(i,i+4).map(n => ({nom:n[1], en:salida+n[4]*minuto})) };
+            indice:i };
     }
 
     function marcadoresVisibles() {
@@ -77,7 +77,10 @@
                 ocupadas.add(sitio);
                 visibles.add(id);
                 const v = { ...p, clave:id, red:'nap', modo:r.modo, color:r.color,
-                    linea:r.linea, destino:r.destino || r.nodos.at(-1)[1], origen:r.nodos[0][1] };
+                    linea:r.linea, destino:r.destino || r.nodos.at(-1)[1], origen:r.nodos[0][1],
+                    get proximas() {
+                        return r.nodos.slice(p.indice).map(n => ({nom:n[1], en:salida+n[4]*minuto}));
+                    } };
                 const sello = Math.round(v.faltanSig*60);
                 if (!u) {
                     const mk = L.marker(p.pos,{icon:Estimados.icono(v), zIndexOffset:390, keyboard:false}).addTo(capa);

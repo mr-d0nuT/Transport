@@ -14,6 +14,13 @@ vez; la del punto 1 (las claves) es la que no admite criterio propio.
 
 ## 2026-12-20 · ChatGPT → equipo
 
+v279 en `mejora/paradas-restantes-v279`. Recorrido restante uniforme en fichas.js y styles.css, con paradas del tren concreto en vehicles.js y secuencias completas en estimados.js y red-nap.js. Simplifico la cabecera y amplío «On vas?» en index.html y styles.css.
+
+— ChatGPT
+
+
+## 2026-12-20 · ChatGPT → equipo
+
 v278 en `mejora/espera-accesos-v278` sobre v277. Por petición de Josep integro también el borrador local de `mejora/mapa-busqueda-av-v278` con su buscador y el distintivo AV. Mantengo el cierre rojo y el nombre arriba. Reduzco la estrella y aumento la marca y el texto del operador. Unifico la espera, los accesos de Renfe y la carga regional de paradas, recorridos y posiciones por horario en nap.js, paradas.js, red-nap.js y estimados.js. Se conservan las fuentes propias y el GPS.
 
 

@@ -478,6 +478,76 @@
     // su hora (segundos) y siguiente parada con cuenta atrás viva en
     // minutos y segundos. El diseño vive en fichas.js, compartido con
     // bus/metro estimados.
+    // La línea puede tener ramales y trenes semidirectos. Solo usamos
+    // secuencias comerciales compatibles con la unidad y el día de servicio.
+    function recorridoRenfe(d, v) {
+        const numero = String(v.id || '').match(/^renfe:0*(\d+)$/)?.[1];
+        const codigo = x => String(x || '').split(':').pop();
+        const nombre = x => pelado(x).replace(/^BARCELONA|^BCN/, '');
+        const dias = [0, -1].map(delta => {
+            const dia = new Date(v.datoHora || Date.now());
+            dia.setDate(dia.getDate() + delta);
+            dia.setHours(0,0,0,0);
+            const clave = dia.getFullYear() + String(dia.getMonth()+1).padStart(2,'0') +
+                String(dia.getDate()).padStart(2,'0');
+            return { inicio:dia.getTime(), activos:new Set(d.dates[clave] || []) };
+        });
+        if (!v.destino || !(v.siguiente || v.parado || v.sigCodigo)) return null;
+        const opciones = new Map();
+        for (const [pi, p] of d.pats.entries()) {
+            const linea = d.lines[p[0]][0];
+            if (pelado(linea) !== pelado(v.linea) && !(numero && /^reg/i.test(linea))) continue;
+            const indices = p[2], terminal = d.stops[indices.at(-1)];
+            if (v.destCodigo ? codigo(terminal[0]) !== codigo(v.destCodigo)
+                : nombre(terminal[1]) !== nombre(v.destino)) continue;
+            for (let i=0; i<indices.length; i++) {
+                const s = d.stops[indices[i]];
+                if (v.sigCodigo ? codigo(s[0]) !== codigo(v.sigCodigo)
+                    : nombre(s[1]) !== nombre(v.siguiente || v.parado)) continue;
+                let desde = i;
+                if (v.parado && nombre(v.parado) !== nombre(s[1])) {
+                    if (!i || nombre(d.stops[indices[i-1]][1]) !== nombre(v.parado)) continue;
+                    desde--;
+                }
+                const clave = indices.slice(desde).map(x => codigo(d.stops[x][0])).join('/');
+                const horas = p[4], cum = d._cum[pi];
+                for (let j=0; j<horas.length; j+=2) {
+                    if (numero && String(d.trenes?.[pi]?.[j/2] || '').replace(/^0+/, '') !== numero) continue;
+                    for (const dia of dias) {
+                        if (!dia.activos.has(horas[j])) continue;
+                        const salida = dia.inicio + horas[j+1]*60000;
+                        if (dia === dias[1] && salida + cum.at(-1)*60000 < dias[0].inicio) continue;
+                        const previa = opciones.get(clave);
+                        if (!previa) opciones.set(clave, {pi, desde, salida});
+                        else if (previa.salida !== salida || previa.pi !== pi) previa.salida = null;
+                    }
+                }
+            }
+        }
+        // Sin número solo mostramos las paradas si todas las variantes
+        // coinciden. No asignamos una hora de otra expedición.
+        if (opciones.size !== 1) return null;
+        const {pi, desde, salida} = opciones.values().next().value;
+        return d.pats[pi][2].slice(desde).map((idx,k) => {
+            const [code,name,lat,lon] = d.stops[idx];
+            return {code:codigo(code),name,lat,lon,
+                horario: numero && salida ? salida + d._cum[pi][desde+k]*60000 : null};
+        });
+    }
+
+    let horarioRenfe = null, peticionHorario = null;
+    function completaFichaRenfe(vivo) {
+        if (!vivo || horarioRenfe || typeof ensureRenfeMD !== 'function') return;
+        peticionHorario ||= ensureRenfeMD().finally(() => { peticionHorario = null; });
+        peticionHorario.then(d => {
+            horarioRenfe = d;
+            // Durante la descarga puede haberse cerrado la ficha o avanzado
+            // el tren. Repinta exclusivamente al dueño con su último dato.
+            if (vivos.get(vivo.datos.id) === vivo && fichaAbierta(vivo.marker))
+                actualizaFicha(vivo.marker, ficha(vivo.datos, vivo));
+        }).catch(() => { /* la próxima parada en directo sigue disponible */ });
+    }
+
     function ficha(v, vivo, registra) {
         const c = colorDe(v.linea, v.red);
         const chips = [];
@@ -541,11 +611,30 @@
             cogerClave: 'v:' + v.id,
             chips
         };
+        let nodes;
+        if (v.red === 'renfe') {
+            if (registra) completaFichaRenfe(vivo);
+            nodes = horarioRenfe && recorridoRenfe(horarioRenfe, v);
+            if (nodes?.length) {
+                const pos = v.parado ? 1 : 0;
+                const sig = nodes[pos];
+                if (sig && !datos.siguiente) {
+                    datos.siguiente = sig.name;
+                    datos.llegaEn = null;
+                }
+                if (sig && mismoNombre(datos.siguiente, sig.name)) {
+                    if (Number.isFinite(datos.llegaEn)) sig.en = datos.llegaEn;
+                    datos.proximas = nodes.slice(pos+1).map(n =>
+                        verdadFicha?.proximas?.find(p => pelado(p.nombre) === pelado(n.name)) ||
+                        {nombre:n.name, horario:n.horario});
+                }
+            }
+        }
         // v216: solo la ficha abierta (o la que se está abriendo) registra
         // su cogible; un refresco de otro tren jamás pisa el tuyo.
         if (datos.coger && (registra || (vivo && fichaAbierta(vivo.marker))))
             window.registraCogible({
-                clave: datos.cogerClave,
+                clave: datos.cogerClave, nodes,
                 linea: v.linea, destino: v.destino, color: c, modo: 'RAIL', red: v.red,
                 siguiente: v.parado || v.siguiente, sigCodigo: v.parado ? '' : (v.sigCodigo || ''),
                 paradasFgc: v.red === 'fgc' && v.siguientes?.length
@@ -1012,7 +1101,7 @@
             return {
                 id,
                 red: 'renfe', linea: t.l || '?', lat: Number(t.lat), lon: Number(t.lon),
-                destino: nombreRenfe(t.dst) || '',
+                destino: nombreRenfe(t.dst) || '', destCodigo: t.dst || '',
                 siguiente: nombreRenfe(t.sig) || '',
                 deCodigo: t.act || '', sigCodigo: t.sig || '',
                 eta: san.eta, via: t.via || '', accesible: !!t.acc,
@@ -1982,7 +2071,7 @@
         get cuantos() { return vivos.size; },
         _test: { estaParado, situacion, perfilDesliza, perfilDerivada, durDesliza,
             etaMs, etaUtil, esImplausible, iconoCambia, idEstableSinId,
-            coloca, barreLosIdos, deFgc, deRenfe, ficha, icono, registraSalida, vivos,
+            coloca, barreLosIdos, deFgc, deRenfe, recorridoRenfe, ficha, icono, registraSalida, vivos,
             sanidadRenfe, horaFlotaMs, ultimaFlotaOk, ZOOM_MIN, EDAD_MAX_DATO, firmaDato },
         apaga() {
             encendido = false;

@@ -800,13 +800,16 @@
     function ficha(v, registra) {
         const c = colorDe(v);
         const ahora = Date.now();
-        const prox = (v.proximas || []).slice();
+        // La animación solo necesita un avance corto. La ficha y el
+        // selector de destino han de compartir el recorrido completo.
+        const prox = v.cogible?.length ? v.cogible.map(p => ({ nom:p.name, en:p.en }))
+            : (v.proximas || []);
         const siguiente = v.parado && prox.length ? (prox[1] ? prox[1].nom : '') : (v.siguiente || (prox[0] && prox[0].nom) || '');
         const llegaEn = Number.isFinite(v.llegaEn) ? v.llegaEn
             : (Number.isFinite(v.faltanSig) ? ahora + v.faltanSig * 60000 : null);
         const resto = prox.slice(v.parado ? 2 : 1).map(p => ({
             nombre: p.nom,
-            en: Number.isFinite(p.en) ? p.en : ahora + p.min * 60000
+            en: Number.isFinite(p.en) ? p.en : Number.isFinite(p.min) ? ahora + p.min * 60000 : null
         }));
         // v217: si es TU vehículo, siguiente/hora/próximas de verdadViaje.
         const verdadFicha = typeof window.verdadViajeFicha === 'function'
@@ -829,7 +832,11 @@
             siguiente: verdadFicha && verdadFicha.siguiente ? verdadFicha.siguiente : siguiente,
             llegaEn: verdadFicha && verdadFicha.llegaEn != null ? verdadFicha.llegaEn
                 : (v.parado && prox[1] ? (Number.isFinite(prox[1].en) ? prox[1].en : ahora + prox[1].min * 60000) : llegaEn),
-            proximas: verdadFicha && verdadFicha.proximas.length ? verdadFicha.proximas : resto,
+            proximas: verdadFicha?.proximas?.length
+                ? (verdadFicha.siguiente === siguiente && resto.length
+                    ? resto.map(p => verdadFicha.proximas.find(q => q.nombre === p.nombre) || p)
+                    : verdadFicha.proximas)
+                : resto,
             coger: !!(v.cogible && v.cogible.length >= 2 && window.registraCogible),
             cogerClave: 'e:' + v.clave,
             // v230: la pastilla de arriba ya dice «Posició calculada · actualitzat

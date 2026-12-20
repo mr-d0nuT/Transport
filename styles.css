@@ -209,11 +209,6 @@
             padding: 1px 6px; border-radius: 999px; letter-spacing: .2px;
             font-variant-numeric: tabular-nums; line-height: 1.35; flex-shrink: 0;
         }
-        .topbar .subtitle {
-            font-size: .64rem; font-weight: 700; color: var(--text-faint); letter-spacing: .7px;
-            text-transform: uppercase; margin-top: 1px;
-            overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-        }
         /* ---------- IDIOMA ---------- */
         .lang-wrap { position: relative; margin-left: auto; flex-shrink: 0; }
         .lang-btn {
@@ -252,10 +247,6 @@
         }
         .tema-btn:hover { background: var(--bg-deep); }
         .tema-btn:active { transform: scale(.9); }
-
-        @media (max-width: 360px) {
-            .topbar .subtitle { display: none; }
-        }
 
         main { padding: 12px 14px 50px; max-width: 660px; margin: 0 auto; }
 
@@ -4194,7 +4185,7 @@ body.coger-abierta .map-fabs {
    pantalla y se encoge hasta quedarse en la lupa sola en móviles estrechos:
    nunca empuja al idioma ni al tema fuera de la vista. */
 .topgo {
-    flex: 1 1 auto; min-width: 42px; max-width: 320px;
+    flex: 1 1 auto; min-width: 42px; max-width: 820px;
     display: flex; align-items: center; gap: 7px; overflow: hidden;
     margin-left: auto; padding: 8px 12px;
     background: var(--card); color: var(--text-soft);
@@ -4203,35 +4194,33 @@ body.coger-abierta .map-fabs {
     box-shadow: inset 0 1px 2px rgba(0,0,0,.04);
     transition: border-color .15s, color .15s, background .15s;
 }
+#topGo { margin-inline: auto; }
 .topgo:hover, .topgo:focus-visible { border-color: var(--primary); color: var(--text); }
 .topgo-ico { flex: 0 0 auto; font-size: .95rem; opacity: .75; }
 .topgo-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* El mismo espacio de la cabecera permite volver al mapa sin borrar el texto. */
 body.buscando #topGo, body:not(.buscando) .topgo-cerrar { display: none; }
-.topgo-cerrar { justify-content: center; color: var(--text); }
-@media (max-width: 360px) {
+.topgo-cerrar { max-width: 160px; justify-content: center; color: var(--text); }
+@media (max-width: 340px) {
     .topgo { justify-content: center; }
-    #topGo .topgo-txt { display: none; }
     .topgo-cerrar .topgo-ico { display: none; }
 }
-/* En móvil estrecho el subtítulo y la barra se peleaban por el mismo hueco
-   y se cortaban los dos («AMB TRANSPO…» / «¿A dó…»). Gana la barra: el
-   logo y el nombre ya dicen qué es esto, y un lema cortado no dice nada. */
+@media (max-width: 319px) {
+    #topGo .topgo-txt { display: none; }
+}
 @media (max-width: 430px) {
     /* En 375 px el encabezado iba justo y la barra se quedaba en «¿A dó…».
        Se aprietan los huecos y los lados: lo que sobra se lo lleva ella. */
-    .topbar { gap: 8px; padding-left: 12px; padding-right: 12px; }
-    .topgo { padding: 8px 10px; }
+    .topbar { gap: 6px; padding-left: 10px; padding-right: 10px; }
+    .topgo { padding: 8px 9px; gap: 5px; }
     .topgo-txt { font-size: .84rem; }
-    .topbar .subtitle { display: none; }   /* la versión, debajo, se queda */
     .topbar h1 { font-size: 1.1rem; }
 }
 
 
 /* La versión, debajo del título y no al lado: de lado estiraba el bloque
    del encabezado a lo ancho y le quitaba el sitio a «On vas?». */
-.topbar-sub-row { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.topbar-sub-row .subtitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar-sub-row { display: flex; justify-content: flex-start; min-width: 0; }
 
 /* ---- BANDERA Y LUNA, MÁS PEQUEÑAS Y MÁS A LA DERECHA ------------------
    Eran dos discos del tamaño de un botón principal para dos ajustes que se
@@ -4703,6 +4692,17 @@ body.en-viaje:has(#tripPanel.espera-directa) :is(#envivo-estado,#installFab) { d
 .cuenca-fila .ahora-eta { grid-area: 1 / 2; }
 .veh-pop .vp-fgc-fuente { font-size: .75rem; font-weight: 750; color: var(--text-soft); margin: 8px 0 4px; }
 .veh-pop .vp-fgc-hora { font-weight: 800; font-size: .95rem; font-variant-numeric: tabular-nums; color: var(--text); }
+.veh-pop .vp-prox-tit {
+    display: flex; justify-content: space-between; align-items: baseline;
+    gap: 6px; margin-top: 5px;
+}
+.veh-pop .vp-prox-tit span + span {
+    font-size: .69rem; text-transform: none; letter-spacing: 0;
+    color: var(--text-soft); font-weight: 650; text-align: right;
+}
+.veh-pop .vp-prox-lista .vp-t.vp-programada {
+    grid-row: 1 / 3; color: var(--text-soft); font-weight: 700;
+}
 .veh-pop .vp-prox-lista li {
     display: grid; grid-template-columns: 17px minmax(0,1fr) auto; align-items: center;
     column-gap: 8px; row-gap: 1px; min-height: 42px;

@@ -220,7 +220,9 @@
         }
         const prox = (d.proximas || []).filter(p => p && p.nombre);
         if (prox.length) {
-            h += `<div class="vp-tit">${esc(T('Próximas paradas'))}</div>`;
+            const horario = prox.some(p => Number.isFinite(p.horario));
+            h += `<div class="vp-tit vp-prox-tit"><span>${esc(T('Próximas paradas'))}</span>`
+                + (horario ? `<span>${esc(T('Según horario'))}</span>` : '') + '</div>';
             h += '<ol class="vp-prox-lista">' + prox.map((p, i) =>
                 `<li><span class="vp-prox-num">${i + 1}</span>`
                 + `<span class="vp-n">${esc(limpia(p.nombre))}</span>`
@@ -229,7 +231,9 @@
                         + `<b class="vp-t">${esc(horaTexto(p.en))}</b>`
                     : Number.isFinite(p.anterior)
                         ? `<span class="vp-prox-cuenta">${esc(T('Previsión anterior'))}</span><b class="vp-t">${esc(horaTexto(p.anterior))}</b>`
-                    : (p.texto ? `<b class="vp-t">${esc(p.texto)}</b>` : ''))
+                    : Number.isFinite(p.horario)
+                        ? `<b class="vp-t vp-programada">${esc(horaTexto(p.horario))}</b>`
+                        : (p.texto ? `<b class="vp-t">${esc(p.texto)}</b>` : ''))
                 + '</li>').join('') + '</ol>';
         }
         const chips = (d.chips || []).filter(Boolean);
