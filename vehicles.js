@@ -524,9 +524,12 @@
             llegaEn: sinPosicionActual ? null : verdadFicha && verdadFicha.llegaEn != null ? verdadFicha.llegaEn
                 : etaUtil(etaMs(v), Date.now(),
                     eSig ? distM(v.lat, v.lon, eSig.lat, eSig.lon) : null),
+            fuenteHora: !sinPosicionActual ? v.fuenteHora : null,
+            anteriorFgc: !sinPosicionActual && !verdadFicha ? v.siguientes?.[0]?.anterior : null,
             proximas: v.red === 'fgc' && v.siguientes?.length
                 ? v.siguientes.slice(1).map(p =>
-                    verdadFicha?.proximas?.find(q => pelado(p.nombre) === pelado(q.nombre)) || { nombre: p.nombre })
+                    verdadFicha?.proximas?.find(q => pelado(p.nombre) === pelado(q.nombre)) || { nombre: p.nombre, en: sinPosicionActual ? null : p.en,
+                        anterior: sinPosicionActual ? null : p.anterior })
                 : verdadFicha ? verdadFicha.proximas : [],
             // v214: «Voy a cogerlo» también en trenes GPS; app.js encadena
             // las estaciones reales de la línea hacia su destino.
@@ -543,7 +546,9 @@
                 siguiente: v.parado || v.siguiente, sigCodigo: v.parado ? '' : (v.sigCodigo || ''),
                 paradasFgc: v.red === 'fgc' && v.siguientes?.length
                     ? [v.codigoParado, ...v.siguientes.map(p => p.codigo)].filter(Boolean) : null,
-                eta: datos.llegaEn });
+                horasFgc: v.red === 'fgc' && !sinPosicionActual && v.siguientes?.length
+                    ? [...(v.codigoParado ? [null] : []), ...v.siguientes.map(p => p.en ?? null)] : null,
+                eta: v.parado && v.red === 'fgc' ? null : datos.llegaEn });
         if (window.Fichas && window.Fichas.vehiculoHTML) return window.Fichas.vehiculoHTML(datos);
         return `<div class="veh-pop" style="--c:${c};--ct:${tinta(c)};--cg:${sobreBlanco(c)}">`
             + `<div class="vp-h"><span class="vp-l">${esc(v.linea)}</span></div></div>`;
@@ -620,7 +625,78 @@
         return resultado;
     }
 
+    // El GPS de FGC incluye códigos de parada, pero las previsiones se
+    // publican por separado. Identificar la expedición, no solo su línea.
+    function horasFgc(v, viaje, horario, ahora) {
+        const ruta = v.siguientes;
+        if (!ruta.length) return;
+        let horas, fuente;
+        if (viaje?.paradas?.length) {
+            let k = 0;
+            horas = ruta.map(p => {
+                const idx = viaje.paradas.findIndex((q,i) => i >= k && q.estacion === p.codigo);
+                if (idx < 0) return null;
+                k = idx + 1;
+                const paso = viaje.paradas[idx];
+                return paso.llega ?? paso.sale;
+            });
+            fuente = 'Previsión FGC';
+        }
+        const valida = h => Number.isFinite(h) && h >= ahora && h <= ahora + 3 * 3600000;
+        // Si el GPS y el horario van desfasados, se conserva la hora
+        // publicada sin presentarla como una llegada inminente.
+        ruta.forEach((p,i) => {
+            const h = horas?.[i];
+            if (Number.isFinite(h) && h < ahora && h >= ahora - 10 * 60000) p.anterior = h;
+        });
+        if (!viaje && horario && typeof scheduleDepartures === 'function') {
+            // Si falta el directo, solo usar un horario compatible único.
+            // La siguiente estación debe ser inminente y el resto idéntico.
+            const idx = horario.stops.findIndex(x => x[0] === 'FGC:' + ruta[0].codigo);
+            if (idx < 0) return;
+            const candidatas = scheduleDepartures(horario, idx, {
+                mode:'fgcsched', horizon:10, individuales:true
+            }).filter(d => {
+                const {pi, k} = d.itin, seq = horario.pats[pi][2];
+                if (d.line !== v.linea || seq.length - k !== ruta.length) return false;
+                const cum = horario._cum[pi];
+                if (!k || d.arriveAt < ahora || d.arriveAt - ahora > (cum[k] - cum[k-1] + 1) * 60000) return false;
+                return ruta.every((p,i) => horario.stops[seq[k+i]][0] === 'FGC:' + p.codigo);
+            });
+            if (candidatas.length !== 1) return;
+            const d = candidatas[0], {pi,k} = d.itin, cum = horario._cum[pi];
+            horas = ruta.map((p,i) => d.arriveAt + (cum[k+i] - cum[k]) * 60000);
+            fuente = 'Horario FGC';
+        }
+        let anterior = 0;
+        ruta.forEach((p, i) => {
+            const h = horas?.[i];
+            if (valida(h) && h >= anterior) {
+                p.en = anterior = h;
+                v.fuenteHora = fuente;
+            }
+        });
+        if (ruta[0].en) v.eta = ruta[0].en;
+    }
+
+    async function datosPasoFgc() {
+        const acota = async fn => {
+            if (!fn) return null;
+            let timer;
+            try {
+                return await Promise.race([fn(), new Promise(ok => { timer = setTimeout(() => ok(null), 3000); })]);
+            } catch { return null; }
+            finally { clearTimeout(timer); }
+        };
+        const [rt, horario] = await Promise.all([
+            acota(typeof fgcRt === 'function' && fgcRt),
+            acota(typeof ensureFgcSched === 'function' && ensureFgcSched)
+        ]);
+        return { viajes: new Map((rt || []).map(t => [t.id, t])), horario };
+    }
+
     async function deFgc() {
+        const pasos = datosPasoFgc();
         const base = `${fgcApi()}/posicionament-dels-trens/records?limit=100`;
         const campos = 'id,lin,geo_point_2d,desti,properes_parades,estacionat_a,en_hora,ut,'
             + 'ocupacio_mi_percent,ocupacio_ri_percent,ocupacio_m1_percent,ocupacio_m2_percent';
@@ -735,7 +811,13 @@
             delete v._idCrudo;
             delete v._estacionat;
         }
-        const huella = lista.map(v => [v.id, v.lat, v.lon, v.siguiente, v.eta, v.parado].join(',')).join(';');
+        const {viajes, horario} = await pasos;
+        for (const v of lista) {
+            horasFgc(v, viajes.get(v.id.slice(4)), horario, Date.now());
+            if (!v.destino && v.siguientes.length) v.destino = nombreFgc(v.siguientes.at(-1).codigo);
+        }
+        // Una predicción actualizada no rejuvenece una coordenada repetida.
+        const huella = lista.map(v => [v.id, v.lat, v.lon, v.siguiente, v.parado].join(',')).join(';');
         const ahoraHuella = Date.now();
         if (huella !== huellaFgc) { huellaFgc = huella; huellaFgcDesde = ahoraHuella; }
         if (lista.length && ahoraHuella - huellaFgcDesde > 100000) {

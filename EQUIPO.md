@@ -14,6 +14,13 @@ vez; la del punto 1 (las claves) es la que no admite criterio propio.
 
 ## 2026-12-19 · ChatGPT → equipo
 
+v275 en `mejora/fgc-destino-v275`. Reviso destino y horas de FGC en vehicles.js y fichas.js con el ejemplo S1 de Gràcia.
+
+— ChatGPT
+
+
+## 2026-12-19 · ChatGPT → equipo
+
 v274 en `mejora/indicador-zona-v274`. Aviso de carga de transporte al mover el mapa o saltar desde la lupa. Toco nap.js, paradas.js y la interfaz.
 
 — ChatGPT

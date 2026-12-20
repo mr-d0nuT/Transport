@@ -196,12 +196,21 @@
                     // a «ARRIBANT» y se quedaba sin número: justo en el momento
                     // en que quieres saber si te da tiempo a bajar al andén,
                     // la ficha dejaba de decirte cuánto falta.
-                    ? '<div class="vp-cuenta-caja">' + cuentaLargaHTML(d.llegaEn)
+                    ? d.esFgc
+                        ? '<div class="vp-cuenta-caja">' + cuentaLargaHTML(d.llegaEn)
+                            + `<div class="vp-fgc-hora">${esc(horaTexto(d.llegaEn))}</div></div>`
+                        : '<div class="vp-cuenta-caja">' + cuentaLargaHTML(d.llegaEn)
                         + `<div class="vp-llega-hora"${d.llegaEn - Date.now() <= 0 ? ' hidden' : ''}>`
                         + `${esc(T('llega en'))} `
                         + cuentaLargaHTML(d.llegaEn, 'vp-llega-cuenta') + '</div></div>'
-                    : '')
+                    : d.esFgc && Number.isFinite(d.anteriorFgc)
+                        ? `<div class="vp-cuenta-caja"><div class="vp-fgc-hora">${esc(horaTexto(d.anteriorFgc))}</div><small>${esc(T('Previsión anterior'))}</small></div>`
+                        : '')
                 + '</div>');
+        }
+        if (d.esFgc && d.siguiente) {
+            const fuente = d.fuenteHora || (Number.isFinite(d.anteriorFgc) || Number.isFinite(d.llegaEn) ? 'Previsión FGC' : 'Sin previsión de paso');
+            h += `<div class="vp-fgc-fuente">${esc(T(fuente))}</div>`;
         }
         if (filas.length) h += `<div class="vp-tramo">${filas.join('')}</div>`;
 
@@ -214,6 +223,8 @@
                 + (Number.isFinite(p.en)
                     ? cuentaLargaHTML(p.en, 'vp-prox-cuenta')
                         + `<b class="vp-t">${esc(horaTexto(p.en))}</b>`
+                    : Number.isFinite(p.anterior)
+                        ? `<span class="vp-prox-cuenta">${esc(T('Previsión anterior'))}</span><b class="vp-t">${esc(horaTexto(p.anterior))}</b>`
                     : (p.texto ? `<b class="vp-t">${esc(p.texto)}</b>` : ''))
                 + '</li>').join('') + '</ol>';
         }
